@@ -108,14 +108,14 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Workaround: `NumLean.Tests.GradBench.Lse.sumExpSub` in `Tests/GradBench/Lse.lean` performs the `exp (x - a)` calculation and accumulation in one left-to-right `for_all_fast` packed-storage loop.
 - Suggested API: add `Tensor.View.sumMap`/`Tensor.sumMap` for scalar element functions, with a fused packed backend and a `Float` specialization suitable for transcendental functions.
 
-### G4: Dependent packed tensor indexing performance (remaining ODE report)
-- Seen in: `ode`; the earlier `det` report is resolved by matrix-shaped tensors.
-- Kind: elaboration/notation problem
-- Severity: needs a workaround (ODE report still needs isolated profiling)
-- Wanted: direct indexed packed reads and writes such as `y_tmp[index] := yf[index] + ...` in the ODE's dependent loops.
-- Exists: `Tensor.get` and `Tensor.set` in `NumLean/Data/Tensor/Basic.lean` perform packed scalar access and updates. The determinant now uses `R^[m, m]`, comma-index reads, tuple-index assignment, zero initialization, and `for_all_fast`; `lake build Tests.GradBench.Det` succeeds at normal limits in about two seconds without warnings. Its former flattened-index failure does not demonstrate an indexing problem for matrices or for ODE vectors.
-- Workaround: `NumLean.Tests.GradBench.Ode` still uses `Tensor.set`/`Tensor.get` in native `while` loops, retaining packed storage. The determinant needs no indexing workaround and has no GAP(G4) marker.
-- Suggested API: profile and minimize the ODE's direct vector assignment before proposing an indexing fast path; the determinant provides no evidence that one is needed.
+### G4: Dependent packed tensor indexing performance [resolved]
+- Seen in: `det`, `ode`.
+- Kind: elaboration/notation problem (investigated; no remaining gap)
+- Severity: resolved
+- Wanted: direct indexed packed reads and writes such as `y_tmp[i] := yf[i] + ...` in dependent loops.
+- Exists: `Tensor.get` and `Tensor.set` in `NumLean/Data/Tensor/Basic.lean` provide packed scalar access and updates, while vector and matrix indexing notation supports direct reads and assignments at normal limits.
+- Workaround: none. `Det` uses matrix indexing and `Ode` now uses direct vector indexing in `for_all_fast` traversals; ODE's `i - 1` access needs only a short local bound derived from range membership. `lake build Tests.GradBench.Ode` succeeds without warnings, and `lake exe tests` passes its independent `[1, 2] ↦ [2, 4]` check.
+- Suggested API: none based on current evidence; reopen only if a specific direct-index expression reproduces an elaboration problem.
 
 ## Phase 1: Conventions and the simple evals [done]
 
@@ -169,16 +169,14 @@ Completed:
   (s : Nat) : R^[n]`, with all four RK4 stages from the zero vector to time two. `s = 0`
   explicitly panics and `n = 0` returns the empty vector; the hand-derived Float
   `([1, 2], 1) ↦ [2, 4]` case is checked.
-- [x] Both modules are imported by `Tests.lean`; G4 retains the ODE indexing report.
-  The determinant matrix rewrite resolves its earlier flattened-index friction at normal limits.
+- [x] Both modules are imported by `Tests.lean`; the determinant matrix rewrite and ODE vector rewrite resolve G4 at normal limits.
 
 Phase-2 decisions: retain recursive minors over packed matrix tensors. The determinant uses
 `minor[(row, col)] := A[row + 1, sourceColumn]`, a `0` minor initializer, and native
 `for_all_fast` ranges for minor extraction and cofactor accumulation; short local bounds unpack
-range membership and prove the skipped row/column arithmetic. The ODE still uses its original
-explicit `Tensor.get`/`Tensor.set` loops pending a separate review step; the determinant's former
-flattened-index failure is not evidence that ODE notation needs a workaround. `lake build
-NumLeanAll Tests` and `lake exe tests` pass without new warnings.
+range membership and prove the skipped row/column arithmetic. The ODE uses direct indexed vector
+reads and assignments throughout its `for_all_fast` loops; only the `i - 1` read needs a short
+local bound. `lake build NumLeanAll Tests` and `lake exe tests` pass without new warnings.
 
 ## Phase 3: k-means and the Gaussian mixture model
 
