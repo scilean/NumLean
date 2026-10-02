@@ -108,14 +108,14 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Workaround: `NumLean.Tests.GradBench.Lse.sumExpSub` in `Tests/GradBench/Lse.lean` performs the `exp (x - a)` calculation and accumulation in one left-to-right `for_all_fast` packed-storage loop.
 - Suggested API: add `Tensor.View.sumMap`/`Tensor.sumMap` for scalar element functions, with a fused packed backend and a `Float` specialization suitable for transcendental functions.
 
-### G4: Dependent packed tensor indexing performance
-- Seen in: `det`, `ode`
+### G4: Dependent packed tensor indexing performance (remaining ODE report)
+- Seen in: `ode`; the earlier `det` report is resolved by matrix-shaped tensors.
 - Kind: elaboration/notation problem
-- Severity: needs a workaround
-- Wanted: direct indexed packed reads and writes such as `minor[target] := A[source]`, where `target` and `source` are runtime-computed `Fin` row-major indices with arithmetic bounds.
-- Exists: `Tensor.get` and `Tensor.set` in `NumLean/Data/Tensor/Basic.lean` perform packed scalar access and updates; the equivalent `GetElem`/`SetElem` syntax elaboration exceeds the default heartbeat limit for the dependent indices in `Det.minorZeroRow`.
-- Workaround: `NumLean.Tests.GradBench.Det.minorZeroRow` and `NumLean.Tests.GradBench.Ode` use `Tensor.set`/`Tensor.get` in native `while` loops, retaining packed storage and avoiding the slow notation path.
-- Suggested API: add a narrow indexing elaborator fast path for `Tensor` with explicit `Fin n` indices, so direct `xs[i]` and `xs[i] := x` avoid expensive untyped-index instance elaboration.
+- Severity: needs a workaround (ODE report still needs isolated profiling)
+- Wanted: direct indexed packed reads and writes such as `y_tmp[index] := yf[index] + ...` in the ODE's dependent loops.
+- Exists: `Tensor.get` and `Tensor.set` in `NumLean/Data/Tensor/Basic.lean` perform packed scalar access and updates. The determinant now uses `R^[m, m]`, comma-index reads, tuple-index assignment, zero initialization, and `for_all_fast`; `lake build Tests.GradBench.Det` succeeds at normal limits in about two seconds without warnings. Its former flattened-index failure does not demonstrate an indexing problem for matrices or for ODE vectors.
+- Workaround: `NumLean.Tests.GradBench.Ode` still uses `Tensor.set`/`Tensor.get` in native `while` loops, retaining packed storage. The determinant needs no indexing workaround and has no GAP(G4) marker.
+- Suggested API: profile and minimize the ODE's direct vector assignment before proposing an indexing fast path; the determinant provides no evidence that one is needed.
 
 ## Phase 1: Conventions and the simple evals [done]
 
@@ -160,22 +160,25 @@ Exit criterion: both primals implemented and tested (or stopped and documented),
 
 Completed:
 - [x] `Tests/GradBench/Det.lean` provides generic packed `Det.primal {R} [RingOps R]
-  [VectorType Rs R] [HasDefaultFlatRepr R Rs] (ell : Nat) (A : R^[ell * ell]) : R`, using
+  [VectorType Rs R] [HasDefaultFlatRepr R Rs] (ell : Nat) (A : R^[ell, ell]) : R`, using
   recursive row-zero cofactor expansion and packed `minorZeroRow`; `ell = 0` is an explicit
-  panic, and the hand-derived 3×3 Float case evaluates to `22`.
+  panic, and the hand-derived 3×3 Float case evaluates to `22`. Minor extraction and cofactor
+  expansion use `for_all_fast`, direct matrix indexing, and a zero-initialized matrix minor.
 - [x] `Tests/GradBench/Ode.lean` provides generic packed `Ode.derivative` and
   `Ode.primal {R} [FieldOps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs] (x : R^[n])
   (s : Nat) : R^[n]`, with all four RK4 stages from the zero vector to time two. `s = 0`
   explicitly panics and `n = 0` returns the empty vector; the hand-derived Float
   `([1, 2], 1) ↦ [2, 4]` case is checked.
-- [x] Both modules are imported by `Tests.lean`; G4 records the dependent indexed-access
-  elaboration friction and is seen in `det` and `ode`.
+- [x] Both modules are imported by `Tests.lean`; G4 retains the ODE indexing report.
+  The determinant matrix rewrite resolves its earlier flattened-index friction at normal limits.
 
-Phase-2 decisions: retain the reference algorithms' recursive minors and explicit RK4 state
-loops over packed tensors. For runtime-computed dependent row-major indices, use `Tensor.get` and
-`Tensor.set` with explicit `Fin` bounds inside native `while` loops, rather than `GetElem`/
-`SetElem` notation, which exceeds the heartbeat limit in these shapes. `lake build NumLeanAll
-Tests` and `lake exe tests` pass without new warnings.
+Phase-2 decisions: retain recursive minors over packed matrix tensors. The determinant uses
+`minor[(row, col)] := A[row + 1, sourceColumn]`, a `0` minor initializer, and native
+`for_all_fast` ranges for minor extraction and cofactor accumulation; short local bounds unpack
+range membership and prove the skipped row/column arithmetic. The ODE still uses its original
+explicit `Tensor.get`/`Tensor.set` loops pending a separate review step; the determinant's former
+flattened-index failure is not evidence that ODE notation needs a workaround. `lake build
+NumLeanAll Tests` and `lake exe tests` pass without new warnings.
 
 ## Phase 3: k-means and the Gaussian mixture model
 
