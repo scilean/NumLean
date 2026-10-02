@@ -1,6 +1,7 @@
 module
 
 public import Tests.GradBench.Common
+public import Batteries.Util.Panic
 
 @[expose] public section
 
@@ -8,6 +9,32 @@ namespace NumLean.Tests.GradBench.Gmm
 
 /-- Number of entries in the strict lower triangle of a `d × d` matrix. -/
 def triSize (d : Nat) : Nat := d * (d - 1) / 2
+
+/-- Compute `log Γ(s / 2)` by the finite integer/half-integer recurrence. -/
+def logGammaHalfNat {R : Type} [ROps R] (pi : R) (s : Nat) : R := Id.run do
+  if _hs : s = 0 then
+    return Batteries.panicWith (0 : R) "logGammaHalfNat requires s > 0"
+  -- GAP(G6): this recurrence covers the half-integer arguments needed by GMM,
+  -- but NumLean has no general computable log-gamma operation. GAP(G7): pi is explicit
+  -- because ROps has no generic mathematical constants interface.
+  if s % 2 = 0 then
+    let mut result : R := 0
+    for_all_fast hi : i in 1...(s / 2) do
+      result := result + ROps.log (i : R)
+    return result
+  else
+    let mut result := ROps.log pi / (2 : R)
+    for_all_fast hi : i in 0...((s - 1) / 2) do
+      let numerator : R := (2 * i + 1 : Nat)
+      result := result + ROps.log (numerator / (2 : R))
+    return result
+
+/-- Wishart multivariate log-gamma for the integer degrees of freedom used by GMM. -/
+def logMultiGammaWishart {R : Type} [ROps R] (pi : R) (d m : Nat) : R := Id.run do
+  let mut result := ((d * (d - 1) : Nat) : R) / (4 : R) * ROps.log pi
+  for_all_fast hj : j in 0...d do
+    result := result + logGammaHalfNat pi (d + m + 1 - j)
+  return result
 
 /-- Expand GradBench's column-packed precision factor into a dense packed matrix. -/
 def unpackQ {R : Type} {Rs : Nat → Type}
@@ -54,6 +81,18 @@ def checkMatrixApprox (name : String) (tolerance : Float)
     i := i + 1
 
 def run : IO Unit := do
+  -- Independent references use direct log-gamma values (`math.lgamma`) and the
+  -- defining recurrence Γ(x + 1) = x Γ(x), with a Float approximation to π.
+  let pi : Float := 3.141592653589793
+  checkApprox "logGammaHalfNat integer case" 1e-12
+    (logGammaHalfNat pi 4) 0.0
+  checkApprox "logGammaHalfNat half-integer case" 1e-12
+    (logGammaHalfNat pi 5) 0.2846828704729196
+  checkApprox "logMultiGammaWishart(2,0)" 1e-12
+    (logMultiGammaWishart pi 2 0) 0.45158270528945466
+  checkApprox "logMultiGammaWishart(3,1)" 1e-12
+    (logMultiGammaWishart pi 3 1) 1.8809954616117746
+
   let q : Float^[4] := ⊞[Float.log 2, Float.log 3, Float.log 4, Float.log 5]
   let l : Float^[triSize 4] := ⊞[6.0, 7, 8, 9, 10, 11]
   let Q := unpackQ q l

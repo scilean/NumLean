@@ -126,6 +126,24 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Workaround: `Gmm.unpackQ` in `Tests/GradBench/Gmm.lean` fills a zero-initialized dense packed `R^[d,d]` with exponentiated diagonal entries and a column-by-column traversal of `l`; `Gmm.prepareFactors` stores these in a dense packed `R^[k,d,d]` bank. The mutable lower-triangle cursor uses checked `l[cursor]!` access to avoid a triangular counting proof. Preparation uses the existing row-view `.sum`, packed `.extract` copies of each parameter row, and view `.set`; there is no missing row-sum reduction here. Actual slice friction is small: loop membership must first supply `hiLt : i < k`, the bank slice is written `factors[i, [:, :]]&` to match the right-associated shape, and `.set` needs `Q.toView.toView` to expose a plain `View` while its source shape is inferred. Direct scalar matrix indexing compiles at normal limits, so this is not evidence of an indexing performance gap.
 - Suggested API: a packed `LowerTriangularFactor R d` holding `diag : R^[d]` and `lower : R^[d * (d - 1) / 2]`, with `LowerTriangularFactor.ofLogDiag q l` and `LowerTriangularFactor.matVecMul factor x : R^[d]`; document column-major strict-lower packing. Provide view-aware construction for batched parameter rows to avoid copying them. If backend operation classes are introduced, keep operations in `TriangularOps` and their laws in a separate `LawfulTriangularOps` class.
 
+### G6: General computable log-gamma
+- Seen in: `gmm`
+- Kind: missing math function
+- Severity: needs a workaround
+- Wanted: a scalar-generic computable `logGamma : R → R` for the real arguments in the GMM Wishart prior.
+- Exists: `ROps` in `NumLean/Interfaces/Algebra/RCLike/Basic.lean` provides `log`, but no general computable log-gamma operation.
+- Workaround: `Gmm.logGammaHalfNat` in `Tests/GradBench/Gmm.lean` computes only `log Γ(s/2)` for positive natural `s`, using the bases `log Γ(1) = 0`, `log Γ(1/2) = log(pi)/2` and a finite recurrence. This covers the GMM's required arguments `d + m + 1 - j`, since `d,m` are natural and `0 ≤ j < d`, but it does not implement arbitrary real log-gamma.
+- Suggested API: add an operation-only `LogGammaOps R` class containing `logGamma : R → R`; put any mathematical laws for that operation in a separate lawful class.
+
+### G7: Generic mathematical constants
+- Seen in: `gmm`
+- Kind: missing API
+- Severity: needs a workaround
+- Wanted: a generic scalar constant `pi : R` for the Wishart multivariate gamma formula and the half-integer log-gamma base.
+- Exists: the current scalar operation classes such as `ROps` expose arithmetic and functions but no generic π constant.
+- Workaround: `Gmm.logGammaHalfNat` and `Gmm.logMultiGammaWishart` in `Tests/GradBench/Gmm.lean` take `pi : R` explicitly; the `Float` checks instantiate it with a `Float` approximation to π.
+- Suggested API: add an operation-only `MathConstantsOps R` class with a `pi : R` field, keeping any properties or laws in a separate lawful class.
+
 ## Phase 1: Conventions and the simple evals [done]
 
 `hello` (`square`), `lse` (`primal`: log-sum-exp, numerically stable), `llsq` (`primal`).
@@ -208,6 +226,7 @@ Completed:
 - [x] `KMeans` is imported by `Tests.lean`; `lake build NumLeanAll Tests` and `lake exe tests` pass without new warnings.
 - [x] `Tests/GradBench/Gmm.lean` provides `triSize`, generic packed `Gmm.unpackQ` with an exponentiated diagonal and column-major strict-lower packing, and `Gmm.prepareFactors` returning a dense packed factor bank and per-component log-diagonal sums. Preparation uses existing packed row sums and slice-copy APIs, requiring `TensorType` and `TensorRingOps` only there.
 - [x] `Gmm.run` is registered in `Tests.lean`. Its hand-derived 4×4 matrix and `[2,12,37,81]` dense matvec distinguish column-major from row-major lower packing. Two components have distinct diagonals and lower triangles, independently checked sums `log 120` and `log 5040`, and a second-component view matvec. The `d = 1` empty-l case is checked both alone and in a two-component bank. G5 records the missing compact triangular operations and the dense packed local workaround, acknowledging the existing matvec, view, and row-sum APIs.
+- [x] `Gmm.logGammaHalfNat` computes the required positive half-integer and integer log-gamma values by a finite parity-specific recurrence; `Gmm.logMultiGammaWishart` computes the multivariate value with scalar-side fractional arithmetic. Independent `math.lgamma` references check both recurrence parities and Wishart values `(d,m) = (2,0)` and `(3,1)`. G6 and G7 document the missing general log-gamma operation and generic π constant separately; the recurrence is explicitly restricted to this eval's half-integer domain.
 
 Factor-preparation verification: `lake build NumLeanAll Tests` and `lake exe tests` pass
 without new warnings, reusing the prebuilt dependencies. This completes factor preparation;
