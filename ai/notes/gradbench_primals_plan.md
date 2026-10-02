@@ -90,23 +90,23 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Workaround: `NumLean.Tests.GradBench.vectorFromFloatArray` in `Tests/GradBench/Common.lean` constructs the `Float64Vector` and enclosing `Tensor` directly from a packed `FloatArray`; fixed, small test data can continue to use `⊞[...]` literals.
 - Suggested API: add `Tensor.ofFloatArray` (or `Float64Vector.ofFloatArray` plus a corresponding tensor constructor) with the packed `FloatArray` input and size proof above, preserving the payload without an intermediate `Array`/`Vector`.
 
-### G2: Packed tensor max reduction
-- Seen in: `lse`
+### G2: Packed tensor max and minimum reductions
+- Seen in: `lse`, `kmeans`
 - Kind: missing API
 - Severity: needs a workaround
-- Wanted: `xs.toView.max` (or `Tensor.max xs`) for `xs : Float^[n]`, returning the maximum scalar entry.
-- Exists: `Tensor.toView` and `Tensor.View.sum` in `NumLean/Data/Tensor/View.lean` expose a packed sum reduction backed by `TensorRingOps.tensorSum`, but there is no corresponding maximum reduction; `Float64Vector` exposes only packed element indexing through `Float64Vector.data` and `GetElem` in `NumLean/Data/Scalars/Float64/Float64Vector.lean`.
-- Workaround: `NumLean.Tests.GradBench.Lse.maxValue` in `Tests/GradBench/Lse.lean` uses a local left-to-right `for_all_fast` packed-index scan, initializing from `xs[0]` under an explicit nonempty proof.
-- Suggested API: add `Tensor.View.max` and `Tensor.max` (or a general associative reduction interface) with a packed `Float` implementation and a nonempty-input API.
+- Wanted: packed max and minimum reductions such as `xs.toView.max` and `xs.toView.min` (or `Tensor.max xs` / `Tensor.min xs`), returning the extremal scalar entry.
+- Exists: `Tensor.toView` and `Tensor.View.sum` in `NumLean/Data/Tensor/View.lean` expose a packed sum reduction backed by `TensorRingOps.tensorSum`, but there are no corresponding max or minimum reductions; `Float64Vector` exposes packed element indexing through `Float64Vector.data` and `GetElem` in `NumLean/Data/Scalars/Float64/Float64Vector.lean`.
+- Workaround: `NumLean.Tests.GradBench.Lse.maxValue` in `Tests/GradBench/Lse.lean` uses a local left-to-right `for_all_fast` packed-index scan, initializing from `xs[0]` under an explicit nonempty proof. `NumLean.Tests.GradBench.KMeans.cost` in `Tests/GradBench/KMeans.lean` initializes the nearest distance from centroid zero (using `hk : 0 < k`) and scans the remaining centroids with `ROps` comparisons.
+- Suggested API: add `Tensor.View.max` and `Tensor.View.min` with packed implementations and nonempty-input APIs (and corresponding `Tensor.max` / `Tensor.min` conveniences).
 
 ### G3: Fused packed map-reduction
-- Seen in: `lse`
+- Seen in: `lse`, `kmeans`
 - Kind: missing API
 - Severity: needs a workaround
-- Wanted: `xs.toView.sumMap (fun x => Float.exp (x - a))`, without materializing an intermediate tensor.
+- Wanted: `xs.toView.sumMap (fun x => Float.exp (x - a))` and analogous mapped reductions over tensor axes, without materializing an intermediate tensor.
 - Exists: `Tensor.View.sum` and `TensorRingOps.tensorSum` reduce existing packed entries in `NumLean/Data/Tensor/View.lean` and `NumLean/Interfaces/TensorAlgebra.lean`, but no tensor map or mapped reduction applies a scalar function during a packed reduction.
-- Workaround: `NumLean.Tests.GradBench.Lse.sumExpSub` in `Tests/GradBench/Lse.lean` performs the `exp (x - a)` calculation and accumulation in one left-to-right `for_all_fast` packed-storage loop.
-- Suggested API: add `Tensor.View.sumMap`/`Tensor.sumMap` for scalar element functions, with a fused packed backend and a `Float` specialization suitable for transcendental functions.
+- Workaround: `NumLean.Tests.GradBench.Lse.sumExpSub` in `Tests/GradBench/Lse.lean` performs the `exp (x - a)` calculation and accumulation in one left-to-right `for_all_fast` packed-storage loop. `NumLean.Tests.GradBench.KMeans.squaredDistance` in `Tests/GradBench/KMeans.lean` calculates squared coordinate differences and accumulates them in one local packed-index scan.
+- Suggested API: add `Tensor.View.sumMap`/`Tensor.sumMap` (including axis reductions where needed) for scalar element functions, with a fused packed backend and a `Float` specialization suitable for transcendental and polynomial functions.
 
 ### G4: Dependent packed tensor indexing performance [resolved]
 - Seen in: `det`, `ode`.
@@ -193,6 +193,10 @@ batched small matrix operations, triangular matrices, broadcasting, and special 
 (log-gamma).
 
 Exit criterion: both implemented and tested (or stopped and documented), gaps logged.
+
+Completed:
+- [x] `Tests/GradBench/KMeans.lean` provides generic packed `KMeans.squaredDistance` and `KMeans.cost`, with nearest-centroid selection initialized at centroid zero and scanned with `ROps` comparisons. Empty point sets sum to zero; tests cover the hand-derived cost `9`, a tie, and an empty point set. The local minimum scan is marked GAP(G2), and the fused squared-difference reduction workaround is marked GAP(G3).
+- [x] `KMeans` is imported by `Tests.lean`; `lake build NumLeanAll Tests` and `lake exe tests` pass without new warnings.
 
 ## Phase 4: LSTM
 
