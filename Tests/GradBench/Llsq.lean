@@ -1,23 +1,27 @@
 module
 
+public import Batteries.Util.Panic
 public import Tests.GradBench.Common
 
 @[expose] public section
 
 namespace NumLean.Tests.GradBench.Llsq
 
-def primal (x : Float^[m]) (n : Nat) : Float :=
+/-- The GradBench formula is meaningful for `n ≥ 2`; invalid counts panic. -/
+def primal {R : Type u} {Rs : Nat → Type v}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+  (x : Tensor R (Fin m)) (n : Nat) : R :=
   if n < 2 then
-    panic! "llsq.primal requires n >= 2"
+    Batteries.panicWith (0 : R) "llsq.primal requires n >= 2"
   else Id.run do
-    let mut sum : Float := 0
-    let mut i := 0
+    let mut sum : R := 0
+    let mut i : Nat := 0
     while hi : i < n do
-      let t := (-1.0 : Float) + i.toFloat * 2.0 / (n - 1).toFloat
-      let mut residual : Float :=
+      let t := (-1 : R) + (i : R) * 2 / ((n - 1 : Nat) : R)
+      let mut residual : R :=
         if 0 < t then 1 else if t < 0 then -1 else 0
-      let mut power : Float := 1
-      let mut j := 0
+      let mut power : R := 1
+      let mut j : Nat := 0
       while hj : j < m do
         residual := residual - x[(⟨j, hj⟩ : Fin m)] * power
         power := power * t

@@ -6,7 +6,7 @@ public import Tests.GradBench.Common
 
 namespace NumLean.Tests.GradBench.Hello
 
-def square (x : Float) : Float := x * x
+def square {R : Type u} [RingOps R] (x : R) : R := x * x
 
 def run : IO Unit := do
   -- Independent hand calculation: 3.5 * 3.5 = 12.25.

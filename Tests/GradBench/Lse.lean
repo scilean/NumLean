@@ -7,9 +7,11 @@ public import Tests.GradBench.Common
 namespace NumLean.Tests.GradBench.Lse
 
 -- GAP(G2): NumLean exposes no max reduction for packed tensors.
-def maxValue (xs : Float^[n]) (hn : 0 < n) : Float := Id.run do
+def maxValue {R : Type u} {Rs : Nat → Type v}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    (xs : Tensor R (Fin n)) (hn : 0 < n) : R := Id.run do
   let mut a := xs[(⟨0, hn⟩ : Fin n)]
-  let mut i := 1
+  let mut i : Nat := 1
   while hi : i < n do
     let xi := xs[(⟨i, hi⟩ : Fin n)]
     if a < xi then
@@ -18,17 +20,21 @@ def maxValue (xs : Float^[n]) (hn : 0 < n) : Float := Id.run do
   return a
 
 -- GAP(G3): NumLean exposes no fused elementwise-map reduction for packed tensors.
-def sumExpSub (xs : Float^[n]) (a : Float) : Float := Id.run do
-  let mut s := 0.0
-  let mut i := 0
+def sumExpSub {R : Type u} {Rs : Nat → Type v}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+  (xs : Tensor R (Fin n)) (a : R) : R := Id.run do
+  let mut s : R := 0
+  let mut i : Nat := 0
   while hi : i < n do
-    s := s + Float.exp (xs[(⟨i, hi⟩ : Fin n)] - a)
+    s := s + ROps.exp (xs[(⟨i, hi⟩ : Fin n)] - a)
     i := i + 1
   return s
 
-def primal (xs : Float^[n]) (hn : 0 < n) : Float :=
+def primal {R : Type u} {Rs : Nat → Type v}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    (xs : Tensor R (Fin n)) (hn : 0 < n) : R :=
   let a := maxValue xs hn
-  a + Float.log (sumExpSub xs a)
+  a + ROps.log (sumExpSub xs a)
 
 def run : IO Unit := do
   let xs : Float^[2] := ⊞[1000.0, 1001.0]
