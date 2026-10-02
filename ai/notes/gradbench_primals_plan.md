@@ -108,6 +108,15 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Workaround: `NumLean.Tests.GradBench.Lse.sumExpSub` in `Tests/GradBench/Lse.lean` performs the `exp (x - a)` calculation and accumulation in one left-to-right `for_all_fast` packed-storage loop.
 - Suggested API: add `Tensor.View.sumMap`/`Tensor.sumMap` for scalar element functions, with a fused packed backend and a `Float` specialization suitable for transcendental functions.
 
+### G4: Dependent packed tensor indexing performance
+- Seen in: `det`
+- Kind: elaboration/notation problem
+- Severity: needs a workaround
+- Wanted: direct indexed packed reads and writes such as `minor[target] := A[source]`, where `target` and `source` are runtime-computed `Fin` row-major indices with arithmetic bounds.
+- Exists: `Tensor.get` and `Tensor.set` in `NumLean/Data/Tensor/Basic.lean` perform packed scalar access and updates; the equivalent `GetElem`/`SetElem` syntax elaboration exceeds the default heartbeat limit for the dependent indices in `Det.minorZeroRow`.
+- Workaround: `NumLean.Tests.GradBench.Det.minorZeroRow` uses `Tensor.set minor target (Tensor.get A source)` in native `while` loops, retaining packed storage and avoiding the slow notation path.
+- Suggested API: add a narrow indexing elaborator fast path for `Tensor` with explicit `Fin n` indices, so direct `xs[i]` and `xs[i] := x` avoid expensive untyped-index instance elaboration.
+
 ## Phase 1: Conventions and the simple evals [done]
 
 `hello` (`square`), `lse` (`primal`: log-sum-exp, numerically stable), `llsq` (`primal`).
