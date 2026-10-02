@@ -37,9 +37,13 @@ hand-written derivatives.
 2. **Natural code first.** Write it as close to the mathematics and to the reference as NumLean
    allows, with NumLean's types (`Tensor`, `R^[n]`, `NDArray`, `Float`/`Float64`, …) and
    operations (maps, folds, GEMM/GEMV, broadcasting, slicing, gather/scatter), runtime-computable
-   and reasonably fast (no conversion of whole payloads to `Array`, no per-element boxing). Use
-   generic scalars where NumLean's classes make that natural (`RealOps`/`FieldOps` style), `Float`
-   where they do not, and log that as a gap if it is one.
+   and reasonably fast (no conversion of whole payloads to `Array`, no per-element boxing).
+   **Generic scalars are required**: each primal is written over a scalar type with NumLean's
+   operation classes (`RealOps`/`FieldOps` style), and only instantiated at `Float`/`Float64` to run
+   and test it, because NumLeanAD will differentiate these same programs (dual numbers, reverse
+   mode). Whatever the classes lack for that (an operation such as `logGamma`, `max`,
+   comparisons, conversions from literals or integers) is a gap: log it and keep the program
+   generic, taking the missing operation as an explicit parameter if needed.
 3. **Every friction is a gap.** Whenever the natural code cannot be written, or only awkwardly,
    or only slowly, add an entry to the gap log (next section) *and* keep going:
    - a missing primitive becomes a local helper in the example, marked `-- GAP(G<n>)`, or an
