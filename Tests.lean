@@ -21,6 +21,7 @@ public import Tests.Gather
 public import Tests.GaussianPivotEval
 public import Tests.GradBench.Common
 public import Tests.GradBench.Hello
+public import Tests.GradBench.Lse
 public import Tests.HTupleCoercions
 public import Tests.HTupleGetElemTactic
 public import Tests.HTupleProfileRefines
@@ -54,4 +55,5 @@ def main : IO Unit := do
   NumLean.Tests.Bucket.run
   NumLean.Tests.BucketScatter.run
   NumLean.Tests.GradBench.Hello.run
+  NumLean.Tests.GradBench.Lse.run
   IO.println "tests done!"

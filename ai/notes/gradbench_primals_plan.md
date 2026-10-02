@@ -82,6 +82,24 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Workaround: `NumLean.Tests.GradBench.vectorFromFloatArray` in `Tests/GradBench/Common.lean` constructs the `Float64Vector` and enclosing `Tensor` directly from a packed `FloatArray`; fixed, small test data can continue to use `⊞[...]` literals.
 - Suggested API: add `Tensor.ofFloatArray` (or `Float64Vector.ofFloatArray` plus a corresponding tensor constructor) with the packed `FloatArray` input and size proof above, preserving the payload without an intermediate `Array`/`Vector`.
 
+### G2: Packed tensor max reduction
+- Seen in: `lse`
+- Kind: missing API
+- Severity: needs a workaround
+- Wanted: `xs.toView.max` (or `Tensor.max xs`) for `xs : Float^[n]`, returning the maximum scalar entry.
+- Exists: `Tensor.toView` and `Tensor.View.sum` in `NumLean/Data/Tensor/View.lean` expose a packed sum reduction backed by `TensorRingOps.tensorSum`, but there is no corresponding maximum reduction; `Float64Vector` exposes only packed element indexing through `Float64Vector.data` and `GetElem` in `NumLean/Data/Scalars/Float64/Float64Vector.lean`.
+- Workaround: `NumLean.Tests.GradBench.Lse.maxValue` in `Tests/GradBench/Lse.lean` scans the packed tensor by index, initializing from element zero under an explicit nonempty proof.
+- Suggested API: add `Tensor.View.max` and `Tensor.max` (or a general associative reduction interface) with a packed `Float` implementation and a nonempty-input API.
+
+### G3: Fused packed map-reduction
+- Seen in: `lse`
+- Kind: missing API
+- Severity: needs a workaround
+- Wanted: `xs.toView.sumMap (fun x => Float.exp (x - a))`, without materializing an intermediate tensor.
+- Exists: `Tensor.View.sum` and `TensorRingOps.tensorSum` reduce existing packed entries in `NumLean/Data/Tensor/View.lean` and `NumLean/Interfaces/TensorAlgebra.lean`, but no tensor map or mapped reduction applies a scalar function during a packed reduction.
+- Workaround: `NumLean.Tests.GradBench.Lse.sumExpSub` in `Tests/GradBench/Lse.lean` performs the `exp (x - a)` calculation and accumulation in one indexed packed-storage loop.
+- Suggested API: add `Tensor.View.sumMap`/`Tensor.sumMap` for scalar element functions, with a fused packed backend and a `Float` specialization suitable for transcendental functions.
+
 ## Phase 1: Conventions and the simple evals
 
 `hello` (`square`), `lse` (`primal`: log-sum-exp, numerically stable), `llsq` (`primal`).
