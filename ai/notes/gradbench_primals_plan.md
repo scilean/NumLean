@@ -112,9 +112,9 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Seen in: `det`, `ode`.
 - Kind: elaboration/notation problem (investigated; no remaining gap)
 - Severity: resolved
-- Wanted: direct indexed packed reads and writes such as `y_tmp[i] := yf[i] + ...` in dependent loops.
+- Wanted: concise direct indexed packed reads and writes such as `y_tmp[i] := yf[i] + ...` in dependent loops.
 - Exists: `Tensor.get` and `Tensor.set` in `NumLean/Data/Tensor/Basic.lean` provide packed scalar access and updates, while vector and matrix indexing notation supports direct reads and assignments at normal limits.
-- Workaround: none. `Det` uses matrix indexing and `Ode` now uses direct vector indexing in `for_all_fast` traversals; ODE's `i - 1` access needs only a short local bound derived from range membership. `lake build Tests.GradBench.Ode` succeeds without warnings, and `lake exe tests` passes its independent `[1, 2] ↦ [2, 4]` check.
+- Workaround: none. The reviewed `Det` expressions `A[0, column]` and `minor[(row, col)] := ...`, and the `Ode` expressions `x[i]`, `yf[i]`, `k1[i]` and `y_tmp[i] := ...`, elaborate directly in `for_all_fast` traversals. ODE's `i - 1` read needs only a short local bound derived from range membership; there is no blanket `Tensor.get`/`Tensor.set` workaround or measured indexing bottleneck remaining.
 - Suggested API: none based on current evidence; reopen only if a specific direct-index expression reproduces an elaboration problem.
 
 ## Phase 1: Conventions and the simple evals [done]
@@ -151,8 +151,8 @@ Tests` and `lake exe tests` pass without new warnings.
 
 ## Phase 2: Determinant by minors and the ODE [done]
 
-`det` (`primal`: determinant by expansion by minors, recursively, on an `ell × ell` matrix given
-as a flat array) and `ode` (`primal`: the explicit Runge–Kutta solution of the linear ODE system
+`det` (`primal`: determinant by expansion by minors, recursively, on an `ell × ell` matrix) and
+`ode` (`primal`: the explicit Runge–Kutta solution of the linear ODE system
 of `evals/ode`, `s` steps). They probe submatrix/minor extraction and index arithmetic, matrices
 built from flat runtime data, loops with state, and vector updates.
 
@@ -162,8 +162,11 @@ Completed:
 - [x] `Tests/GradBench/Det.lean` provides generic packed `Det.primal {R} [RingOps R]
   [VectorType Rs R] [HasDefaultFlatRepr R Rs] (ell : Nat) (A : R^[ell, ell]) : R`, using
   recursive row-zero cofactor expansion and packed `minorZeroRow`; `ell = 0` is an explicit
-  panic, and the hand-derived 3×3 Float case evaluates to `22`. Minor extraction and cofactor
-  expansion use `for_all_fast`, direct matrix indexing, and a zero-initialized matrix minor.
+  panic, and the hand-derived 3×3 Float case evaluates to `22`. Here `A` has the mathematical
+  matrix shape `R^[ell, ell]`; GradBench's external determinant input is flat row-major data.
+  A future protocol adapter can reinterpret that packed flat data with `Tensor.reshape` without
+  copying. Minor extraction and cofactor expansion use `for_all_fast`, concise direct matrix
+  indexing, and a zero-initialized matrix minor.
 - [x] `Tests/GradBench/Ode.lean` provides generic packed `Ode.derivative` and
   `Ode.primal {R} [FieldOps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs] (x : R^[n])
   (s : Nat) : R^[n]`, with all four RK4 stages from the zero vector to time two. `s = 0`
@@ -171,12 +174,14 @@ Completed:
   `([1, 2], 1) ↦ [2, 4]` case is checked.
 - [x] Both modules are imported by `Tests.lean`; the determinant matrix rewrite and ODE vector rewrite resolve G4 at normal limits.
 
-Phase-2 decisions: retain recursive minors over packed matrix tensors. The determinant uses
-`minor[(row, col)] := A[row + 1, sourceColumn]`, a `0` minor initializer, and native
-`for_all_fast` ranges for minor extraction and cofactor accumulation; short local bounds unpack
-range membership and prove the skipped row/column arithmetic. The ODE uses direct indexed vector
-reads and assignments throughout its `for_all_fast` loops; only the `i - 1` read needs a short
-local bound. `lake build NumLeanAll Tests` and `lake exe tests` pass without new warnings.
+Phase-2 decisions: retain recursive minors over packed matrix tensors. The determinant's
+`minorZeroRow` initializes with `0`, traverses both minor axes and the cofactor columns with
+`for_all_fast`, reads `A[0, column]` and `A[row + 1, sourceColumn]`, and writes
+`minor[(row, col)]`. The ODE likewise uses direct indexed reads and assignments throughout its
+`for_all_fast` loops; only the `i - 1` read needs a short local bound. These concise indexed
+expressions build without a `Tensor.get`/`Tensor.set` workaround, and no G4 GAP marker remains
+active. Verification: `lake build NumLeanAll Tests` and `lake exe tests` both pass, with no new
+warnings; the build reused the prebuilt dependencies.
 
 ## Phase 3: k-means and the Gaussian mixture model
 
