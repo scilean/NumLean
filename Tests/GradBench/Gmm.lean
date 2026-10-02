@@ -37,6 +37,27 @@ def logMultiGammaWishart {R : Type} [ROps R] (pi : R) (d m : Nat) : R := Id.run 
     result := result + logGammaHalfNat pi (d + m + 1 - j)
   return result
 
+/-- Log density of a Wishart prior with scale `I / gamma²` for packed factors `Q`. -/
+def logWishartPrior {R : Type} {Rs : Nat → Type}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    [TensorRingOps Rs R] [TensorType Rs]
+    (pi : R) (m : Nat) (gamma : R) (Qs : R^[k, d, d]) (sumQs : R^[k]) : R := Id.run do
+  if _h : (0 : R) < gamma then
+    let _ : Inhabited R := ⟨0⟩
+    let nu := d + m + 1
+    let normalization := (nu : R) * (d : R) *
+      (ROps.log gamma - ROps.log (2 : R) / (2 : R)) -
+      logMultiGammaWishart pi d m
+    let mut frobeniusSum : R := 0
+    for_all_fast hj : j in 0...k do
+      have hjLt : j < k := (Std.Rco.mem_iff.mp hj).2
+      let Qj := (Qs[j, [:, :]]&).toView.extract
+      frobeniusSum := frobeniusSum + Qj.dot Qj
+    return (k : R) * normalization - gamma * gamma / (2 : R) * frobeniusSum +
+      (m : R) * sumQs.toView.sum
+  else
+    return Batteries.panicWith (0 : R) "logWishartPrior requires gamma > 0"
+
 /-- Expand GradBench's column-packed precision factor into a dense packed matrix. -/
 def unpackQ {R : Type} {Rs : Nat → Type}
     [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
@@ -174,5 +195,17 @@ def run : IO Unit := do
   checkApprox "logLikelihood stable log-weight shift" 1e-10
     (logLikelihood pi shiftedAlpha mu observations likelihoodFactors likelihoodSums (by omega))
     (-5.750308581643958)
+
+  let priorQ : Float^[2, 2] := ⊞[[0.1, -0.2], [-0.3, 0.6]]
+  let priorL : Float^[2, triSize 2] := ⊞[[0.7], [-0.6]]
+  let (priorFactors, priorSums) := prepareFactors priorQ priorL
+  -- Independent Wishart-density evaluation with V = I / gamma² and precision QᵀQ.
+  -- The nonzero total q sum checks the determinant contribution m * Σ sumQs.
+  checkApprox "logWishartPrior normalized reference" 1e-12
+    (logWishartPrior pi 1 1.3 priorFactors priorSums) (-7.636515025335909)
+  let unitPriorQ : Float^[1, 1] := ⊞[[0.0]]
+  let (unitPriorFactors, unitPriorSums) := prepareFactors unitPriorQ (0 : Float^[1, triSize 1])
+  checkApprox "logWishartPrior d=1 unit reference" 1e-12
+    (logWishartPrior pi 0 1 unitPriorFactors unitPriorSums) (-0.5 - Float.log 2)
 
 end NumLean.Tests.GradBench.Gmm

@@ -123,7 +123,7 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Severity: needs a workaround
 - Wanted: construct a precision factor from `q : R^[d]` and column-packed `l : R^[d * (d - 1) / 2]`, with diagonal `exp(q)`, and multiply it by a packed vector without allocating or traversing the zero upper triangle.
 - Exists: `Tensor.matVecMul` and `*ᵥ` in `NumLean/Data/Tensor/Algebra/VMul.lean` provide dense packed matvec backed by `TensorRingOps.tensorGemv`. `Tensor.View.matVecMul` in `NumLean/Data/Tensor/View.lean` also multiplies a matrix slice directly. That file provides `Tensor.View.sum` for row reductions, `Tensor.View.extract` for packed slice copies, and `Tensor.InjectiveView.set` for filling a component of a bank. No compact triangular factor constructor or triangular matvec operation was found.
-- Workaround: `Gmm.unpackQ` in `Tests/GradBench/Gmm.lean` fills a zero-initialized dense packed `R^[d,d]` with exponentiated diagonal entries and a column-by-column traversal of `l`; `Gmm.prepareFactors` stores these in a dense packed `R^[k,d,d]` bank. The mutable lower-triangle cursor uses checked `l[cursor]!` access to avoid a triangular counting proof. Preparation uses the existing row-view `.sum`, packed `.extract` copies of each parameter row, and view `.set`; there is no missing row-sum reduction here. Actual slice friction is small: loop membership must first supply `hiLt : i < k`, the bank slice is written `factors[i, [:, :]]&` to match the right-associated shape, and `.set` needs `Q.toView.toView` to expose a plain `View` while its source shape is inferred. Direct scalar matrix indexing compiles at normal limits, so this is not evidence of an indexing performance gap.
+- Workaround: `Gmm.unpackQ` in `Tests/GradBench/Gmm.lean` fills a zero-initialized dense packed `R^[d,d]` with exponentiated diagonal entries and a column-by-column traversal of `l`; `Gmm.prepareFactors` stores these in a dense packed `R^[k,d,d]` bank. The mutable lower-triangle cursor uses checked `l[cursor]!` access to avoid a triangular counting proof. Preparation uses the existing row-view `.sum`, packed `.extract` copies of each parameter row, and view `.set`; there is no missing row-sum reduction here. `Gmm.logWishartPrior` uses each dense matrix slice's existing packed `.dot` for its Frobenius norm. Actual slice friction is small: loop membership must first supply `hiLt : i < k`, the bank slice is written `factors[i, [:, :]]&` to match the right-associated shape, and `.set` needs `Q.toView.toView` to expose a plain `View` while its source shape is inferred. Direct scalar matrix indexing compiles at normal limits, so this is not evidence of an indexing performance gap.
 - Suggested API: a packed `LowerTriangularFactor R d` holding `diag : R^[d]` and `lower : R^[d * (d - 1) / 2]`, with `LowerTriangularFactor.ofLogDiag q l` and `LowerTriangularFactor.matVecMul factor x : R^[d]`; document column-major strict-lower packing. Provide view-aware construction for batched parameter rows to avoid copying them. If backend operation classes are introduced, keep operations in `TriangularOps` and their laws in a separate `LawfulTriangularOps` class.
 
 ### G6: General computable log-gamma
@@ -132,7 +132,7 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Severity: needs a workaround
 - Wanted: a scalar-generic computable `logGamma : R → R` for the real arguments in the GMM Wishart prior.
 - Exists: `ROps` in `NumLean/Interfaces/Algebra/RCLike/Basic.lean` provides `log`, but no general computable log-gamma operation.
-- Workaround: `Gmm.logGammaHalfNat` in `Tests/GradBench/Gmm.lean` computes only `log Γ(s/2)` for positive natural `s`, using the bases `log Γ(1) = 0`, `log Γ(1/2) = log(pi)/2` and a finite recurrence. This covers the GMM's required arguments `d + m + 1 - j`, since `d,m` are natural and `0 ≤ j < d`, but it does not implement arbitrary real log-gamma.
+- Workaround: `Gmm.logGammaHalfNat` in `Tests/GradBench/Gmm.lean` computes only `log Γ(s/2)` for positive natural `s`, using the bases `log Γ(1) = 0`, `log Γ(1/2) = log(pi)/2` and a finite recurrence. `Gmm.logMultiGammaWishart` and `Gmm.logWishartPrior` use that restricted-domain computation for the GMM's required arguments `d + m + 1 - j`, since `d,m` are natural and `0 ≤ j < d`; this does not implement arbitrary real log-gamma.
 - Suggested API: add an operation-only `LogGammaOps R` class containing `logGamma : R → R`; put any mathematical laws for that operation in a separate lawful class.
 
 ### G7: Generic mathematical constants
@@ -141,7 +141,7 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Severity: needs a workaround
 - Wanted: a generic scalar constant `pi : R` for the Wishart multivariate gamma formula and the half-integer log-gamma base.
 - Exists: the current scalar operation classes such as `ROps` expose arithmetic and functions but no generic π constant.
-- Workaround: `Gmm.logGammaHalfNat`, `Gmm.logMultiGammaWishart`, and `Gmm.logLikelihood` in `Tests/GradBench/Gmm.lean` take `pi : R` explicitly; the `Float` checks instantiate it with a `Float` approximation to π.
+- Workaround: `Gmm.logGammaHalfNat`, `Gmm.logMultiGammaWishart`, `Gmm.logLikelihood`, and `Gmm.logWishartPrior` in `Tests/GradBench/Gmm.lean` take `pi : R` explicitly; the `Float` checks instantiate it with a `Float` approximation to π.
 - Suggested API: add an operation-only `MathConstantsOps R` class with a `pi : R` field, keeping any properties or laws in a separate lawful class.
 
 ## Phase 1: Conventions and the simple evals [done]
@@ -228,6 +228,7 @@ Completed:
 - [x] `Gmm.run` is registered in `Tests.lean`. Its hand-derived 4×4 matrix and `[2,12,37,81]` dense matvec distinguish column-major from row-major lower packing. Two components have distinct diagonals and lower triangles, independently checked sums `log 120` and `log 5040`, and a second-component view matvec. The `d = 1` empty-l case is checked both alone and in a two-component bank. G5 records the missing compact triangular operations and the dense packed local workaround, acknowledging the existing matvec, view, and row-sum APIs.
 - [x] `Gmm.logGammaHalfNat` computes the required positive half-integer and integer log-gamma values by a finite parity-specific recurrence; `Gmm.logMultiGammaWishart` computes the multivariate value with scalar-side fractional arithmetic. Independent `math.lgamma` references check both recurrence parities and Wishart values `(d,m) = (2,0)` and `(3,1)`. G6 and G7 document the missing general log-gamma operation and generic π constant separately; the recurrence is explicitly restricted to this eval's half-integer domain.
 - [x] Generic `Gmm.logLikelihood` accepts already prepared factors and log-diagonal sums, uses the packed view matvec once per observation/component pair followed by `Tensor.dot`, and reduces both component scores and mixture log-weights with stable `Lse.primal`. The registered two-observation fixture matches `-5.750308581643958` within `1e-12`, independently reproduced by direct normalized Gaussian-density evaluation with precision `QᵀQ`. A common `+1000` log-weight shift preserves the likelihood within `1e-10` and exercises numerical stability. G2 and G3 include this reuse.
+- [x] Generic `Gmm.logWishartPrior` rejects nonpositive `gamma`, computes its normalization with `logMultiGammaWishart`, and uses packed matrix dot products for the sum of Frobenius norms plus the packed sum of `sumQs`. The `d=2, k=2, m=1, gamma=1.3` fixture matches the independent Wishart density `-7.636515025335909`; its nonzero total q sum checks the positive determinant contribution. The `d=k=1, q=0, m=0, gamma=1` case matches `-1/2 - log(2)`. G5, G6, and G7 now describe the prior's use of the existing dense factors, restricted log-gamma recurrence, and explicit π parameter.
 
 Likelihood batching and slicing: the existing row extraction and view subtraction APIs build
 one packed length-`d` centered buffer per pair; the mean and matrix factor are read through
@@ -239,12 +240,11 @@ explicit loop bounds and nested slice notation; subtraction needs the writable p
 limits, so no distinct missing batching or broadcasting operation was encountered.
 
 Factor-preparation verification: `lake build NumLeanAll Tests` and `lake exe tests` pass
-without new warnings, reusing the prebuilt dependencies. This completes factor preparation;
-the GMM objective and Wishart prior remain for the following steps.
+without new warnings, reusing the prebuilt dependencies. Factor preparation and the Wishart
+prior are complete; the GMM objective remains for a following step.
 
 Likelihood verification: `lake build NumLeanAll Tests` and `lake exe tests` pass without new
-warnings or dependency rebuilds. The full GMM objective and Wishart prior remain for the
-following steps.
+warnings or dependency rebuilds. The full GMM objective remains for a following step.
 
 ## Phase 4: LSTM
 
