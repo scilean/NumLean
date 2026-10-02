@@ -73,7 +73,14 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Suggested API: <a concrete proposal: names, signatures, classes>
 ```
 
-(no entries yet)
+### G1: Packed runtime float-vector constructor
+- Seen in: `hello`, `lse`, `llsq`
+- Kind: missing API
+- Severity: needs a workaround
+- Wanted: `Tensor.ofFloatArray (xs : FloatArray) (h : xs.size = n) : Float^[n]` (or an equivalently discoverable `Float64Vector` constructor used by `Tensor`).
+- Exists: `NumLean.Float64Vector` exposes packed storage through its `data : FloatArray` and `size_data` fields in `NumLean/Data/Scalars/Float64/Float64Vector.lean`; `NumLean.Tensor.mk` accepts that representation, while `Tensor.ofVector` in `NumLean/Data/Tensor/Basic.lean` takes a boxed `Vector` and `Float64Vector.VectorType.fromVector` converts through `Vector.toArray` in `NumLean/Data/Scalars/Float64/VectorType.lean`.
+- Workaround: `NumLean.Tests.GradBench.vectorFromFloatArray` in `Tests/GradBench/Common.lean` constructs the `Float64Vector` and enclosing `Tensor` directly from a packed `FloatArray`; fixed, small test data can continue to use `⊞[...]` literals.
+- Suggested API: add `Tensor.ofFloatArray` (or `Float64Vector.ofFloatArray` plus a corresponding tensor constructor) with the packed `FloatArray` input and size proof above, preserving the payload without an intermediate `Array`/`Vector`.
 
 ## Phase 1: Conventions and the simple evals
 

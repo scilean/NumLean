@@ -19,6 +19,7 @@ public import Tests.FoldFin
 public import Tests.ForAllNotation
 public import Tests.Gather
 public import Tests.GaussianPivotEval
+public import Tests.GradBench.Common
 public import Tests.HTupleCoercions
 public import Tests.HTupleGetElemTactic
 public import Tests.HTupleProfileRefines
