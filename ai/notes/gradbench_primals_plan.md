@@ -210,7 +210,7 @@ expressions build without a `Tensor.get`/`Tensor.set` workaround, and no G4 GAP 
 active. Verification: `lake build NumLeanAll Tests` and `lake exe tests` both pass, with no new
 warnings; the build reused the prebuilt dependencies.
 
-## Phase 3: k-means and the Gaussian mixture model
+## Phase 3: k-means and the Gaussian mixture model [done]
 
 `kmeans` (`cost`: sum over points of the squared distance to the nearest centroid) and `gmm`
 (`objective`: the log posterior of the GMM with the Wishart prior of `evals/gmm`, including the
@@ -248,6 +248,15 @@ GMM verification: `lake build NumLeanAll Tests` and `lake exe tests` pass withou
 dependency rebuilds. The complete objective uses explicit π and dense packed factors. The only
 special-function workaround is the restricted half-integer log-gamma recurrence in G6, with its
 input domain documented above.
+
+Phase-3 decisions: keep the k-means and GMM algorithms generic over scalar operation classes and
+packed tensors. `Gmm.objective` takes π explicitly, prepares the dense packed `Qs` and `sumQs` once,
+and returns log-likelihood plus the positive Wishart log-prior; its supported inputs require
+`k > 0`, `d > 0`, and `gamma > 0`. Keep column-major strict-lower packing, the half-integer
+log-gamma recurrence, and packed-loop workarounds documented in G2, G3, and G5--G7. No library
+API changed. The full objective and its independent checks are complete; no pending objective
+claim remains. Verification: `lake build NumLeanAll Tests` and `lake exe tests` pass without new
+warnings or dependency rebuilds.
 
 ## Phase 4: LSTM
 
