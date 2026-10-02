@@ -117,6 +117,15 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Workaround: none. The reviewed `Det` expressions `A[0, column]` and `minor[(row, col)] := ...`, and the `Ode` expressions `x[i]`, `yf[i]`, `k1[i]` and `y_tmp[i] := ...`, elaborate directly in `for_all_fast` traversals. ODE's `i - 1` read needs only a short local bound derived from range membership; there is no blanket `Tensor.get`/`Tensor.set` workaround or measured indexing bottleneck remaining.
 - Suggested API: none based on current evidence; reopen only if a specific direct-index expression reproduces an elaboration problem.
 
+### G5: Compact lower-triangular precision factors
+- Seen in: `gmm`
+- Kind: missing API
+- Severity: needs a workaround
+- Wanted: construct a precision factor from `q : R^[d]` and column-packed `l : R^[d * (d - 1) / 2]`, with diagonal `exp(q)`, and multiply it by a packed vector without allocating or traversing the zero upper triangle.
+- Exists: `Tensor.matVecMul` and `*ᵥ` in `NumLean/Data/Tensor/Algebra/VMul.lean` provide dense packed matvec backed by `TensorRingOps.tensorGemv`. `Tensor.View.matVecMul` in `NumLean/Data/Tensor/View.lean` also multiplies a matrix slice directly. That file provides `Tensor.View.sum` for row reductions, `Tensor.View.extract` for packed slice copies, and `Tensor.InjectiveView.set` for filling a component of a bank. No compact triangular factor constructor or triangular matvec operation was found.
+- Workaround: `Gmm.unpackQ` in `Tests/GradBench/Gmm.lean` fills a zero-initialized dense packed `R^[d,d]` with exponentiated diagonal entries and a column-by-column traversal of `l`; `Gmm.prepareFactors` stores these in a dense packed `R^[k,d,d]` bank. The mutable lower-triangle cursor uses checked `l[cursor]!` access to avoid a triangular counting proof. Preparation uses the existing row-view `.sum`, packed `.extract` copies of each parameter row, and view `.set`; there is no missing row-sum reduction here. Actual slice friction is small: loop membership must first supply `hiLt : i < k`, the bank slice is written `factors[i, [:, :]]&` to match the right-associated shape, and `.set` needs `Q.toView.toView` to expose a plain `View` while its source shape is inferred. Direct scalar matrix indexing compiles at normal limits, so this is not evidence of an indexing performance gap.
+- Suggested API: a packed `LowerTriangularFactor R d` holding `diag : R^[d]` and `lower : R^[d * (d - 1) / 2]`, with `LowerTriangularFactor.ofLogDiag q l` and `LowerTriangularFactor.matVecMul factor x : R^[d]`; document column-major strict-lower packing. Provide view-aware construction for batched parameter rows to avoid copying them. If backend operation classes are introduced, keep operations in `TriangularOps` and their laws in a separate `LawfulTriangularOps` class.
+
 ## Phase 1: Conventions and the simple evals [done]
 
 `hello` (`square`), `lse` (`primal`: log-sum-exp, numerically stable), `llsq` (`primal`).
@@ -197,6 +206,12 @@ Exit criterion: both implemented and tested (or stopped and documented), gaps lo
 Completed:
 - [x] `Tests/GradBench/KMeans.lean` provides generic packed `KMeans.squaredDistance` and `KMeans.cost`, with nearest-centroid selection initialized at centroid zero and scanned with `ROps` comparisons. Empty point sets sum to zero; tests cover the hand-derived cost `9`, a tie, and an empty point set. The local minimum scan is marked GAP(G2), and the fused squared-difference reduction workaround is marked GAP(G3).
 - [x] `KMeans` is imported by `Tests.lean`; `lake build NumLeanAll Tests` and `lake exe tests` pass without new warnings.
+- [x] `Tests/GradBench/Gmm.lean` provides `triSize`, generic packed `Gmm.unpackQ` with an exponentiated diagonal and column-major strict-lower packing, and `Gmm.prepareFactors` returning a dense packed factor bank and per-component log-diagonal sums. Preparation uses existing packed row sums and slice-copy APIs, requiring `TensorType` and `TensorRingOps` only there.
+- [x] `Gmm.run` is registered in `Tests.lean`. Its hand-derived 4×4 matrix and `[2,12,37,81]` dense matvec distinguish column-major from row-major lower packing. Two components have distinct diagonals and lower triangles, independently checked sums `log 120` and `log 5040`, and a second-component view matvec. The `d = 1` empty-l case is checked both alone and in a two-component bank. G5 records the missing compact triangular operations and the dense packed local workaround, acknowledging the existing matvec, view, and row-sum APIs.
+
+Factor-preparation verification: `lake build NumLeanAll Tests` and `lake exe tests` pass
+without new warnings, reusing the prebuilt dependencies. This completes factor preparation;
+the GMM objective and Wishart prior remain for the following steps.
 
 ## Phase 4: LSTM
 
