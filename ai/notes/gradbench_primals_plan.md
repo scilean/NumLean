@@ -229,6 +229,7 @@ Completed:
 - [x] `Gmm.logGammaHalfNat` computes the required positive half-integer and integer log-gamma values by a finite parity-specific recurrence; `Gmm.logMultiGammaWishart` computes the multivariate value with scalar-side fractional arithmetic. Independent `math.lgamma` references check both recurrence parities and Wishart values `(d,m) = (2,0)` and `(3,1)`. G6 and G7 document the missing general log-gamma operation and generic π constant separately; the recurrence is explicitly restricted to this eval's half-integer domain.
 - [x] Generic `Gmm.logLikelihood` accepts already prepared factors and log-diagonal sums, uses the packed view matvec once per observation/component pair followed by `Tensor.dot`, and reduces both component scores and mixture log-weights with stable `Lse.primal`. The registered two-observation fixture matches `-5.750308581643958` within `1e-12`, independently reproduced by direct normalized Gaussian-density evaluation with precision `QᵀQ`. A common `+1000` log-weight shift preserves the likelihood within `1e-10` and exercises numerical stability. G2 and G3 include this reuse.
 - [x] Generic `Gmm.logWishartPrior` rejects nonpositive `gamma`, computes its normalization with `logMultiGammaWishart`, and uses packed matrix dot products for the sum of Frobenius norms plus the packed sum of `sumQs`. The `d=2, k=2, m=1, gamma=1.3` fixture matches the independent Wishart density `-7.636515025335909`; its nonzero total q sum checks the positive determinant contribution. The `d=k=1, q=0, m=0, gamma=1` case matches `-1/2 - log(2)`. G5, G6, and G7 now describe the prior's use of the existing dense factors, restricted log-gamma recurrence, and explicit π parameter.
+- [x] Generic `Gmm.objective` takes explicit `pi`, mixture parameters, observations, `m`, `gamma`, and `hk`; it prepares `Qs` and `sumQs` once and returns the likelihood plus the positive log-Wishart-prior value, matching the reference sign. It explicitly rejects `d=0`. The full `d=k=n=2` fixture matches the independent C++/direct normalized Gaussian and Wishart reference `-13.386823606979867` within `1e-12`; adding `1000` to all `alpha` values preserves that objective within `1e-10`. The hand-derived `d=k=n=1`, zero-parameter, empty-`l`, `m=0`, `gamma=1` case matches `-2.112085713764618` within `1e-12`. These checks and their independent reference methods and tolerances are stated beside `Gmm.run` tests. The input preconditions are `k>0`, `d>0`, and `gamma>0`; π is explicit, factors use dense packed storage, and log-gamma uses the half-integer recurrence workaround recorded in G5--G7.
 
 Likelihood batching and slicing: the existing row extraction and view subtraction APIs build
 one packed length-`d` centered buffer per pair; the mean and matrix factor are read through
@@ -241,10 +242,12 @@ limits, so no distinct missing batching or broadcasting operation was encountere
 
 Factor-preparation verification: `lake build NumLeanAll Tests` and `lake exe tests` pass
 without new warnings, reusing the prebuilt dependencies. Factor preparation and the Wishart
-prior are complete; the GMM objective remains for a following step.
+prior are complete; the full objective and its independent end-to-end checks are recorded above.
 
-Likelihood verification: `lake build NumLeanAll Tests` and `lake exe tests` pass without new
-warnings or dependency rebuilds. The full GMM objective remains for a following step.
+GMM verification: `lake build NumLeanAll Tests` and `lake exe tests` pass without new warnings or
+dependency rebuilds. The complete objective uses explicit π and dense packed factors. The only
+special-function workaround is the restricted half-integer log-gamma recurrence in G6, with its
+input domain documented above.
 
 ## Phase 4: LSTM
 

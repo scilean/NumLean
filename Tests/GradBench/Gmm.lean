@@ -116,6 +116,19 @@ def logLikelihood {R : Type} {Rs : Nat → Type}
   return -(n : R) * (d : R) / (2 : R) * ROps.log (2 * pi)
     + total - (n : R) * logWeightNormalizer
 
+/-- Complete GradBench GMM log posterior, including its Wishart prior. -/
+def objective {R : Type} {Rs : Nat → Type}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    [TensorRingOps Rs R] [TensorType Rs]
+    (pi : R) (alpha : R^[k]) (mu q : R^[k, d])
+    (l : R^[k, triSize d]) (x : R^[n, d]) (m : Nat) (gamma : R)
+    (hk : 0 < k) : R := Id.run do
+  if _hd : d = 0 then
+    return Batteries.panicWith (0 : R) "GMM objective requires d > 0"
+  let (Qs, sumQs) := prepareFactors q l
+  return logLikelihood pi alpha mu x Qs sumQs hk +
+    logWishartPrior pi m gamma Qs sumQs
+
 /-- Compare packed matrix entries without converting their payloads. -/
 def checkMatrixApprox (name : String) (tolerance : Float)
     (xs ys : Float^[m, n]) : IO Unit := do
@@ -207,5 +220,21 @@ def run : IO Unit := do
   let (unitPriorFactors, unitPriorSums) := prepareFactors unitPriorQ (0 : Float^[1, triSize 1])
   checkApprox "logWishartPrior d=1 unit reference" 1e-12
     (logWishartPrior pi 0 1 unitPriorFactors unitPriorSums) (-0.5 - Float.log 2)
+
+  -- Independent C++ objective reference, including normalized mixture density and
+  -- Wishart prior; tolerance allows Float rounding in the stated decimal reference.
+  checkApprox "objective complete reference" 1e-12
+    (objective pi alpha mu likelihoodQ likelihoodL observations 1 1.3 (by omega))
+    (-13.386823606979867)
+  checkApprox "objective large-alpha stability" 1e-10
+    (objective pi shiftedAlpha mu likelihoodQ likelihoodL observations 1 1.3 (by omega))
+    (-13.386823606979867)
+  let zeroAlpha : Float^[1] := ⊞[0.0]
+  let zeroMu : Float^[1, 1] := ⊞[[0.0]]
+  let zeroL : Float^[1, triSize 1] := 0
+  let zeroX : Float^[1, 1] := ⊞[[0.0]]
+  checkApprox "objective hand-derived scalar case" 1e-12
+    (objective pi zeroAlpha zeroMu zeroMu zeroL zeroX 0 1 (by omega))
+    (-2.112085713764618)
 
 end NumLean.Tests.GradBench.Gmm
