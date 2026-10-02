@@ -43,7 +43,11 @@ hand-written derivatives.
    and test it, because NumLeanAD will differentiate these same programs (dual numbers, reverse
    mode). Whatever the classes lack for that (an operation such as `logGamma`, `max`,
    comparisons, conversions from literals or integers) is a gap: log it and keep the program
-   generic, taking the missing operation as an explicit parameter if needed.
+   generic, taking the missing operation as an explicit parameter if needed. The scalar is
+   `{R : Type}`: **no universe polymorphism** (`Type u` is not needed for these examples and gets in
+   the way of `Nat`-indexed loops); prefer `for_all_fast`/native ranges over lifting machinery.
+   The examples' own declarations are not a public API: a later step may change their signatures
+   when the plan or a review comment calls for it.
 3. **Every friction is a gap.** Whenever the natural code cannot be written, or only awkwardly,
    or only slowly, add an entry to the gap log (next section) *and* keep going:
    - a missing primitive becomes a local helper in the example, marked `-- GAP(G<n>)`, or an
