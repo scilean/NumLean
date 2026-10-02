@@ -96,7 +96,7 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Severity: needs a workaround
 - Wanted: `xs.toView.max` (or `Tensor.max xs`) for `xs : Float^[n]`, returning the maximum scalar entry.
 - Exists: `Tensor.toView` and `Tensor.View.sum` in `NumLean/Data/Tensor/View.lean` expose a packed sum reduction backed by `TensorRingOps.tensorSum`, but there is no corresponding maximum reduction; `Float64Vector` exposes only packed element indexing through `Float64Vector.data` and `GetElem` in `NumLean/Data/Scalars/Float64/Float64Vector.lean`.
-- Workaround: `NumLean.Tests.GradBench.Lse.maxValue` in `Tests/GradBench/Lse.lean` scans the packed tensor by index, initializing from element zero under an explicit nonempty proof.
+- Workaround: `NumLean.Tests.GradBench.Lse.maxValue` in `Tests/GradBench/Lse.lean` uses a local left-to-right `for_all_fast` packed-index scan, initializing from `xs[0]` under an explicit nonempty proof.
 - Suggested API: add `Tensor.View.max` and `Tensor.max` (or a general associative reduction interface) with a packed `Float` implementation and a nonempty-input API.
 
 ### G3: Fused packed map-reduction
@@ -105,7 +105,7 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Severity: needs a workaround
 - Wanted: `xs.toView.sumMap (fun x => Float.exp (x - a))`, without materializing an intermediate tensor.
 - Exists: `Tensor.View.sum` and `TensorRingOps.tensorSum` reduce existing packed entries in `NumLean/Data/Tensor/View.lean` and `NumLean/Interfaces/TensorAlgebra.lean`, but no tensor map or mapped reduction applies a scalar function during a packed reduction.
-- Workaround: `NumLean.Tests.GradBench.Lse.sumExpSub` in `Tests/GradBench/Lse.lean` performs the `exp (x - a)` calculation and accumulation in one indexed packed-storage loop.
+- Workaround: `NumLean.Tests.GradBench.Lse.sumExpSub` in `Tests/GradBench/Lse.lean` performs the `exp (x - a)` calculation and accumulation in one left-to-right `for_all_fast` packed-storage loop.
 - Suggested API: add `Tensor.View.sumMap`/`Tensor.sumMap` for scalar element functions, with a fused packed backend and a `Float` specialization suitable for transcendental functions.
 
 ## Phase 1: Conventions and the simple evals [done]
@@ -125,17 +125,20 @@ Completed:
   : Float^[n]` test-input workaround; it and all three eval modules are imported by `Tests.lean`.
 - [x] `Hello.square` is `square {R} [RingOps R] (x : R) : R`, checked at `3.5² = 12.25`.
 - [x] `Lse.primal` is generic over `ROps`, `VectorType`, and `HasDefaultFlatRepr`, takes a
-  nonempty packed `Tensor R (Fin n)` plus `hn : 0 < n`, and uses packed indexed loops for the
-  stable max/subtract/exp/sum computation; `[1000, 1001]` is checked against the stable reference.
-- [x] `Llsq.primal` has the same generic packed-tensor assumptions and computes directly with
-  nested loops; its specified precondition is runtime-checked, with `n < 2` panicking. The
-  hand-derived `([0], 3) ↦ 1` case is checked.
+  nonempty packed `R^[n]` plus `hn : 0 < n`, and uses packed `for_all_fast` scans for the stable
+  max/subtract/exp/sum computation; `[1000, 1001]` is checked against the stable reference.
+- [x] `Llsq.primal` has the same generic packed-vector assumptions, takes `R^[m]`, and computes
+  directly with nested `for_all_fast` scans; its specified precondition is runtime-checked, with
+  `n < 2` panicking. The hand-derived `([0], 3) ↦ 1` case is checked.
 - [x] G1--G3 record the packed-construction, max-reduction, and fused mapped-reduction gaps.
 
 Phase-1 decisions: keep the example algorithms polymorphic over NumLean operation classes while
-retaining packed `Float` runtime tests; do not materialize payloads as `Array`/`Vector`. The LSE
-nonempty proof is explicit, and the LLSQ `n ≥ 2` requirement remains a polymorphic runtime panic.
-`lake build NumLeanAll Tests` and `lake exe tests` pass without new warnings.
+retaining packed `Float` runtime tests; do not materialize payloads as `Array`/`Vector`. Write
+generic packed vectors as `R^[n]`; use `for_all_fast` for packed no-break scans; and prefer direct
+indexing when a nonempty proof or range-membership fact supplies the bound. The LSE nonempty proof
+is explicit, and `Lse.maxValue` remains the local fast-loop workaround for G2's missing packed max
+reduction. The LLSQ `n ≥ 2` requirement remains a polymorphic runtime panic. `lake build NumLeanAll
+Tests` and `lake exe tests` pass without new warnings.
 
 ## Phase 2: Determinant by minors and the ODE
 
