@@ -1,6 +1,7 @@
 module
 
 public import Tests.GradBench.Common
+public import Tests.GradBench.Lse
 public import Batteries.Util.Panic
 
 @[expose] public section
@@ -69,6 +70,31 @@ def prepareFactors {R : Type} {Rs : Nat → Type}
     factors := ((factors[i, [:, :]]&).set Q.toView.toView).data
   return (factors, sumQs)
 
+/-- Stable mixture log-likelihood with precision `QᵀQ` and prepared packed factors. -/
+def logLikelihood {R : Type} {Rs : Nat → Type}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    [TensorRingOps Rs R] [TensorType Rs]
+    (pi : R) (alpha : R^[k]) (mu : R^[k, d]) (x : R^[n, d])
+    (Qs : R^[k, d, d]) (sumQs : R^[k]) (hk : 0 < k) : R := Id.run do
+  let _ : Inhabited R := ⟨0⟩
+  -- GAP(G2), GAP(G3): reuse LSE's packed maximum and mapped-sum scans.
+  let logWeightNormalizer := Lse.primal alpha hk
+  let mut total : R := 0
+  for_all_fast hi : i in 0...n do
+    have hiLt : i < n := (Std.Rco.mem_iff.mp hi).2
+    let point := (x[i, :]&).toView
+    let mut beta : R^[k] := 0
+    for_all_fast hj : j in 0...k do
+      have hjLt : j < k := (Std.Rco.mem_iff.mp hj).2
+      -- Copy just this row into a packed buffer, then subtract a mean view.
+      let centered := (point.extract.toView.toInjectiveView - (mu[j, :]&).toView).data
+      -- Multiply the centered column vector once; ||Q v||² = vᵀ QᵀQ v.
+      let transformed : R^[d] := (Qs[j, [:, :]]&).toView *ᵥ centered
+      beta[j] := alpha[j] + sumQs[j] - transformed.dot transformed / (2 : R)
+    total := total + Lse.primal beta hk
+  return -(n : R) * (d : R) / (2 : R) * ROps.log (2 * pi)
+    + total - (n : R) * logWeightNormalizer
+
 /-- Compare packed matrix entries without converting their payloads. -/
 def checkMatrixApprox (name : String) (tolerance : Float)
     (xs ys : Float^[m, n]) : IO Unit := do
@@ -130,5 +156,23 @@ def run : IO Unit := do
   checkApprox "prepareFactors d=1 component 1" 1e-12 (singletonFactors[1, 0, 0]) 17.0
   checkVectorApprox "prepareFactors d=1 sums" 1e-12 singletonSums
     (⊞[Float.log 13, Float.log 17] : Float^[2])
+
+  let alpha : Float^[2] := ⊞[0.2, -0.4]
+  let mu : Float^[2, 2] := ⊞[[0.0, 0.5], [1.0, -0.5]]
+  let likelihoodQ : Float^[2, 2] := ⊞[[0.1, -0.2], [-0.3, 0.6]]
+  let likelihoodL : Float^[2, triSize 2] := ⊞[[0.7], [-0.6]]
+  let observations : Float^[2, 2] := ⊞[[0.2, -0.1], [1.2, 0.8]]
+  let (likelihoodFactors, likelihoodSums) := prepareFactors likelihoodQ likelihoodL
+  -- Independent reference: direct normalized Gaussian-density evaluation,
+  -- sum_i log(sum_j w_j * det(Q_j)/(2*pi) * exp(-vᵀ(Q_jᵀQ_j)v/2)),
+  -- with w_j = exp(alpha_j)/sum_j exp(alpha_j) and v = x_i - mu_j.
+  checkApprox "logLikelihood normalized Gaussian reference" 1e-12
+    (logLikelihood pi alpha mu observations likelihoodFactors likelihoodSums (by omega))
+    (-5.750308581643958)
+  -- A common log-weight shift preserves the density, even when exp(alpha) overflows.
+  let shiftedAlpha : Float^[2] := ⊞[1000.2, 999.6]
+  checkApprox "logLikelihood stable log-weight shift" 1e-10
+    (logLikelihood pi shiftedAlpha mu observations likelihoodFactors likelihoodSums (by omega))
+    (-5.750308581643958)
 
 end NumLean.Tests.GradBench.Gmm

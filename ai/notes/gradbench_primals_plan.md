@@ -91,21 +91,21 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Suggested API: add `Tensor.ofFloatArray` (or `Float64Vector.ofFloatArray` plus a corresponding tensor constructor) with the packed `FloatArray` input and size proof above, preserving the payload without an intermediate `Array`/`Vector`.
 
 ### G2: Packed tensor max and minimum reductions
-- Seen in: `lse`, `kmeans`
+- Seen in: `lse`, `kmeans`, `gmm`
 - Kind: missing API
 - Severity: needs a workaround
 - Wanted: packed max and minimum reductions such as `xs.toView.max` and `xs.toView.min` (or `Tensor.max xs` / `Tensor.min xs`), returning the extremal scalar entry.
 - Exists: `Tensor.toView` and `Tensor.View.sum` in `NumLean/Data/Tensor/View.lean` expose a packed sum reduction backed by `TensorRingOps.tensorSum`, but there are no corresponding max or minimum reductions; `Float64Vector` exposes packed element indexing through `Float64Vector.data` and `GetElem` in `NumLean/Data/Scalars/Float64/Float64Vector.lean`.
-- Workaround: `NumLean.Tests.GradBench.Lse.maxValue` in `Tests/GradBench/Lse.lean` uses a local left-to-right `for_all_fast` packed-index scan, initializing from `xs[0]` under an explicit nonempty proof. `NumLean.Tests.GradBench.KMeans.cost` in `Tests/GradBench/KMeans.lean` initializes the nearest distance from centroid zero (using `hk : 0 < k`) and scans the remaining centroids with `ROps` comparisons.
+- Workaround: `NumLean.Tests.GradBench.Lse.maxValue` in `Tests/GradBench/Lse.lean` uses a local left-to-right `for_all_fast` packed-index scan, initializing from `xs[0]` under an explicit nonempty proof. `NumLean.Tests.GradBench.KMeans.cost` in `Tests/GradBench/KMeans.lean` initializes the nearest distance from centroid zero (using `hk : 0 < k`) and scans the remaining centroids with `ROps` comparisons. `Gmm.logLikelihood` in `Tests/GradBench/Gmm.lean` reuses `Lse.primal` for both each observation's component scores and the mixture log-weight normalizer, with `hk : 0 < k`.
 - Suggested API: add `Tensor.View.max` and `Tensor.View.min` with packed implementations and nonempty-input APIs (and corresponding `Tensor.max` / `Tensor.min` conveniences).
 
 ### G3: Fused packed map-reduction
-- Seen in: `lse`, `kmeans`
+- Seen in: `lse`, `kmeans`, `gmm`
 - Kind: missing API
 - Severity: needs a workaround
 - Wanted: `xs.toView.sumMap (fun x => Float.exp (x - a))` and analogous mapped reductions over tensor axes, without materializing an intermediate tensor.
 - Exists: `Tensor.View.sum` and `TensorRingOps.tensorSum` reduce existing packed entries in `NumLean/Data/Tensor/View.lean` and `NumLean/Interfaces/TensorAlgebra.lean`, but no tensor map or mapped reduction applies a scalar function during a packed reduction.
-- Workaround: `NumLean.Tests.GradBench.Lse.sumExpSub` in `Tests/GradBench/Lse.lean` performs the `exp (x - a)` calculation and accumulation in one left-to-right `for_all_fast` packed-storage loop. `NumLean.Tests.GradBench.KMeans.squaredDistance` in `Tests/GradBench/KMeans.lean` calculates squared coordinate differences and accumulates them in one local packed-index scan.
+- Workaround: `NumLean.Tests.GradBench.Lse.sumExpSub` in `Tests/GradBench/Lse.lean` performs the `exp (x - a)` calculation and accumulation in one left-to-right `for_all_fast` packed-storage loop. `NumLean.Tests.GradBench.KMeans.squaredDistance` in `Tests/GradBench/KMeans.lean` calculates squared coordinate differences and accumulates them in one local packed-index scan. `Gmm.logLikelihood` reuses that fused scan through both calls to `Lse.primal`; its transformed-vector squared norm uses the existing packed `Tensor.dot`, without a separate squared-entry tensor.
 - Suggested API: add `Tensor.View.sumMap`/`Tensor.sumMap` (including axis reductions where needed) for scalar element functions, with a fused packed backend and a `Float` specialization suitable for transcendental and polynomial functions.
 
 ### G4: Dependent packed tensor indexing performance [resolved]
@@ -141,7 +141,7 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Severity: needs a workaround
 - Wanted: a generic scalar constant `pi : R` for the Wishart multivariate gamma formula and the half-integer log-gamma base.
 - Exists: the current scalar operation classes such as `ROps` expose arithmetic and functions but no generic π constant.
-- Workaround: `Gmm.logGammaHalfNat` and `Gmm.logMultiGammaWishart` in `Tests/GradBench/Gmm.lean` take `pi : R` explicitly; the `Float` checks instantiate it with a `Float` approximation to π.
+- Workaround: `Gmm.logGammaHalfNat`, `Gmm.logMultiGammaWishart`, and `Gmm.logLikelihood` in `Tests/GradBench/Gmm.lean` take `pi : R` explicitly; the `Float` checks instantiate it with a `Float` approximation to π.
 - Suggested API: add an operation-only `MathConstantsOps R` class with a `pi : R` field, keeping any properties or laws in a separate lawful class.
 
 ## Phase 1: Conventions and the simple evals [done]
@@ -227,10 +227,24 @@ Completed:
 - [x] `Tests/GradBench/Gmm.lean` provides `triSize`, generic packed `Gmm.unpackQ` with an exponentiated diagonal and column-major strict-lower packing, and `Gmm.prepareFactors` returning a dense packed factor bank and per-component log-diagonal sums. Preparation uses existing packed row sums and slice-copy APIs, requiring `TensorType` and `TensorRingOps` only there.
 - [x] `Gmm.run` is registered in `Tests.lean`. Its hand-derived 4×4 matrix and `[2,12,37,81]` dense matvec distinguish column-major from row-major lower packing. Two components have distinct diagonals and lower triangles, independently checked sums `log 120` and `log 5040`, and a second-component view matvec. The `d = 1` empty-l case is checked both alone and in a two-component bank. G5 records the missing compact triangular operations and the dense packed local workaround, acknowledging the existing matvec, view, and row-sum APIs.
 - [x] `Gmm.logGammaHalfNat` computes the required positive half-integer and integer log-gamma values by a finite parity-specific recurrence; `Gmm.logMultiGammaWishart` computes the multivariate value with scalar-side fractional arithmetic. Independent `math.lgamma` references check both recurrence parities and Wishart values `(d,m) = (2,0)` and `(3,1)`. G6 and G7 document the missing general log-gamma operation and generic π constant separately; the recurrence is explicitly restricted to this eval's half-integer domain.
+- [x] Generic `Gmm.logLikelihood` accepts already prepared factors and log-diagonal sums, uses the packed view matvec once per observation/component pair followed by `Tensor.dot`, and reduces both component scores and mixture log-weights with stable `Lse.primal`. The registered two-observation fixture matches `-5.750308581643958` within `1e-12`, independently reproduced by direct normalized Gaussian-density evaluation with precision `QᵀQ`. A common `+1000` log-weight shift preserves the likelihood within `1e-10` and exercises numerical stability. G2 and G3 include this reuse.
+
+Likelihood batching and slicing: the existing row extraction and view subtraction APIs build
+one packed length-`d` centered buffer per pair; the mean and matrix factor are read through
+views, with no factor copy. A single transformed length-`d` vector supplies the packed dot
+product, and one length-`k` score vector is used per observation. No `n×k×d` intermediate is
+materialized, and factor preparation remains outside the observation loops. This reuses G5's
+explicit loop bounds and nested slice notation; subtraction needs the writable projection
+`point.extract.toView.toInjectiveView`. Existing slice subtraction and matvec compose at normal
+limits, so no distinct missing batching or broadcasting operation was encountered.
 
 Factor-preparation verification: `lake build NumLeanAll Tests` and `lake exe tests` pass
 without new warnings, reusing the prebuilt dependencies. This completes factor preparation;
 the GMM objective and Wishart prior remain for the following steps.
+
+Likelihood verification: `lake build NumLeanAll Tests` and `lake exe tests` pass without new
+warnings or dependency rebuilds. The full GMM objective and Wishart prior remain for the
+following steps.
 
 ## Phase 4: LSTM
 
