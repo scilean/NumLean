@@ -149,7 +149,7 @@ is explicit, and `Lse.maxValue` remains the local fast-loop workaround for G2's 
 reduction. The LLSQ `n ≥ 2` requirement remains a polymorphic runtime panic. `lake build NumLeanAll
 Tests` and `lake exe tests` pass without new warnings.
 
-## Phase 2: Determinant by minors and the ODE
+## Phase 2: Determinant by minors and the ODE [done]
 
 `det` (`primal`: determinant by expansion by minors, recursively, on an `ell × ell` matrix given
 as a flat array) and `ode` (`primal`: the explicit Runge–Kutta solution of the linear ODE system
@@ -157,6 +157,25 @@ of `evals/ode`, `s` steps). They probe submatrix/minor extraction and index arit
 built from flat runtime data, loops with state, and vector updates.
 
 Exit criterion: both primals implemented and tested (or stopped and documented), gaps logged.
+
+Completed:
+- [x] `Tests/GradBench/Det.lean` provides generic packed `Det.primal {R} [RingOps R]
+  [VectorType Rs R] [HasDefaultFlatRepr R Rs] (ell : Nat) (A : R^[ell * ell]) : R`, using
+  recursive row-zero cofactor expansion and packed `minorZeroRow`; `ell = 0` is an explicit
+  panic, and the hand-derived 3×3 Float case evaluates to `22`.
+- [x] `Tests/GradBench/Ode.lean` provides generic packed `Ode.derivative` and
+  `Ode.primal {R} [FieldOps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs] (x : R^[n])
+  (s : Nat) : R^[n]`, with all four RK4 stages from the zero vector to time two. `s = 0`
+  explicitly panics and `n = 0` returns the empty vector; the hand-derived Float
+  `([1, 2], 1) ↦ [2, 4]` case is checked.
+- [x] Both modules are imported by `Tests.lean`; G4 records the dependent indexed-access
+  elaboration friction and is seen in `det` and `ode`.
+
+Phase-2 decisions: retain the reference algorithms' recursive minors and explicit RK4 state
+loops over packed tensors. For runtime-computed dependent row-major indices, use `Tensor.get` and
+`Tensor.set` with explicit `Fin` bounds inside native `while` loops, rather than `GetElem`/
+`SetElem` notation, which exceeds the heartbeat limit in these shapes. `lake build NumLeanAll
+Tests` and `lake exe tests` pass without new warnings.
 
 ## Phase 3: k-means and the Gaussian mixture model
 
