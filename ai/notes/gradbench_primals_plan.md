@@ -100,7 +100,7 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Workaround: `NumLean.Tests.GradBench.Lse.sumExpSub` in `Tests/GradBench/Lse.lean` performs the `exp (x - a)` calculation and accumulation in one indexed packed-storage loop.
 - Suggested API: add `Tensor.View.sumMap`/`Tensor.sumMap` for scalar element functions, with a fused packed backend and a `Float` specialization suitable for transcendental functions.
 
-## Phase 1: Conventions and the simple evals
+## Phase 1: Conventions and the simple evals [done]
 
 `hello` (`square`), `lse` (`primal`: log-sum-exp, numerically stable), `llsq` (`primal`).
 Set up `Tests/GradBench/Common.lean` with what the examples share (approximate comparison of
@@ -110,6 +110,24 @@ reductions over vectors, so they probe the basics: creating vectors of runtime s
 
 Exit criterion: the three primals implemented and tested (or stopped and documented), the shared
 module in place, and the gap log has an entry for every friction met.
+
+Completed:
+- [x] `Tests/GradBench/Common.lean` provides `check`, `approxEq`, `checkApprox`,
+  `checkVectorApprox`, and the packed `vectorFromFloatArray (xs : FloatArray) (h : xs.size = n)
+  : Float^[n]` test-input workaround; it and all three eval modules are imported by `Tests.lean`.
+- [x] `Hello.square` is `square {R} [RingOps R] (x : R) : R`, checked at `3.5² = 12.25`.
+- [x] `Lse.primal` is generic over `ROps`, `VectorType`, and `HasDefaultFlatRepr`, takes a
+  nonempty packed `Tensor R (Fin n)` plus `hn : 0 < n`, and uses packed indexed loops for the
+  stable max/subtract/exp/sum computation; `[1000, 1001]` is checked against the stable reference.
+- [x] `Llsq.primal` has the same generic packed-tensor assumptions and computes directly with
+  nested loops; its specified precondition is runtime-checked, with `n < 2` panicking. The
+  hand-derived `([0], 3) ↦ 1` case is checked.
+- [x] G1--G3 record the packed-construction, max-reduction, and fused mapped-reduction gaps.
+
+Phase-1 decisions: keep the example algorithms polymorphic over NumLean operation classes while
+retaining packed `Float` runtime tests; do not materialize payloads as `Array`/`Vector`. The LSE
+nonempty proof is explicit, and the LLSQ `n ≥ 2` requirement remains a polymorphic runtime panic.
+`lake build NumLeanAll Tests` and `lake exe tests` pass without new warnings.
 
 ## Phase 2: Determinant by minors and the ODE
 
