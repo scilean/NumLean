@@ -87,7 +87,7 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Severity: needs a workaround
 - Wanted: `Tensor.ofFloatArray (xs : FloatArray) (h : xs.size = n) : Float^[n]` (or an equivalently discoverable `Float64Vector` constructor used by `Tensor`).
 - Exists: `NumLean.Float64Vector` exposes packed storage through its `data : FloatArray` and `size_data` fields in `NumLean/Data/Scalars/Float64/Float64Vector.lean`; `NumLean.Tensor.mk` accepts that representation, while `Tensor.ofVector` in `NumLean/Data/Tensor/Basic.lean` takes a boxed `Vector` and `Float64Vector.VectorType.fromVector` converts through `Vector.toArray` in `NumLean/Data/Scalars/Float64/VectorType.lean`.
-- Workaround: `NumLean.Tests.GradBench.vectorFromFloatArray` in `Tests/GradBench/Common.lean` constructs the `Float64Vector` and enclosing `Tensor` directly from a packed `FloatArray`; fixed, small test data can continue to use `⊞[...]` literals.
+- Workaround: `NumLean.Tests.GradBench.vectorFromFloatArray` in `Tests/GradBench/Common.lean` constructs the `Float64Vector` and enclosing `Tensor` directly from a packed `FloatArray`. `⊞[...]` remains convenient for fixed fixtures, but runtime scalar values should use direct packed writes when boxing matters; see G10.
 - Suggested API: add `Tensor.ofFloatArray` (or `Float64Vector.ofFloatArray` plus a corresponding tensor constructor) with the packed `FloatArray` input and size proof above, preserving the payload without an intermediate `Array`/`Vector`.
 
 ### G2: Packed tensor max and minimum reductions
@@ -161,6 +161,15 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Exists: `Tensor.dot` and the vector algebra APIs provide dot products, scalar/vector arithmetic, and other basic packed vector operations, but no three-dimensional cross product.
 - Workaround: `NumLean.Tests.GradBench.Ba.cross3` in `Tests/GradBench/Ba.lean` writes the three coordinate results directly into a zero-initialized packed vector; it does not construct a boxed runtime coordinate array. `Ba.rodriguesRotatePoint` reuses it in both the nonzero Rodrigues branch and the zero branch, which retains `point + cross3 rot point` for AD. Fixed test fixtures use tensor literals. The rotation needs `TensorRingOps` for the existing packed `Tensor.dot`; `ROps` already supplies `sqrt`, `sin`, `cos`, and Boolean equality, so no additional scalar operation parameters or gap were needed.
 - Suggested API: add the `Tensor.cross` signature above, with a packed implementation for length-three vectors and no intermediate boxed coordinate array.
+
+### G10: Packed construction from runtime scalar coordinates
+- Seen in: `ba`
+- Kind: performance / awkward API
+- Severity: needs a workaround
+- Wanted: construct a small fixed-shape packed tensor from computed scalar entries without first creating a boxed `Array`/`Vector`, as in the two-coordinate perspective vector and principal point in `Ba.project`.
+- Exists: `⊞[...]` tensor literals provide convenient construction syntax, but their Float-specialized path builds a boxed Lean array using `lean_mk_empty_array_with_capacity`, `lean_box_float`, and `lean_array_push` before converting it to packed tensor storage. The generated `Ba.project` path showed this allocation twice per observation.
+- Workaround: `Ba.project` now initializes each `R^[2]` directly in packed storage and assigns its two coordinates, matching the approach in `Ba.cross3`. Inspection of the regenerated `.lake/build/ir/Tests/GradBench/Ba.c` confirms the Float projection uses packed `lean_float_array_fset` updates and contains no boxed-array construction calls.
+- Suggested API: add small fixed-shape packed constructors such as `Tensor.of2 (x y : R) : R^[2]` (and analogous common shapes) that write directly to the backend storage without an intermediate boxed array.
 
 ## Phase 1: Conventions and the simple evals [done]
 
@@ -392,7 +401,9 @@ Completed:
   scale `1.0746484375`; the zero-rotation projection uses the hand-derived output
   `[1.3246484375, 1.11197265625]`. A nonzero-rotation camera is checked against an independently
   evaluated Rodrigues matrix and perspective calculation using Python `math`. All new checks use
-  absolute tolerance `1e-12`; reference behavior is Ceres `ba.hpp`. No gap beyond G9 was found.
+  absolute tolerance `1e-12`; reference behavior is Ceres `ba.hpp`. The runtime scalar literal
+  construction friction found in the Float projection path is recorded as G10 and addressed with
+  direct packed coordinate writes.
   `lake build NumLeanAll Tests` and `lake exe tests` pass without new warnings or dependency
   rebuilds.
 - [x] `Ba.computeReprojError` returns the signed two-coordinate vector `weight • (project camera
@@ -415,20 +426,23 @@ Completed:
   calculations using Rodrigues matrices, perspective division, radial distortion, and the stated
   camera transform. The `p = 0` case returns empty typed outputs. Supported inputs have lookup-map
   bounds guaranteed by `LookupMap`, and every observation's rotated point must have nonzero depth;
-  no depth clipping or epsilon is applied. The existing G9 cross-product workaround and the small
-  row-extraction copies with `[TensorType Rs]`/`[Inhabited R]` are the only recorded frictions;
+  no depth clipping or epsilon is applied. The objective uses the existing G9 cross-product
+  workaround and small row-extraction copies with `[TensorType Rs]`/`[Inhabited R]`;
   `LookupMap`, `Tensor.gather`, and packed block-copy APIs already exist, and this objective needs
-  no observation-bank gather. No new gap was found. `lake build NumLeanAll Tests` and `lake exe
+  no observation-bank gather. No gather gap was found; runtime coordinate-construction friction
+  in `Ba.project` is recorded separately as G10. `lake build NumLeanAll Tests` and `lake exe
   tests` pass without new warnings or dependency rebuilds.
 
 Phase-5 decisions: keep cameras (`R^[n,11]`), points (`R^[m,3]`), features (`R^[p,2]`), and both
 outputs in packed row-major tensor storage, with lookup columns represented by `Tensor.LookupMap`.
 Process observations one at a time and copy only the selected small camera, point, and feature
 rows. The supported domain requires nonzero rotated depth for each observed projection; lookup
-maps enforce source bounds. G9 remains the only missing mathematical API identified in this phase
-(packed 3D cross product); the projection, radial distortion, weighted residuals, and indexed
-objective use existing scalar, packed tensor, view, and lookup facilities. The full phase is
-implemented and tested, with no outstanding stop or unlogged API gap.
+maps enforce source bounds. G9 remains the only missing mathematical operation identified in this
+phase (packed 3D cross product); G10 records the missing no-boxing constructor API for small
+runtime-coordinate tensors, with `Ba.project` using direct writes as its workaround. The radial
+distortion, weighted residuals, and indexed objective use existing scalar, packed tensor, view,
+and lookup facilities. The full phase is implemented and tested, with no outstanding stop or
+unlogged API gap.
 
 ## Phase 6: Hand tracking
 

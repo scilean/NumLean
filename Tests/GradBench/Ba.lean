@@ -49,6 +49,7 @@ def radialDistort {R : Type} {Rs : Nat → Type}
 The supported projection domain has nonzero rotated depth. As in the C++ reference,
 there is no clipping or epsilon added to the perspective denominator.
 -/
+-- GAP(G10): Avoid runtime tensor literals here; direct writes preserve packed Float storage.
 def project {R : Type} {Rs : Nat → Type}
     [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
     [TensorRingOps Rs R] [TensorType Rs] [Inhabited R]
@@ -57,9 +58,13 @@ def project {R : Type} {Rs : Nat → Type}
   let center : R^[3] := (camera[3:6]&).toView.extract
   let radial : R^[2] := (camera[9:11]&).toView.extract
   let rotated := rodriguesRotatePoint rotation (point - center)
-  let projected : R^[2] := ⊞[rotated[0] / rotated[2], rotated[1] / rotated[2]]
+  let mut projected : R^[2] := 0
+  projected[0] := rotated[0] / rotated[2]
+  projected[1] := rotated[1] / rotated[2]
   let distorted := radialDistort radial projected
-  let principalPoint : R^[2] := ⊞[camera[7], camera[8]]
+  let mut principalPoint : R^[2] := 0
+  principalPoint[0] := camera[7]
+  principalPoint[1] := camera[8]
   return camera[6] • distorted + principalPoint
 
 /-- Return the signed, weighted two-coordinate reprojection residual. -/
