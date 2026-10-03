@@ -180,6 +180,15 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Workaround: `Ht.ParentMap` in `Tests/GradBench/Ht.lean` wraps the lookup map and requires `code[i] ≤ i`. `ParentMap.mk?` validates the lookup and then that invariant using the bounded-quantifier facility; `ParentMap.parent_lt` supplies the trivial decoded-parent bound. `Ht.relativesToAbsolutes` processes the packed bank in order, consumes read views before updating it, and returns a packed bank.
 - Suggested API: add `Tensor.ParentMap (b : Nat)` with packed codes, `ParentMap.mk? (b : Nat) (table : USizeArray) : Option (ParentMap b)`, and a checked `ParentMap.parent (parents : ParentMap b) (i : Fin b) : Option (Fin i.val)`. Use code `0` for a root and `p + 1` for parent `p`; the dependent parent index certifies the sequential dependency directly.
 
+### G12: Sparse packed bone-weight application
+- Seen in: `ht`
+- Kind: missing API
+- Severity: needs a workaround
+- Wanted: apply per-vertex sparse bone weights to transformed positions in `O(nnz)` using packed CSR offsets, packed weight values, and packed bone indices, without expanding weights to a dense `b × v` matrix.
+- Exists: `Tensor.Ragged` in `NumLean/Data/Tensor/Ragged.lean` stores packed values plus validated CSR offsets and exposes zero-copy segment views. `Tensor.LookupMap` in `NumLean/Data/Tensor/Lookup.lean` validates packed non-affine index tables. `Tensor.scatterAdd` and `Tensor.View.scatterAdd` in `NumLean/Data/Tensor/Scatter.lean` accumulate through affine `Layout` maps, including repeated destinations, but do not directly combine per-vertex ragged segments with non-affine bone indices as a sparse weighted matrix operation.
+- Workaround: `Ht.linearBlendSkinning` follows the reference's dense packed `R^[b,v]` weight matrix and scans every bone/vertex pair. This retains simple packed access and one `4 × v` product temporary per bone, but stores and visits `b × v` weights even when most are zero.
+- Suggested API: a CSR sparse-weight representation pairing `Ragged` offsets and values with a `LookupMap` of bone indices, plus a fused sparse weighted-apply operation over transformed packed vertex positions.
+
 ## Phase 1: Conventions and the simple evals [done]
 
 `hello` (`square`), `lse` (`primal`: log-sum-exp, numerically stable), `llsq` (`primal`).
@@ -545,6 +554,23 @@ lookup-boundary self, short, and long tables, and accepts an empty hierarchy
 whose accumulated packed bank is empty. `lake build NumLeanAll Tests`,
 `lake exe tests`, and `git diff --check` pass without new warnings or dependency
 rebuilds.
+
+Bind-transform and skinning probe: `Ht.getSkinningTransforms` computes
+`absolute[i] * inverseBaseAbsolute[i]` with per-bone `Tensor.View.matMul` and
+packed slice writes. `Ht.linearBlendSkinning` processes one bone at a time,
+computes its `4 × v` transformed-position temporary, and immediately
+accumulates weighted rows 0–2 into a packed `3 × v` result. It neither builds
+a `b × 4 × v` bank nor normalizes weights or divides by homogeneous `w`.
+Tests use nonidentity inverse-bind matrices and translations, verify both
+transform slices, then compare every skinned coordinate with independent Python
+matrix products and weighted arithmetic. Fixtures include a single influence,
+mixed weights, zero weights, non-unit weight sums, and non-unit homogeneous
+coordinates. Dense weights require `b × v` storage and visits even for
+zero-valued entries. Inspection of `Tensor.Ragged`, `Tensor.LookupMap`, and
+`Tensor.scatterAdd` found CSR segments, validated non-affine indices, and
+affine-layout accumulation respectively, but no fused sparse bone-weight
+apply; this is recorded as G12. The existing dense packed workaround remains
+the requested representation for this step.
 
 ## Phase 7: Particle and saddle, with hand-written derivatives
 

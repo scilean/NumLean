@@ -153,6 +153,49 @@ def getPosedRelatives {R : Type} {Rs : Nat → Type} {b : Nat}
     relatives := ((relatives[i, [:, :]]&).set posed.toView.toView).data
   return relatives
 
+/-- Remove each bone's bind transform from its accumulated absolute transform. -/
+def getSkinningTransforms {R : Type} {Rs : Nat → Type} {b : Nat}
+    [RingOps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    [TensorRingOps Rs R] [TensorType Rs]
+    (absolutes inverseBaseAbsolutes : R^[b, 4, 4]) : R^[b, 4, 4] := Id.run do
+  let _ : Inhabited R := ⟨0⟩
+  let mut transforms : R^[b, 4, 4] := 0
+  for_all_fast hi : i in 0...b do
+    have hiLt : i < b := (Std.Rco.mem_iff.mp hi).2
+    let transform := Tensor.View.matMul
+      (absolutes[i, [:, :]]&).toView
+      (inverseBaseAbsolutes[i, [:, :]]&).toView
+    transforms := ((transforms[i, [:, :]]&).set transform.toView.toView).data
+  return transforms
+
+/-- Skin packed homogeneous vertices by a dense bone-by-vertex weight matrix.
+
+Only one 4×v transformed-position matrix is live per bone; the output stores
+the weighted first three rows without normalizing weights or dividing by w. -/
+def linearBlendSkinning {R : Type} {Rs : Nat → Type} {b v : Nat}
+    [RingOps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    [TensorRingOps Rs R] [TensorType Rs]
+    (transforms : R^[b, 4, 4]) (basePositions : R^[4, v])
+    (weights : R^[b, v]) : R^[3, v] := Id.run do
+  let _ : Inhabited R := ⟨0⟩
+  let mut positions : R^[3, v] := 0
+  let mut bone := 0
+  while hbone : bone < b do
+    -- Keep this single 4×v temporary within the current bone iteration.
+    let transformed := Tensor.View.matMul
+      (transforms[bone, [:, :]]&).toView basePositions.toView.toView
+    let mut vertex := 0
+    while hvertex : vertex < v do
+      let weight := weights[(bone, vertex)]
+      let mut coordinate := 0
+      while hcoord : coordinate < 3 do
+        positions[(coordinate, vertex)] :=
+          positions[(coordinate, vertex)] + transformed[(coordinate, vertex)] * weight
+        coordinate := coordinate + 1
+      vertex := vertex + 1
+    bone := bone + 1
+  return positions
+
 /-- Decode the 26 hand pose parameters into the transposed pose layout used by
 the C++ reference. Rows 0, 1, and 2 are global rotation, unit scale, and
 translation; the remaining rows correspond to bones plus the three reserved
@@ -206,6 +249,49 @@ def checkTransformBank {b : Nat} (name : String) (tolerance : Float)
         j := j + 1
       i := i + 1
     bone := bone + 1
+
+def runSkinning : IO Unit := do
+  let absolutes : Float^[2, 4, 4] := ⊞[
+    [[1.0, 2.0, 0.0, 3.0], [0.0, 1.0, 1.0, 4.0],
+      [2.0, 0.0, 1.0, -1.0], [0.0, 0.0, 0.0, 1.0]],
+    [[0.0, 1.0, 0.0, -2.0], [1.0, 0.0, 2.0, 1.0],
+      [0.0, -1.0, 1.0, 2.0], [0.0, 0.0, 0.0, 1.0]]]
+  let inverseBaseAbsolutes : Float^[2, 4, 4] := ⊞[
+    [[1.0, 0.5, 0.0, 2.0], [0.0, 2.0, 0.0, -1.0],
+      [0.0, 0.0, 1.0, 3.0], [0.0, 0.0, 0.0, 1.0]],
+    [[2.0, 0.0, 1.0, 1.0], [0.0, 1.0, 0.0, 3.0],
+      [1.0, 0.0, 1.0, -2.0], [0.0, 0.0, 0.0, 1.0]]]
+  -- Independent scalar matrix multiplication references, including translation.
+  let expectedTransforms : Float^[2, 4, 4] := ⊞[
+    [[1.0, 4.5, 0.0, 3.0], [0.0, 2.0, 1.0, 6.0],
+      [2.0, 1.0, 1.0, 6.0], [0.0, 0.0, 0.0, 1.0]],
+    [[0.0, 1.0, 0.0, 1.0], [4.0, 0.0, 3.0, -2.0],
+      [1.0, -1.0, 1.0, -3.0], [0.0, 0.0, 0.0, 1.0]]]
+  let transforms := getSkinningTransforms absolutes inverseBaseAbsolutes
+  checkTransformBank "absolute times inverse bind transform" 0.0
+    transforms expectedTransforms
+
+  let basePositions : Float^[4, 4] := ⊞[
+    [1.0, -2.0, 0.5, 2.0], [2.0, 0.5, -1.0, 1.0],
+    [-1.0, 3.0, 4.0, -3.0], [1.0, 2.0, 0.5, 1.5]]
+  -- Vertex 0 has one influence, vertex 1 has mixed weights summing to one,
+  -- vertex 2 has zero total weight, and vertex 3 sums to 1.5. The last row
+  -- also ensures no homogeneous-coordinate division is performed.
+  let weights : Float^[2, 4] := ⊞[[1.0, 0.25, 0.0, 0.8], [0.0, 0.75, 0.0, 0.7]]
+  -- Independent Python matrix products followed by per-coordinate weighted sums.
+  let expectedPositions : Float^[3, 4] := ⊞[
+    [13.0, 3.4375, 0.0, 10.55],
+    [9.0, 1.75, 0.0, 3.6],
+    [9.0, -1.25, 0.0, 4.25]]
+  let positions := linearBlendSkinning transforms basePositions weights
+  let mut coordinate := 0
+  while hc : coordinate < 3 do
+    let mut vertex := 0
+    while hv : vertex < 4 do
+      checkApprox s!"skinned position [{coordinate},{vertex}]" 1e-12
+        positions[(coordinate, vertex)] expectedPositions[(coordinate, vertex)]
+      vertex := vertex + 1
+    coordinate := coordinate + 1
 
 def checkedParentMap {b : Nat} (table : USizeArray) : IO (ParentMap b) :=
   match ParentMap.mk? b table with
@@ -277,6 +363,7 @@ def runHierarchy : IO Unit := do
 
 def run : IO Unit := do
   runHierarchy
+  runSkinning
   let theta : Float^[26] := ⊞[
     10.0, 11.0, 12.0, 13.0, 14.0, 15.0,
     16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0, 23.0, 24.0,
