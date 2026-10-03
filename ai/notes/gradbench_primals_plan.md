@@ -163,12 +163,12 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Suggested API: add the `Tensor.cross` signature above, with a packed implementation for length-three vectors and no intermediate boxed coordinate array.
 
 ### G10: Packed construction from runtime scalar coordinates
-- Seen in: `ba`, `ht`
+- Seen in: `ba`, `ht`, `saddle`
 - Kind: performance / awkward API
 - Severity: needs a workaround
 - Wanted: construct a small fixed-shape packed tensor from computed scalar entries without first creating a boxed `Array`/`Vector`, as in the two-coordinate perspective vector and principal point in `Ba.project`.
 - Exists: `⊞[...]` tensor literals provide convenient construction syntax, but their Float-specialized path builds a boxed Lean array using `lean_mk_empty_array_with_capacity`, `lean_box_float`, and `lean_array_push` before converting it to packed tensor storage. The generated `Ba.project` path showed this allocation twice per observation.
-- Workaround: `Ba.project` initializes each `R^[2]` directly in packed storage. Ht similarly uses direct packed writes throughout its matrix, skinning, and residual path. The generated `.lake/build/ir/Tests/GradBench/Ht.c` uses packed `lean_float_array_fset` updates and has no whole-payload conversion to `Array`; its specialized Float objective uses direct `double` arithmetic and transcendental calls. The remaining Float boxing in angle-axis is one norm value for `ROps.instDecidableLT` at the global-rotation cutoff, not a per-coordinate cost.
+- Workaround: `Ba.project` initializes each `R^[2]` directly in packed storage. Ht similarly uses direct packed writes throughout its matrix, skinning, and residual path. `Saddle.primal` writes the four runtime output coordinates directly into packed storage. The generated `.lake/build/ir/Tests/GradBench/Ht.c` uses packed `lean_float_array_fset` updates and has no whole-payload conversion to `Array`; its specialized Float objective uses direct `double` arithmetic and transcendental calls. The remaining Float boxing in angle-axis is one norm value for `ROps.instDecidableLT` at the global-rotation cutoff, not a per-coordinate cost.
 - Suggested API: add small fixed-shape packed constructors such as `Tensor.of2 (x y : R) : R^[2]` (and analogous common shapes) that write directly to the backend storage without an intermediate boxed array.
 
 ### G11: Validated packed parent hierarchies
@@ -188,6 +188,15 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Exists: `Tensor.Ragged` in `NumLean/Data/Tensor/Ragged.lean` stores packed values plus validated CSR offsets and exposes zero-copy segment views. `Tensor.LookupMap` in `NumLean/Data/Tensor/Lookup.lean` validates packed non-affine index tables. `Tensor.scatterAdd` and `Tensor.View.scatterAdd` in `NumLean/Data/Tensor/Scatter.lean` accumulate through affine `Layout` maps, including repeated destinations, but do not directly combine per-vertex ragged segments with non-affine bone indices as a sparse weighted matrix operation.
 - Workaround: `Ht.linearBlendSkinning` follows the reference's dense packed `R^[b,v]` weight matrix and scans every bone/vertex pair. This retains simple packed access and one `4 × v` product temporary per bone, but stores and visits `b × v` weights even when most are zero.
 - Suggested API: a CSR sparse-weight representation pairing `Ragged` offsets and values with a `LookupMap` of bone indices, plus a fused sparse weighted-apply operation over transformed packed vertex positions.
+
+### G13: Automatic differentiation through nested optimization
+- Seen in: `saddle`
+- Kind: missing API
+- Severity: needs a workaround
+- Wanted: derivatives of the nested min-max primal, including gradients through an optimizer whose iterations, rejection branches, and stopping counts are data-dependent.
+- Exists: the GradBench shared `GradientDescent.argmin`, `argmax`, and `maxValue` solvers execute with caller-supplied gradients, but provide no automatic derivative rule for differentiation through their runtime control flow.
+- Workaround: `Saddle.gradientY` in `Tests/GradBench/Saddle.lean` hand-writes the inner objective gradient `-2 • y`; `Saddle.gradientX` hand-writes the outer gradient `2 • x`. The saddle objective is separable, `||x||² - ||y||²`, so maximizing over `y` changes only the y-dependent term and the outer x-gradient is exactly `2 • x`; no derivative of the inner optimizer implementation is needed for this primal. AD-mode protocol variants are outside this phase.
+- Suggested API: define how NumLeanAD differentiates through nested iterative optimization, including explicit-gradient callbacks and piecewise runtime stopping; alternatively, support a user-supplied implicit/analytic derivative for the optimized value function.
 
 ## Phase 1: Conventions and the simple evals [done]
 
@@ -688,6 +697,21 @@ counter without changing the current iterate or cached objective/gradient.
 The loop is partial so stopping remains governed by those runtime criteria,
 without an arbitrary iteration cap or convergence proof. `argmax` negates both
 callbacks and `maxValue` evaluates the original objective at that result.
+
+Saddle is implemented as one generic hand-written-derivative primal interface,
+`Saddle.primal (start : R^[2]) : R^[4]`. Its input `start` initializes both
+optimization variables; the first output pair is the minimizing `x`, and the
+second is the maximizing `y`. This follows the finite-difference C++ and
+Futhark callers: `min_x max_y objective(x,y)`, followed by a final argmax over
+`y` from the original start. `Saddle.innerMaximum` retains the inner solve for
+every outer objective evaluation. Since `objective(x,y) = ||x||² - ||y||²`,
+the inner maximum affects only the y-dependent term, so the outer derivative is
+the handwritten `2 • x` without differentiating the optimizer implementation;
+the inner derivative is handwritten `-2 • y`. G13 records both derivatives as
+the initial NumLeanAD targets. The registered tests compare the objective and
+both derivative signs on distinct coordinates, check the zero start, and match
+`evals/saddle/run.py`'s four `8.246324826140356e-06` outputs for start `[1,1]`
+within `1e-12`. AD-mode protocol variants remain outside this phase.
 
 ## Phase 8: Consolidate the gap log
 
