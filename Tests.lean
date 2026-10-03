@@ -29,6 +29,7 @@ public import Tests.GradBench.KMeans
 public import Tests.GradBench.Gmm
 public import Tests.GradBench.Lstm
 public import Tests.GradBench.Ba
+public import Tests.GradBench.Ht
 public import Tests.HTupleCoercions
 public import Tests.HTupleGetElemTactic
 public import Tests.HTupleProfileRefines
@@ -70,4 +71,5 @@ def main : IO Unit := do
   NumLean.Tests.GradBench.Gmm.run
   NumLean.Tests.GradBench.Lstm.run
   NumLean.Tests.GradBench.Ba.run
+  NumLean.Tests.GradBench.Ht.run
   IO.println "tests done!"

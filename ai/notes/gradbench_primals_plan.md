@@ -457,6 +457,25 @@ Euler rotations, and weighted sums over sparse vertex weights.
 
 Exit criterion: implemented and tested (or stopped and documented), gaps logged.
 
+Pose-layout probe: `Tests/GradBench/Ht.lean` provides generic packed
+`Ht.toPoseParams`. Its tensor shape is `[b + 3, 3]`, the transpose of the C++
+`3 × (bone_names + 3)` light matrix: rows 0, 1, and 2 hold global rotation,
+unit scale, and global translation. The minimum accepted `b` is 21, since the
+last finger's active rows reach index 23; the registered distinct-valued test
+uses the standard 22 bones (`b = 22`). The reference bone order is wrist,
+thumb, index, middle, ring, pinky (four joints each), then forearm. In the
+transposed output, row 3 is the wrist, row 4 is thumb1, rows 5–7 are thumb2–4,
+row 8 is index1, rows 9–11 are index2–4, and the same pattern continues for
+middle, ring, and pinky, ending with row 24 as the forearm. The formula's zero
+entry after each three-parameter finger group is therefore the next finger's
+first joint (or the final forearm), not a trailing slot within the preceding
+finger. Rows 3 and 4 also remain zero. The test compares every entry in the
+25×3 output against an explicit row-by-row expected matrix, independent of the
+decoder's finger-block arithmetic, including all zero gaps and scale entries.
+This pose-decoding slice encountered no additional API gap;
+the larger transform, skinning, and correspondence stages remain for later
+steps.
+
 ## Phase 7: Particle and saddle, with hand-written derivatives
 
 `saddle` and `particle` (`evals/saddle`, `evals/particle`): gradient descent and the charged
