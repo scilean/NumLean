@@ -196,6 +196,64 @@ def linearBlendSkinning {R : Type} {Rs : Nat → Type} {b v : Nat}
     bone := bone + 1
   return positions
 
+/-- The packed inputs needed to assemble the posed hand mesh. -/
+structure Model (R : Type) (b v : Nat) {Rs : Nat → Type}
+    [VectorType Rs R] [HasDefaultFlatRepr R Rs] where
+  parents : ParentMap b
+  baseRelatives : R^[b, 4, 4]
+  inverseBaseAbsolutes : R^[b, 4, 4]
+  basePositions : R^[4, v]
+  weights : R^[b, v]
+  isMirrored : Bool
+
+/-- Apply global angle-axis rotation, column scale, and then translation. -/
+def applyGlobalTransform {R : Type} {Rs : Nat → Type} {b v : Nat}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    [TensorRingOps Rs R]
+    (pose : R^[b + 3, 3]) (positions : R^[3, v]) : R^[3, v] := Id.run do
+  let mut angleAxis : R^[3] := 0
+  let mut i := 0
+  while hi : i < 3 do
+    angleAxis[i] := pose[(0, i)]
+    i := i + 1
+  let rotation := angleAxisToRotationMatrix angleAxis
+  let mut scaledRotation : R^[3, 3] := 0
+  let mut row := 0
+  while hrow : row < 3 do
+    let mut col := 0
+    while hcol : col < 3 do
+      -- C++ scales columns: R * diag(pose_params(:, scale-column)).
+      scaledRotation[(row, col)] := rotation[(row, col)] * pose[(1, col)]
+      col := col + 1
+    row := row + 1
+  let mut result := Tensor.matMul scaledRotation positions
+  let mut vertex := 0
+  while hv : vertex < v do
+    let mut coordinate := 0
+    while hc : coordinate < 3 do
+      result[(coordinate, vertex)] := result[(coordinate, vertex)] + pose[(2, coordinate)]
+      coordinate := coordinate + 1
+    vertex := vertex + 1
+  return result
+
+/-- Assemble posed, mirrored, and optionally globally transformed vertex positions. -/
+def getSkinnedVertexPositions {R : Type} {Rs : Nat → Type} {b v : Nat}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    [TensorRingOps Rs R] [TensorType Rs]
+    (model : Model R b v) (pose : R^[b + 3, 3]) (applyGlobal : Bool) : R^[3, v] := Id.run do
+  let relatives := getPosedRelatives model.baseRelatives pose
+  let absolutes := relativesToAbsolutes model.parents relatives
+  let transforms := getSkinningTransforms absolutes model.inverseBaseAbsolutes
+  let mut positions := linearBlendSkinning transforms model.basePositions model.weights
+  if model.isMirrored then
+    let mut vertex := 0
+    while hv : vertex < v do
+      positions[(0, vertex)] := -positions[(0, vertex)]
+      vertex := vertex + 1
+  if applyGlobal then
+    return applyGlobalTransform pose positions
+  return positions
+
 /-- Decode the 26 hand pose parameters into the transposed pose layout used by
 the C++ reference. Rows 0, 1, and 2 are global rotation, unit scale, and
 translation; the remaining rows correspond to bones plus the three reserved
@@ -250,6 +308,11 @@ def checkTransformBank {b : Nat} (name : String) (tolerance : Float)
       i := i + 1
     bone := bone + 1
 
+def checkedParentMap {b : Nat} (table : USizeArray) : IO (ParentMap b) :=
+  match ParentMap.mk? b table with
+  | some parents => pure parents
+  | none => throw <| IO.userError "invalid packed GradBench parent map"
+
 def runSkinning : IO Unit := do
   let absolutes : Float^[2, 4, 4] := ⊞[
     [[1.0, 2.0, 0.0, 3.0], [0.0, 1.0, 1.0, 4.0],
@@ -293,10 +356,60 @@ def runSkinning : IO Unit := do
       vertex := vertex + 1
     coordinate := coordinate + 1
 
-def checkedParentMap {b : Nat} (table : USizeArray) : IO (ParentMap b) :=
-  match ParentMap.mk? b table with
-  | some parents => pure parents
-  | none => throw <| IO.userError "invalid packed GradBench parent map"
+def runMeshPipeline : IO Unit := do
+  let pose : Float^[4, 3] := ⊞[
+    [0.0, 0.0, 1.5707963267948966], [2.0, 3.0, 4.0],
+    [5.0, -2.0, 1.0], [0.0, 0.0, 0.0]]
+  let points : Float^[3, 2] := ⊞[[1.0, -1.0], [2.0, 0.5], [3.0, 2.0]]
+  -- This direct helper reference distinguishes scale-column placement and
+  -- translation after rotation: Rz90 * diag(2,3,4) * points + (5,-2,1).
+  let globalExpected : Float^[3, 2] := ⊞[[-1.0, 3.5], [0.0, -4.0], [13.0, 9.0]]
+  let globalActual := applyGlobalTransform pose points
+  let mut coordinate := 0
+  while hc : coordinate < 3 do
+    let mut vertex := 0
+    while hv : vertex < 2 do
+      checkApprox s!"nonuniform global transform [{coordinate},{vertex}]" 1e-12
+        globalActual[(coordinate, vertex)] globalExpected[(coordinate, vertex)]
+      vertex := vertex + 1
+    coordinate := coordinate + 1
+
+  let parents ← checkedParentMap (b := 1) (USizeArray.mk #[0])
+  let model : Model Float 1 2 := {
+    parents
+    baseRelatives := ⊞[[[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0],
+      [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]]
+    inverseBaseAbsolutes := ⊞[[[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0],
+      [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]]
+    basePositions := ⊞[[1.0, -2.0], [2.0, 0.5], [3.0, 1.0], [1.0, 1.0]]
+    weights := ⊞[[1.0, 1.0]]
+    isMirrored := true
+  }
+  -- The C++ reference mirrors the x row before optional global rotation and
+  -- translation. (The inspected PyTorch implementation ignores this flag.)
+  let mirroredExpected : Float^[3, 2] := ⊞[[-1.0, 2.0], [2.0, 0.5], [3.0, 1.0]]
+  let mirrored := getSkinnedVertexPositions model pose false
+  let mut row := 0
+  while hr : row < 3 do
+    let mut col := 0
+    while hcol : col < 2 do
+      checkApprox s!"mirrored without global transform [{row},{col}]" 1e-12
+        mirrored[(row, col)] mirroredExpected[(row, col)]
+      col := col + 1
+    row := row + 1
+  -- Mirroring first gives [(-1,2,3), (2,.5,1)]; then apply the nonuniform
+  -- scale, rotate, and translate.
+  let mirroredGlobalExpected : Float^[3, 2] :=
+    ⊞[[-1.0, 3.5], [-4.0, 2.0], [13.0, 5.0]]
+  let mirroredGlobal := getSkinnedVertexPositions model pose true
+  let mut globalRow := 0
+  while hgr : globalRow < 3 do
+    let mut globalCol := 0
+    while hgc : globalCol < 2 do
+      checkApprox s!"mirrored with global transform [{globalRow},{globalCol}]" 1e-12
+        mirroredGlobal[(globalRow, globalCol)] mirroredGlobalExpected[(globalRow, globalCol)]
+      globalCol := globalCol + 1
+    globalRow := globalRow + 1
 
 def runHierarchy : IO Unit := do
   -- Reference parents [-1, 0, -1, 0, 1, 2]: bone 0 branches to 1 and 3,
@@ -364,6 +477,7 @@ def runHierarchy : IO Unit := do
 def run : IO Unit := do
   runHierarchy
   runSkinning
+  runMeshPipeline
   let theta : Float^[26] := ⊞[
     10.0, 11.0, 12.0, 13.0, 14.0, 15.0,
     16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0, 23.0, 24.0,

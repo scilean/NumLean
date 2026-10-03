@@ -572,6 +572,23 @@ affine-layout accumulation respectively, but no fused sparse bone-weight
 apply; this is recorded as G12. The existing dense packed workaround remains
 the requested representation for this step.
 
+Mesh-pipeline probe: `Ht.Model R b v` holds the validated parent map, per-bone
+4×4 bind transforms, packed 4×v base positions, dense b×v weights, and the
+mirror flag. These are logical mathematical shapes: the JSON `base_positions`
+arrays are vertex-major `[v,4]` and `weights` are vertex-major `[v,b]`, while
+the C++ `to_light_matrix` conversion transposes them into 4×v and b×v;
+`base_relatives` and `inverse_base_absolutes` are per-bone 4×4 arrays and stay
+4×4 in the packed banks. The implementation follows the C++ reference:
+`applyGlobalTransform` scales rotation columns (`R * diag(scale)`), multiplies
+positions, then adds translation. `getSkinnedVertexPositions` runs local pose,
+hierarchy accumulation, inverse-bind transforms, and dense skinning, negates
+the x row for mirrored models, and only then applies the optional global
+transform. The mirroring order follows `ht.hpp`, which negates row zero before
+calling `apply_global_transform`; the inspected PyTorch implementation accepts
+but does not use its mirror argument. Tests directly check nonuniform scale,
+rotation and post-rotation translation, plus mirrored outputs with global
+transformation both disabled and enabled, against hand-derived values.
+
 ## Phase 7: Particle and saddle, with hand-written derivatives
 
 `saddle` and `particle` (`evals/saddle`, `evals/particle`): gradient descent and the charged
