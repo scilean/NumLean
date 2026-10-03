@@ -65,6 +65,35 @@ hand-written derivatives.
 
 ## Gap log
 
+### Ranked summary
+
+Ranked by current affected eval count, then by how much code or performance is affected. Counts
+exclude historical observations and describe current workaround sites; G13–G14 are NumLeanAD
+follow-up work rather than missing NumLean primal APIs.
+
+1. **Axis reductions and fused reductions — 4 evals each (`lse`, `kmeans`, `gmm`, `lstm`).**
+   G2 needs packed `Tensor.View.max`/`min`; G3 needs fused unary and two-input mapped reductions
+   such as `sumMap`/`sumMap2`. Both have working packed-loop fallbacks; G3 matters for fused
+   execution, while existing sums and dot products remain available.
+2. **Fixed-shape runtime construction — 4 evals (`ba`, `ht`, `saddle`, `particle`).** G10's
+   examples use direct packed writes; `Tensor.ofFn` already supplies no-box function construction,
+   so the remaining proposal is ergonomic fixed-size constructors such as `Tensor.of2`. Flat
+   `⊞[...]` literals have a separate boxed Float construction path.
+3. **Single-eval NumLean primitives with workarounds.** G5 (`gmm`) proposes packed
+   `LowerTriangularFactor.ofLogDiag`/`matVecMul`; G6 and G7 (`gmm`) propose operation-only
+   `LogGammaOps.logGamma` and `MathConstantsOps.pi`; G8 (`lstm`) proposes generic `tanh`; G9 (`ba`)
+   proposes packed `Tensor.cross`; G11 (`ht`) proposes validated `Tensor.ParentMap`; G12 (`ht`)
+   proposes CSR sparse weighted application. These fill distinct math, algebra, hierarchy, and
+   sparse-kernel needs; preserve packed storage and put any laws in separate lawful classes.
+4. **Specialized notation/elaboration — 1 eval (`lstm`).** G4 needs a narrow fast path for generic
+   compound finite indices; `Tensor.get`/`set` work as current accessors. The earlier determinant
+   and ODE cases are historical and are not counted as current impact.
+5. **Executable differentiation follow-up — 1 eval each (`saddle`, `particle`).** G13 needs
+   gradients suitable for optimizer callbacks, with general optimizer differentiation semantics
+   still open; G14 needs force derivatives, runtime sensitivity propagation, and terminal-time
+   differentiation. These proposals belong to NumLeanAD. G1 has no current affected eval: its
+   Phase-1 helper remains unused and `Hello.square` is scalar.
+
 Entries are added by the phases, in this format (ids `G1`, `G2`, … in order of discovery; one
 entry per distinct missing thing; later evals that hit an existing gap add themselves to its
 `Seen in`):
@@ -191,21 +220,23 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 
 ### G13: Automatic differentiation through nested optimization
 - Seen in: `saddle`
-- Kind: missing API
+- Kind: NumLeanAD follow-up (automatic gradients; broader optimizer semantics remain a design question)
 - Severity: needs a workaround
-- Wanted: derivatives of the nested min-max primal, including gradients through an optimizer whose iterations, rejection branches, and stopping counts are data-dependent.
-- Exists: the GradBench shared `GradientDescent.argmin`, `argmax`, and `maxValue` solvers execute with caller-supplied gradients, but provide no automatic derivative rule for differentiation through their runtime control flow.
-- Workaround: `Saddle.gradientY` in `Tests/GradBench/Saddle.lean` hand-writes the inner objective gradient `-2 • y`; `Saddle.gradientX` hand-writes the outer gradient `2 • x`. The saddle objective is separable, `||x||² - ||y||²`, so maximizing over `y` changes only the y-dependent term and the outer x-gradient is exactly `2 • x`; no derivative of the inner optimizer implementation is needed for this primal. AD-mode protocol variants are outside this phase.
-- Suggested API: define how NumLeanAD differentiates through nested iterative optimization, including explicit-gradient callbacks and piecewise runtime stopping; alternatively, support a user-supplied implicit/analytic derivative for the optimized value function.
+- Wanted: executable scalar-to-packed gradients usable as callbacks for the existing runtime `GradientDescent.argmin`, `argmax`, and `maxValue` solvers in `Tests/GradBench/Common.lean`. The saddle example demonstrates the need for objective gradients, not a need to differentiate through optimizer internals.
+- Exists: these solvers execute with caller-supplied gradients but do not produce them automatically. `NumLean.Mathlib.Calculus.TDeriv` supplies derivative propositions and `FiberedAddTorsor.tderiv`, a noncomputable specification delegating to `fderiv`; it is not an executable NumLeanAD gradient operator.
+- Workaround: `Saddle.gradientY` in `Tests/GradBench/Saddle.lean` hand-writes the objective gradient in `y`, `-2 • y`, for `innerMaximum` and the final `argmax`. `Saddle.gradientX` hand-writes `2 • x` for the outer `argmin`. Since the objective is separable, `||x||² - ||y||²`, maximizing over `y` changes only the y-dependent term, so the outer gradient is analytically `2 • x`; this primal does not differentiate the inner optimizer or its runtime branches. As an illustrative callback shape only, executable AD could supply `gradient (fun y' => objective x y') y` for the inner callback. The outer callback here remains the analytic `2 • x`.
+- Suggested API: in NumLeanAD, provide executable generic gradients usable by the existing optimizer callbacks (shared requirement with G14; see the NumLeanAD derivative note below). Treat differentiation through arbitrary nested iterative optimizers—including explicit-gradient callbacks, rejected steps, and data-dependent stopping—as a separate follow-up design question. A general case may instead need a user-supplied implicit or analytic derivative of the optimized value. Checked status: the current saddle eval is complete with hand-written callbacks; it establishes the callback gradient gap and analytic outer-gradient workaround, not a need to differentiate optimizer internals.
 
 ### G14: Automatic differentiation of the particle potential and trajectory
 - Seen in: `particle`
-- Kind: missing API
+- Kind: NumLeanAD follow-up (higher derivatives and runtime sensitivity propagation)
 - Severity: needs a workaround
-- Wanted: derive the spatial gradient of `Particle.potential` from its scalar potential for use as the force, differentiate that force with respect to both position and the moving-charge parameter, and differentiate the executed Euler trajectory and terminal interpolation on a fixed crossing schedule, without maintaining separate handwritten formulas.
-- Exists: `ROps` supplies the scalar arithmetic and square root needed to evaluate the potential, and packed tensor dot products provide distances, but the GradBench example has no automatic differentiation operation for producing packed gradients or their directional derivatives.
-- Workaround: `Particle.potentialGradient` in `Tests/GradBench/Particle.lean` hand-writes `-(dM / rM^3 + dF / rF^3)` from the two charge displacements and radii; `Particle.acceleration` returns its negation. `Particle.accelerationSensitivity` hand-writes the derivative of each force term `d/r^3` in direction `u` as `u/r^3 - (3 dot(d,u)/r^5) • d`; it uses `uM = sx + (0,1)` for the moving charge and `uF = sx` for the fixed charge. Thus it combines the position-Jacobian action with the explicit `w` derivative of acceleration, equivalently the needed second and mixed derivatives of the potential. `Particle.objectiveWithDerivative` propagates `sxNext = sx + dt • sv` and, on continuing steps, `svNext = sv + dt • accelerationSensitivity w x sx`, using only the old state on each right-hand side. At crossing it differentiates `tau = -X[1]/v[1]` as `tau' = -(S[1]*v[1] - X[1]*sv[1])/(v[1]*v[1])`, then `z = X[0] + tau*v[0]` as `z' = S[0] + tau'*v[0] + tau*sv[0]`, returning packed `[z*z, 2*z*z']`. Here `X,S` are the proposed position/sensitivity, while `v,sv` are from before the step. `Particle.primal` uses the resulting handwritten `objectiveDerivative` as its one-coordinate packed gradient callback. The implementation excludes singular charge locations and adds no softening or clipping; the derivative assumes a locally fixed crossing schedule and includes the terminal-time contribution.
-- Suggested API: use NumLeanAD's scalar-to-packed gradient operator (for example `gradient (fun x => potential w x) x`) to replace `Particle.potentialGradient`, then differentiate the resulting acceleration with respect to `x` and `w` and apply the Jacobian to `(sx,1)`. Propagate forward sensitivities through runtime Euler loops and differentiate the terminal interpolation on the executed branch, with an explicit contract for branch stability; use the resulting `objectiveDerivative` in `Particle.primal` instead of its handwritten gradient callback. Keep the handwritten formulas as independent reference tests.
+- Wanted: remove the particle path's handwritten derivatives using executable NumLeanAD operations: derive the spatial gradient of `Particle.potential`, differentiate acceleration with respect to position and moving-charge parameter, propagate sensitivity through the runtime Euler loop, and differentiate terminal interpolation on the selected crossing branch. This remains distinct from G13's optimizer-callback question.
+- Exists: `ROps` and packed dot products execute the potential and force arithmetic, but NumLean provides no executable packed gradient or directional-derivative operator. `NumLean.Mathlib.Calculus.TDeriv` contains noncomputable derivative specifications based on `fderiv`, not runtime gradient/JVP code.
+- Workaround: `Particle.chargeDisplacements` supplies the two charge-relative vectors. `Particle.potentialGradient` hand-writes `∇ₓ potential = -(dM / rM³ + dF / rF³)`; `Particle.acceleration` negates it for unit-mass force. `Particle.chargeForceSensitivity` hand-writes the directional derivative of `d / |d|³` in direction `u` as `u/r³ - (3 dot(d,u)/r⁵) • d`. `Particle.accelerationSensitivity` adds the force-term derivatives using `uM = sx + (0,1)` (position sensitivity plus moving-charge dependence on `w`) and `uF = sx`; this is the acceleration Jacobian applied to the state/parameter direction and contains the required second and mixed derivatives of the potential. `Particle.objectiveWithDerivative` propagates `sxNext = sx + dt • sv`; on continuing steps it propagates `svNext = sv + dt • accelerationSensitivity w x sx`, with right-hand sides using the old state. At crossing, `Particle.intersectionSquaredWithDerivative` differentiates `tau = -X[1]/v[1]` as `tau' = -(S[1]*v[1] - X[1]*sv[1])/(v[1]*v[1])`, then `z = X[0] + tau*v[0]` as `z' = S[0] + tau'*v[0] + tau*sv[0]`, returning packed `[z*z, 2*z*z']`; `X,S` are proposed position and sensitivity, while `v,sv` are pre-step velocity and sensitivity. `Particle.objectiveDerivative` selects the derivative component, and `Particle.primal` uses it as the one-coordinate packed gradient callback. This derivative assumes a locally stable crossing schedule (the crossing-step count is unchanged nearby), excludes singular charge locations, and adds no softening or clipping.
+- Suggested API: share the executable scalar-to-packed gradient requirement with G13 rather than duplicating it (see the NumLeanAD derivative note below). Illustrative call shapes, not existing declarations, are `gradient (fun x => potential w x) x` for `potentialGradient` and `jvp (fun (w', x') => acceleration w' x') (w, x) (1, sx)` for `accelerationSensitivity`; the JVP must include both the position-Jacobian action and explicit parameter derivative. NumLeanAD must also propagate sensitivities through runtime Euler loops and differentiate terminal interpolation, including its time contribution, under a locally stable crossing-step schedule. Use the resulting derivative for the callback in `Particle.primal` and retain current formulas as reference tests. Checked status: all listed handwritten derivatives remain in the executable particle path; higher force derivatives, runtime propagation, and the branch-stability contract are NumLeanAD follow-up work.
+
+**Shared NumLeanAD derivative requirement (G13/G14).** These examples need executable, scalar-generic derivative operators for packed NumLean values, with illustrative shapes such as `gradient (fun x => f x) x` and directional `jvp (fun z => f z) z dz`. These are examples, not existing APIs. Keep this shared operator requirement here rather than duplicating it in each gap: G13 adds optimizer callback and semantics questions, while G14 adds force higher derivatives, runtime propagation, and terminal-time differentiation. Existing noncomputable derivative specifications such as Mathlib `fderiv` and `FiberedAddTorsor.tderiv` express mathematical derivatives but do not supply executable operations. Both evals remain completed with hand-written derivative workarounds; the proposed executable derivative machinery belongs to NumLeanAD.
 
 ## Phase 1: Conventions and the simple evals [done]
 
