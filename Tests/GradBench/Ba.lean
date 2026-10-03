@@ -62,6 +62,17 @@ def project {R : Type} {Rs : Nat → Type}
   let principalPoint : R^[2] := ⊞[camera[7], camera[8]]
   return camera[6] • distorted + principalPoint
 
+/-- Return the signed, weighted two-coordinate reprojection residual. -/
+def computeReprojError {R : Type} {Rs : Nat → Type}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    [TensorRingOps Rs R] [TensorType Rs] [Inhabited R]
+    (camera : R^[11]) (point : R^[3]) (weight : R) (feature : R^[2]) : R^[2] :=
+  weight • (project camera point - feature)
+
+/-- Ceres BA's scalar residual for an observation weight. -/
+def computeZachWeightError {R : Type} [RingOps R] (weight : R) : R :=
+  1 - weight * weight
+
 def run : IO Unit := do
   let e₀ : Float^[3] := ⊞[1.0, 0.0, 0.0]
   let e₁ : Float^[3] := ⊞[0.0, 1.0, 0.0]
@@ -114,5 +125,21 @@ def run : IO Unit := do
   let rotatedProjectionExpected : Float^[2] := ⊞[-0.44744530290516094, 0.22876524369104678]
   checkVectorApprox "nonzero-rotation camera matrix reference" 1e-12
     (project rotatedCamera projectionPoint) rotatedProjectionExpected
+
+  let feature : Float^[2] := ⊞[0.5, 0.25]
+  let positiveResidual : Float^[2] := ⊞[0.41232421875, 0.430986328125]
+  checkVectorApprox "positive weighted reprojection residual" 1e-12
+    (computeReprojError camera projectionPoint 0.5 feature) positiveResidual
+  let zeroResidual : Float^[2] := ⊞[0.0, 0.0]
+  checkVectorApprox "zero weighted reprojection residual" 1e-12
+    (computeReprojError camera projectionPoint 0.0 feature) zeroResidual
+  let negativeResidual : Float^[2] := ⊞[-0.41232421875, -0.430986328125]
+  checkVectorApprox "negative weighted reprojection residual" 1e-12
+    (computeReprojError camera projectionPoint (-0.5) feature) negativeResidual
+
+  checkApprox "weight residual at 0" 1e-12 (computeZachWeightError (0.0 : Float)) 1.0
+  checkApprox "weight residual at 0.5" 1e-12 (computeZachWeightError (0.5 : Float)) 0.75
+  checkApprox "weight residual at 1" 1e-12 (computeZachWeightError (1.0 : Float)) 0.0
+  checkApprox "weight residual at -2" 1e-12 (computeZachWeightError (-2.0 : Float)) (-3.0)
 
 end NumLean.Tests.GradBench.Ba

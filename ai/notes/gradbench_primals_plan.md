@@ -395,6 +395,14 @@ Completed:
   absolute tolerance `1e-12`; reference behavior is Ceres `ba.hpp`. No gap beyond G9 was found.
   `lake build NumLeanAll Tests` and `lake exe tests` pass without new warnings or dependency
   rebuilds.
+- [x] `Ba.computeReprojError` returns the signed two-coordinate vector `weight • (project camera
+  point - feature)`, and `Ba.computeZachWeightError` returns `1 - weight * weight`. Positive,
+  zero, and negative reprojection weights are checked against independent arithmetic using the
+  hand camera/point projection and feature `[0.5, 0.25]`; the expected positive residual is
+  `[0.41232421875, 0.430986328125]`, and the negative weight reverses both signs. Weight-error
+  checks at `0`, `0.5`, `1`, and `-2` produce `1`, `0.75`, `0`, and `-3`, respectively. These
+  helpers use the existing projection and packed vector scalar operations; no additional API
+  friction or gap was encountered. All checks use absolute tolerance `1e-12`.
 
 ## Phase 6: Hand tracking
 
