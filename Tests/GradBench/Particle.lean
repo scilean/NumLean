@@ -129,6 +129,98 @@ partial def objective {R : Type} {Rs : Nat → Type} [ROps R]
     velocity := velocityNext
   return 0
 
+/-- Terminal squared intersection and its derivative on the selected crossing branch.
+
+`xNext` and `sxNext` are post-position-update values; `velocity` and `sv`
+are from before the Euler step. Differentiating the interpolation time is
+essential, including at exact axis contact where `tau = 0`.
+-/
+def intersectionSquaredWithDerivative {R : Type} {Rs : Nat → Type} [FieldOps R]
+    [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    [TensorType Rs] [Inhabited R]
+    (xNext sxNext velocity sv : R^[2]) : R^[2] := Id.run do
+  let tau := -xNext[1] / velocity[1]
+  let tauDerivative := -(sxNext[1] * velocity[1] - xNext[1] * sv[1]) /
+    (velocity[1] * velocity[1])
+  let z := xNext[0] + tau * velocity[0]
+  let zDerivative := sxNext[0] + tauDerivative * velocity[0] + tau * sv[0]
+  let mut result : R^[2] := 0
+  result[0] := z * z
+  result[1] := 2 * z * zDerivative
+  return result
+
+/-- Objective value and handwritten `dObjective/dw` in packed coordinates `(value, derivative)`.
+
+The derivative follows the executed discrete Euler trajectory on a fixed branch
+schedule, including terminal interpolation. The domain requirements of `objective`
+apply; a locally stable crossing-step count is needed for the branch derivative.
+Only four current packed vectors are retained, with no trajectory history.
+-/
+partial def objectiveWithDerivative {R : Type} {Rs : Nat → Type} [ROps R]
+    [VectorType Rs R] [HasDefaultFlatRepr R Rs] [TensorRingOps Rs R]
+    [TensorType Rs] [Inhabited R]
+    (w : R) : R^[2] := Id.run do
+  let dt : R := (1 : R) / 10
+  let mut x : R^[2] := 0
+  x[0] := 0
+  x[1] := 8
+  let mut velocity : R^[2] := 0
+  velocity[0] := (3 : R) / 4
+  velocity[1] := 0
+  let mut sx : R^[2] := 0
+  let mut sv : R^[2] := 0
+  while true do
+    let xNext := x + dt • velocity
+    let sxNext := sx + dt • sv
+    if crossesAxis xNext then
+      return intersectionSquaredWithDerivative xNext sxNext velocity sv
+    -- Compute every right-hand side before assigning any new state.
+    let velocityNext := velocity + dt • acceleration w x
+    let svNext := sv + dt • accelerationSensitivity w x sx
+    x := xNext
+    velocity := velocityNext
+    sx := sxNext
+    sv := svNext
+  return 0
+
+/-- Handwritten derivative of the discrete trajectory objective. -/
+def objectiveDerivative {R : Type} {Rs : Nat → Type} [ROps R]
+    [VectorType Rs R] [HasDefaultFlatRepr R Rs] [TensorRingOps Rs R]
+    [TensorType Rs] [Inhabited R]
+    (w : R) : R := (objectiveWithDerivative w)[1]
+
+/-- Independent scalar trajectory for validation of values and crossing-step counts.
+
+This deliberately uses neither the packed Euler step nor the force/interpolation
+helpers. It carries no sensitivities; finite differences below are tests only.
+-/
+partial def referenceObjectiveWithSteps (w : Float) : Float × Nat := Id.run do
+  let mut x := 0.0
+  let mut y := 8.0
+  let mut vx := 0.75
+  let mut vy := 0.0
+  let mut steps := 0
+  while true do
+    let xNext := x + 0.1 * vx
+    let yNext := y + 0.1 * vy
+    steps := steps + 1
+    if yNext <= 0.0 then
+      let z := xNext - (yNext / vy) * vx
+      return (z * z, steps)
+    let dx := x - 10.0
+    let dyM := y - 10.0 + w
+    let rM := Float.sqrt (dx * dx + dyM * dyM)
+    let rF := Float.sqrt (dx * dx + y * y)
+    let rM3 := rM * rM * rM
+    let rF3 := rF * rF * rF
+    let ax := dx / rM3 + dx / rF3
+    let ay := dyM / rM3 + y / rF3
+    x := xNext
+    y := yNext
+    vx := vx + 0.1 * ax
+    vy := vy + 0.1 * ay
+  return (0.0, steps)
+
 def run : IO Unit := do
   let x0 : Float^[2] := ⊞[0.0, 8.0]
   let a0 : Float^[2] := ⊞[-0.014190055522712599, 0.0019233840749881535]
@@ -198,5 +290,42 @@ def run : IO Unit := do
 
   checkApprox "particle objective(w=0)" 1e-10 (objective 0) 3.1990790025082054
   checkApprox "particle objective(w=0.1)" 1e-10 (objective 0.1) 1.1717792850669106
+
+  let sxTerminal : Float^[2] := ⊞[0.4, 0.6]
+  let svTerminal : Float^[2] := ⊞[-0.2, 0.5]
+  checkVectorApprox "particle differentiated overshoot interpolation" 1e-12
+    (intersectionSquaredWithDerivative overshoot sxTerminal oldVelocity svTerminal)
+    (⊞[0.25, 1.025])
+  checkVectorApprox "particle differentiated exact contact includes time sensitivity" 1e-12
+    (intersectionSquaredWithDerivative contact sxTerminal oldVelocity svTerminal)
+    (⊞[4.0, 5.2])
+
+  -- Independent derivative references for the executed discrete trajectory.
+  checkApprox "particle objectiveDerivative(w=0)" 1e-9
+    (objectiveDerivative (0 : Float)) (-19.404636450028224)
+  checkApprox "particle objectiveDerivative(w=0.1)" 1e-9
+    (objectiveDerivative (0.1 : Float)) (-18.554209133466426)
+  checkApprox "particle objectiveDerivative(w=0.2)" 1e-9
+    (objectiveDerivative (0.2 : Float)) (-1.9019812914882477)
+
+  for (w, expectedSteps) in
+      ([(0.0, 353), (0.05, 352), (0.1, 352), (0.15, 353), (0.2, 354), (0.3, 361)] :
+        List (Float × Nat)) do
+    let result := objectiveWithDerivative w
+    let (referenceValue, steps) := referenceObjectiveWithSteps w
+    checkApprox s!"particle derivative value coordinate(w={w})" 0.0 result[0] (objective w)
+    checkApprox s!"particle derivative independent scalar value(w={w})" 1e-10
+      result[0] referenceValue
+    check s!"particle independent crossing count(w={w})" (steps == expectedSteps)
+    -- The larger h has O(h^2) truncation error of up to 6e-6 here;
+    -- the smaller h reduces it by about 100, with some roundoff error.
+    for (h, tolerance) in ([(1e-4, 1e-5), (1e-5, 1e-7)] : List (Float × Float)) do
+      let (plusValue, plusSteps) := referenceObjectiveWithSteps (w + h)
+      let (minusValue, minusSteps) := referenceObjectiveWithSteps (w - h)
+      check s!"particle fixed crossing schedule(w={w}, h={h})"
+        (plusSteps == steps && minusSteps == steps)
+      let difference := (plusValue - minusValue) / (2 * h)
+      checkApprox s!"particle derivative independent central difference(w={w}, h={h})"
+        tolerance result[1] difference
 
 end NumLean.Tests.GradBench.Particle

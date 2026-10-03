@@ -198,14 +198,14 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Workaround: `Saddle.gradientY` in `Tests/GradBench/Saddle.lean` hand-writes the inner objective gradient `-2 • y`; `Saddle.gradientX` hand-writes the outer gradient `2 • x`. The saddle objective is separable, `||x||² - ||y||²`, so maximizing over `y` changes only the y-dependent term and the outer x-gradient is exactly `2 • x`; no derivative of the inner optimizer implementation is needed for this primal. AD-mode protocol variants are outside this phase.
 - Suggested API: define how NumLeanAD differentiates through nested iterative optimization, including explicit-gradient callbacks and piecewise runtime stopping; alternatively, support a user-supplied implicit/analytic derivative for the optimized value function.
 
-### G14: Automatic differentiation of the particle potential
+### G14: Automatic differentiation of the particle potential and trajectory
 - Seen in: `particle`
 - Kind: missing API
 - Severity: needs a workaround
-- Wanted: derive the spatial gradient of `Particle.potential` from its scalar potential for use as the force, and differentiate that force with respect to both position and the moving-charge parameter, without maintaining separate handwritten formulas.
+- Wanted: derive the spatial gradient of `Particle.potential` from its scalar potential for use as the force, differentiate that force with respect to both position and the moving-charge parameter, and differentiate the executed Euler trajectory and terminal interpolation on a fixed crossing schedule, without maintaining separate handwritten formulas.
 - Exists: `ROps` supplies the scalar arithmetic and square root needed to evaluate the potential, and packed tensor dot products provide distances, but the GradBench example has no automatic differentiation operation for producing packed gradients or their directional derivatives.
-- Workaround: `Particle.potentialGradient` in `Tests/GradBench/Particle.lean` hand-writes `-(dM / rM^3 + dF / rF^3)` from the two charge displacements and radii; `Particle.acceleration` returns its negation. `Particle.accelerationSensitivity` hand-writes the derivative of each force term `d/r^3` in direction `u` as `u/r^3 - (3 dot(d,u)/r^5) • d`; it uses `uM = sx + (0,1)` for the moving charge and `uF = sx` for the fixed charge. Thus it combines the position-Jacobian action with the explicit `w` derivative of acceleration, equivalently the needed second and mixed derivatives of the potential. The implementation excludes the singular charge locations and adds no softening or clipping.
-- Suggested API: use NumLeanAD's scalar-to-packed gradient operator (for example `gradient (fun x => potential w x) x`) to replace `Particle.potentialGradient`, then differentiate the resulting acceleration with respect to `x` and `w` and apply the Jacobian to `(sx,1)`; keep the handwritten formulas as independent reference tests.
+- Workaround: `Particle.potentialGradient` in `Tests/GradBench/Particle.lean` hand-writes `-(dM / rM^3 + dF / rF^3)` from the two charge displacements and radii; `Particle.acceleration` returns its negation. `Particle.accelerationSensitivity` hand-writes the derivative of each force term `d/r^3` in direction `u` as `u/r^3 - (3 dot(d,u)/r^5) • d`; it uses `uM = sx + (0,1)` for the moving charge and `uF = sx` for the fixed charge. Thus it combines the position-Jacobian action with the explicit `w` derivative of acceleration, equivalently the needed second and mixed derivatives of the potential. `Particle.objectiveWithDerivative` propagates `sxNext = sx + dt • sv` and, on continuing steps, `svNext = sv + dt • accelerationSensitivity w x sx`, using only the old state on each right-hand side. At crossing it differentiates `tau = -X[1]/v[1]` as `tau' = -(S[1]*v[1] - X[1]*sv[1])/(v[1]*v[1])`, then `z = X[0] + tau*v[0]` as `z' = S[0] + tau'*v[0] + tau*sv[0]`, returning packed `[z*z, 2*z*z']`. Here `X,S` are the proposed position/sensitivity, while `v,sv` are from before the step. The implementation excludes singular charge locations and adds no softening or clipping; the derivative assumes a locally fixed crossing schedule and includes the terminal-time contribution.
+- Suggested API: use NumLeanAD's scalar-to-packed gradient operator (for example `gradient (fun x => potential w x) x`) to replace `Particle.potentialGradient`, then differentiate the resulting acceleration with respect to `x` and `w` and apply the Jacobian to `(sx,1)`. Add forward sensitivity propagation through runtime Euler loops and differentiate the terminal interpolation on the executed branch, with an explicit contract for branch stability; keep the handwritten formulas as independent reference tests.
 
 ## Phase 1: Conventions and the simple evals [done]
 
@@ -758,6 +758,37 @@ previous point, so it differs at exact contact. Tests cover one Euler step,
 overshoot interpolation, exact contact, and the independent trajectory
 references `objective(0)=3.1990790025082054` and
 `objective(0.1)=1.1717792850669106`, each within `1e-10`.
+
+`Particle.objectiveWithDerivative (w : R) : R^[2]` returns the objective value
+and its handwritten parameter derivative, and `Particle.objectiveDerivative`
+projects the derivative coordinate. The trajectory retains four packed vectors
+`x, v, sx=dx/dw, sv=dv/dw`, starting with zero sensitivities. Position and its
+sensitivity advance as `xNext=x+dt•v` and `sxNext=sx+dt•sv`; on continuing
+steps velocity and its sensitivity advance as `vNext=v+dt•acceleration w x`
+and `svNext=sv+dt•accelerationSensitivity w x sx`. Every right-hand side
+uses the old state. The same `crossesAxis` predicate as `objective` chooses
+the terminal branch. `Particle.intersectionSquaredWithDerivative` uses
+the proposed `X=xNext, S=sxNext` and old `v,sv` to differentiate the
+interpolation time and intersection:
+`tau=-X[1]/v[1]`,
+`tau'=-(S[1]*v[1]-X[1]*sv[1])/(v[1]*v[1])`,
+`z=X[0]+tau*v[0]`, `z'=S[0]+tau'*v[0]+tau*sv[0]`.
+The packed result is `[z*z, 2*z*z']`, including the terminal-time contribution.
+This differentiates the executed discrete trajectory on a fixed branch schedule,
+without finite differences or trajectory-history storage; G14 records the AD gap.
+
+Tests require exact value-coordinate agreement with `objective` at
+`w=0, 0.05, 0.1, 0.15, 0.2, 0.3`, and agreement within `1e-10` with an
+independent scalar trajectory. Derivative references at `w=0, 0.1, 0.2` are
+`-19.404636450028224`, `-18.554209133466426`, and `-1.9019812914882477`,
+respectively, each checked within `1e-9`. The independent scalar trajectory
+reports crossing counts `353, 352, 352, 353, 354, 361` at the six parameters;
+tests check that both perturbations keep these counts before comparing central
+differences. For `h=1e-4` the tolerance is `1e-5` (observed truncation error
+up to `6e-6`); for `h=1e-5` it is `1e-7`, accounting for reduced quadratic
+truncation error and roundoff. Synthetic overshoot and exact-contact tests with
+nonzero sensitivities check the interpolation derivative within `1e-12`,
+including nonzero `tau'` when `tau=0`.
 
 ## Phase 8: Consolidate the gap log
 
