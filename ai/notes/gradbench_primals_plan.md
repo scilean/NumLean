@@ -299,6 +299,16 @@ products directly, so no map/zip or view-access friction arose. `TensorRingOps.t
 existing low-level layout-mapped elementwise product, but a map/zip operation was unnecessary for
 this fused scalar gate loop.
 
+Prediction probe: `Lstm.lstmPredict` scales the input using extra row 0, traverses layers in
+order while threading the working hidden vector and state bank, and applies rows 1 and 2 for the
+output affine map. Two successive predictions on the same input are checked against independent
+coordinatewise references, including every hidden/cell state row after each prediction; the
+existing layout checks independently cover all three extra rows. Repeated nested slice extraction
+from the dependent predictor result exceeded elaboration heartbeats in the fixed-width checks, so
+those checks compare scalar entries with `Tensor.get` through `Lstm.checkStateRow`; this is test
+verification friction and adds no separate runtime API gap. `lake build NumLeanAll Tests` and
+`lake exe tests` pass without new warnings or dependency rebuilds.
+
 ## Phase 5: Bundle adjustment
 
 `ba` (`objective`: reprojection errors of all observations and the weight errors of

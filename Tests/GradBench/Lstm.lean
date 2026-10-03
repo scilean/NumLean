@@ -76,6 +76,47 @@ def lstmModel {R : Type} {Rs : Nat → Type}
     newHidden := Tensor.set newHidden coord hidden
   return (newHidden, updatedState)
 
+/-- Scale the input, run each layer in order, and apply the output affine map. -/
+def lstmPredict {R : Type} {Rs : Nat → Type}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    (tanh : R → R) (mainParams : R^[l, 2, 4, b]) (extraParams : R^[3, b])
+    (state : R^[l, 2, b]) (input : R^[b]) : R^[b] × R^[l, 2, b] := Id.run do
+  let _ : Inhabited R := ⟨0⟩
+  let inputWeightRow : Fin 3 := ⟨0, by omega⟩
+  let outputWeightRow : Fin 3 := ⟨1, by omega⟩
+  let outputBiasRow : Fin 3 := ⟨2, by omega⟩
+  let mut working : R^[b] := 0
+  for_all_fast hi : i in 0...b do
+    have hiLt : i < b := (Std.Rco.mem_iff.mp hi).2
+    let coord : Fin b := ⟨i, hiLt⟩
+    let inputWeight := Tensor.get extraParams (inputWeightRow, coord)
+    working := Tensor.set working coord (Tensor.get input coord * inputWeight)
+  let mut stateBank := state
+  for_all_fast hLayer : layer in 0...l do
+    have hLayerLt : layer < l := (Std.Rco.mem_iff.mp hLayer).2
+    let layerIndex : Fin l := ⟨layer, hLayerLt⟩
+    let (layerOutput, nextState) :=
+      lstmModel tanh mainParams layerIndex stateBank working
+    working := layerOutput
+    stateBank := nextState
+  let mut logits : R^[b] := 0
+  for_all_fast hi : i in 0...b do
+    have hiLt : i < b := (Std.Rco.mem_iff.mp hi).2
+    let coord : Fin b := ⟨i, hiLt⟩
+    let outputWeight := Tensor.get extraParams (outputWeightRow, coord)
+    let outputBias := Tensor.get extraParams (outputBiasRow, coord)
+    logits := Tensor.set logits coord
+      (Tensor.get working coord * outputWeight + outputBias)
+  return (logits, stateBank)
+
+/-- Check one hidden/cell row in the fixed width-two prediction fixture. -/
+def checkStateRow (name : String) (state : Float^[2, 2, 2])
+    (layer row : Fin 2) (expected0 expected1 : Float) : IO Unit := do
+  checkApprox s!"{name}[0]" 1e-12
+    (Tensor.get state (layer, (row, (0 : Fin 2)))) expected0
+  checkApprox s!"{name}[1]" 1e-12
+    (Tensor.get state (layer, (row, (1 : Fin 2)))) expected1
+
 def run : IO Unit := do
   let mainFlat : Float^[2 * 8 * 2] :=
     ⊞[0.0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
@@ -188,5 +229,42 @@ def run : IO Unit := do
     (Tensor.get nextState ((1 : Fin 2), ((1 : Fin 2), (0 : Fin 2)))) 0.7
   checkApprox "other layer cell[1] unchanged" 0
     (Tensor.get nextState ((1 : Fin 2), ((1 : Fin 2), (1 : Fin 2)))) (-0.8)
+
+  let predictParams := reshapeMainParams
+    (⊞[0.3, -0.5, 0.7, -0.2, -0.4, 0.8, 0.6, -0.9,
+       0.1, -0.15, -0.25, 0.35, 0.2, -0.3, -0.1, 0.25,
+       -0.6, 0.45, -0.35, 0.9, 0.75, -0.55, -0.8, 0.4,
+       0.05, -0.2, 0.3, -0.1, 0.15, 0.25, 0.2, -0.05] : Float^[2 * 8 * 2])
+  let predictExtra : Float^[3, 2] :=
+    ⊞[[1.5, -0.75], [-0.8, 1.25], [0.2, -0.3]]
+  let predictInitialState := reshapeState
+    (⊞[0.2, -0.3, 0.4, -0.1, -0.25, 0.5, 0.15, -0.35] : Float^[2 * 2 * 2])
+  let predictInput : Float^[2] := ⊞[0.4, -0.6]
+  let (logits1, predictState1) : Float^[2] × Float^[2, 2, 2] :=
+    lstmPredict Float.tanh predictParams predictExtra predictInitialState predictInput
+  -- Independent coordinatewise evaluation of both layers and the output affine map.
+  checkVectorApprox "two-layer prediction 1 logits" 1e-12 logits1
+    (⊞[0.06955186041601796, -0.35107854235335834] : Float^[2])
+  checkStateRow "prediction 1 layer 0 hidden" predictState1 0 0
+    0.1141278774652599 0.1243907846672364
+  checkStateRow "prediction 1 layer 0 cell" predictState1 0 1
+    0.23726778361652384 0.24640634703560985
+  checkStateRow "prediction 1 layer 1 hidden" predictState1 1 0
+    0.16306017447997756 (-0.04086283388268667)
+  checkStateRow "prediction 1 layer 1 cell" predictState1 1 1
+    0.3006354178979912 (-0.07508104784870832)
+
+  let (logits2, predictState2) : Float^[2] × Float^[2, 2, 2] :=
+    lstmPredict Float.tanh predictParams predictExtra predictState1 predictInput
+  checkVectorApprox "two-layer prediction 2 logits" 1e-12 logits2
+    (⊞[0.11749127868856257, -0.34489624743956254] : Float^[2])
+  checkStateRow "prediction 2 layer 0 hidden" predictState2 0 0
+    0.058865099309674894 0.09171644494571653
+  checkStateRow "prediction 2 layer 0 cell" predictState2 0 1
+    0.12071549577287742 0.18001122791500646
+  checkStateRow "prediction 2 layer 1 hidden" predictState2 1 0
+    0.1031359016392968 (-0.03591699795165005)
+  checkStateRow "prediction 2 layer 1 cell" predictState2 1 1
+    0.19033767822643355 (-0.06542961858654295)
 
 end NumLean.Tests.GradBench.Lstm
