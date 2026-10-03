@@ -168,8 +168,8 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Severity: needs a workaround
 - Wanted: construct a small fixed-shape packed tensor from computed scalar entries without first creating a boxed `Array`/`Vector`, as in the two-coordinate perspective vector and principal point in `Ba.project`.
 - Exists: `⊞[...]` tensor literals provide convenient construction syntax, but their Float-specialized path builds a boxed Lean array using `lean_mk_empty_array_with_capacity`, `lean_box_float`, and `lean_array_push` before converting it to packed tensor storage. The generated `Ba.project` path showed this allocation twice per observation.
-- Workaround: `Ba.project` initializes each `R^[2]` directly in packed storage. Ht similarly uses direct packed writes throughout its matrix, skinning, and residual path. The generated `.lake/build/ir/Tests/GradBench/Ht.c` uses packed `lean_float_array_fset` updates and has no whole-payload conversion to `Array`; generic scalar class calls remain indirect `lean_apply` calls in the Float-instantiated Ht objective. Adding `@[specialize]` to the two objective entry points did not produce a monomorphic Float path, so it was removed. This remaining specialization limitation is documented in Phase 6.
-- Suggested API: add small fixed-shape packed constructors such as `Tensor.of2 (x y : R) : R^[2]` (and analogous common shapes) that write directly to the backend storage without an intermediate boxed array. For generic hot paths, also provide a discoverable way to specialize scalar operation dictionaries so Float calls remain unboxed without duplicating the generic algorithm.
+- Workaround: `Ba.project` initializes each `R^[2]` directly in packed storage. Ht similarly uses direct packed writes throughout its matrix, skinning, and residual path. The generated `.lake/build/ir/Tests/GradBench/Ht.c` uses packed `lean_float_array_fset` updates and has no whole-payload conversion to `Array`; its specialized Float objective uses direct `double` arithmetic and transcendental calls. The remaining Float boxing in angle-axis is one norm value for `ROps.instDecidableLT` at the global-rotation cutoff, not a per-coordinate cost.
+- Suggested API: add small fixed-shape packed constructors such as `Tensor.of2 (x y : R) : R^[2]` (and analogous common shapes) that write directly to the backend storage without an intermediate boxed array.
 
 ### G11: Validated packed parent hierarchies
 - Seen in: `ht`
@@ -634,19 +634,20 @@ translation as constructed by the fixture. Both comparisons use absolute
 tolerance `1e-10` for the Float64 path. Existing focused helper tests retain
 their tighter tolerances. `Ht.run` remains registered in `Tests.lean`.
 
-The generated `.lake/build/ir/Tests/GradBench/Ht.c` was inspected after the
-build. Model and result payloads use packed Float-array indexing and
-`lean_float_array_fset`; there is no whole-payload Float-array-to-Array
-conversion. Generic scalar class calls remain indirect `lean_apply` calls in
-the Float-instantiated pipeline, so this generated path does not meet the
-desired no-per-coordinate-boxing/specialized-call target. The objective-level
-`@[specialize]` experiment did not generate a monomorphic Float path. No local
-specialization mechanism removes these dictionary calls without changing the
-library API, so Phase 6 records a tested stop at this code-generation boundary.
-G10 captures the specialization limitation; G11 and G12 continue to describe
-the validated hierarchy and dense-weight workarounds. Both objectives and all
-implemented portions build and run; a scalar dictionary specialization API is
-needed to remove this performance stop.
+The generated `.lake/build/ir/Tests/GradBench/Ht.c` was traced from
+`runGoldenObjectives` through its Float-specialized `objectiveSimple` and
+`objectiveComplicated` call paths. The specialized pipeline performs scalar
+arithmetic directly on C `double`s, calls `sin`/`cos` directly, and reads and
+writes packed Float arrays; it does not box coordinates or convert whole
+payloads to `Array`. The remaining `lean_apply` calls in the specialized Euler,
+skinning, and residual loops are index conversions through `Equiv.symm` and
+`finProdFinEquiv`, not scalar-operation dictionary calls. The angle-axis
+helper boxes its norm for `ROps.instDecidableLT` at the small-angle cutoff;
+this happens once for the global rotation, not once per coordinate. G10's
+constructor workaround remains applicable, and G11/G12 record the hierarchy
+and dense-weight workarounds. These bounded costs do not block the packed Float
+path, so Phase 6 is complete; the earlier generic-scalar-specialization stop
+and API suggestion were unsupported and have been removed.
 
 ## Phase 7: Particle and saddle, with hand-written derivatives
 
