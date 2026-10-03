@@ -6,6 +6,55 @@ public import Tests.GradBench.Common
 
 namespace NumLean.Tests.GradBench.Ht
 
+/-- Packed parent codes in bone order: `0` is a root (the reference's `-1`),
+and `p + 1` names parent bone `p`. A nonroot's parent must precede the bone. -/
+-- GAP(G11): LookupMap bounds alone do not certify parent-before-child ordering.
+structure ParentMap (b : Nat) where
+  codes : Tensor.LookupMap b (b + 1)
+  code_le : ∀ i : Fin b, (codes.get i).val ≤ i.val
+
+namespace ParentMap
+
+/-- Validate the packed length, code bounds, and parent-before-child ordering.
+The second pass uses the stack-safe bounded quantifier from `LookupMap`. -/
+def mk? (b : Nat) (table : USizeArray) : Option (ParentMap b) := do
+  let codes ← Tensor.LookupMap.mk? b (b + 1) table
+  letI := Tensor.decidableForallFin (fun i : Fin b => (codes.get i).val ≤ i.val)
+  if h : ∀ i : Fin b, (codes.get i).val ≤ i.val then
+    return { codes, code_le := h }
+  else
+    none
+
+/-- Decoding a nonroot code yields an already-processed parent bone. -/
+theorem parent_lt {b : Nat} (parents : ParentMap b) (i : Fin b)
+    (h : (parents.codes.get i).val ≠ 0) :
+    (parents.codes.get i).val - 1 < i.val := by
+  have hle := parents.code_le i
+  omega
+
+end ParentMap
+
+/-- Accumulate parent-to-child transforms in bone order using packed matrix views.
+Read views are consumed by the product before the working bank is updated. -/
+def relativesToAbsolutes {R : Type} {Rs : Nat → Type} {b : Nat}
+    [RingOps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    [TensorRingOps Rs R] [TensorType Rs]
+    (parents : ParentMap b) (relatives : R^[b, 4, 4]) : R^[b, 4, 4] := Id.run do
+  let _ : Inhabited R := ⟨0⟩
+  let mut absolutes : R^[b, 4, 4] := 0
+  for_all_fast hi : i in 0...b do
+    have hiLt : i < b := (Std.Rco.mem_iff.mp hi).2
+    let code := (parents.codes.get ⟨i, hiLt⟩).val
+    let absolute : R^[4, 4] := if hroot : code = 0 then
+        (relatives[i, [:, :]]&).toView.extract
+      else
+        have hpLt : code - 1 < b :=
+          Nat.lt_trans (parents.parent_lt ⟨i, hiLt⟩ hroot) hiLt
+        Tensor.View.matMul (absolutes[code - 1, [:, :]]&).toView
+          (relatives[i, [:, :]]&).toView
+    absolutes := ((absolutes[i, [:, :]]&).set absolute.toView.toView).data
+  return absolutes
+
 /-- Build a packed square identity matrix with diagonal writes. -/
 def identityMatrix {R : Type} {Rs : Nat → Type}
     [RingOps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
@@ -144,10 +193,10 @@ def checkMatrix4 (name : String) (tolerance : Float)
       j := j + 1
     i := i + 1
 
-def checkTransformBank (name : String) (tolerance : Float)
-    (actual expected : Float^[2, 4, 4]) : IO Unit := do
+def checkTransformBank {b : Nat} (name : String) (tolerance : Float)
+    (actual expected : Float^[b, 4, 4]) : IO Unit := do
   let mut bone := 0
-  while hb : bone < 2 do
+  while hb : bone < b do
     let mut i := 0
     while hi : i < 4 do
       let mut j := 0
@@ -158,7 +207,76 @@ def checkTransformBank (name : String) (tolerance : Float)
       i := i + 1
     bone := bone + 1
 
+def checkedParentMap {b : Nat} (table : USizeArray) : IO (ParentMap b) :=
+  match ParentMap.mk? b table with
+  | some parents => pure parents
+  | none => throw <| IO.userError "invalid packed GradBench parent map"
+
+def runHierarchy : IO Unit := do
+  -- Reference parents [-1, 0, -1, 0, 1, 2]: bone 0 branches to 1 and 3,
+  -- bone 4 is a grandchild, and the second root (2) has distant child 5.
+  let table := USizeArray.mk #[0, 1, 0, 1, 2, 3]
+  let parents : ParentMap 6 ← checkedParentMap table
+  let mut i := 0
+  while hi : i < 6 do
+    check s!"validated parent code [{i}]"
+      ((parents.codes.get ⟨i, hi⟩).val == (table.get! i).toNat)
+    i := i + 1
+  -- Exact quarter-turn rotations and translations; multiplication order matters.
+  let relatives : Float^[6, 4, 4] := ⊞[
+    [[0.0, -1.0, 0.0, 1.0], [1.0, 0.0, 0.0, 2.0],
+      [0.0, 0.0, 1.0, 3.0], [0.0, 0.0, 0.0, 1.0]],
+    [[1.0, 0.0, 0.0, 4.0], [0.0, 0.0, -1.0, -1.0],
+      [0.0, 1.0, 0.0, 2.0], [0.0, 0.0, 0.0, 1.0]],
+    [[0.0, 0.0, 1.0, -2.0], [0.0, 1.0, 0.0, 5.0],
+      [-1.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0]],
+    [[0.0, 0.0, 1.0, 2.0], [0.0, 1.0, 0.0, 3.0],
+      [-1.0, 0.0, 0.0, -4.0], [0.0, 0.0, 0.0, 1.0]],
+    [[0.0, 1.0, 0.0, -1.0], [-1.0, 0.0, 0.0, 2.0],
+      [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]],
+    [[1.0, 0.0, 0.0, 3.0], [0.0, 0.0, 1.0, -2.0],
+      [0.0, -1.0, 0.0, 4.0], [0.0, 0.0, 0.0, 1.0]]]
+  -- Independent Python integer matrix multiplication on explicit root paths:
+  -- [r0, r0*r1, r2, r0*r3, (r0*r1)*r4, r2*r5]. No hierarchy loop is reused.
+  let expected : Float^[6, 4, 4] := ⊞[
+    [[0.0, -1.0, 0.0, 1.0], [1.0, 0.0, 0.0, 2.0],
+      [0.0, 0.0, 1.0, 3.0], [0.0, 0.0, 0.0, 1.0]],
+    [[0.0, 0.0, 1.0, 2.0], [1.0, 0.0, 0.0, 6.0],
+      [0.0, 1.0, 0.0, 5.0], [0.0, 0.0, 0.0, 1.0]],
+    [[0.0, 0.0, 1.0, -2.0], [0.0, 1.0, 0.0, 5.0],
+      [-1.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0]],
+    [[0.0, -1.0, 0.0, -2.0], [0.0, 0.0, 1.0, 4.0],
+      [-1.0, 0.0, 0.0, -1.0], [0.0, 0.0, 0.0, 1.0]],
+    [[0.0, 0.0, 1.0, 3.0], [0.0, 1.0, 0.0, 5.0],
+      [-1.0, 0.0, 0.0, 7.0], [0.0, 0.0, 0.0, 1.0]],
+    [[0.0, -1.0, 0.0, 2.0], [0.0, 0.0, 1.0, 3.0],
+      [-1.0, 0.0, 0.0, -2.0], [0.0, 0.0, 0.0, 1.0]]]
+  checkTransformBank "branching hierarchy Python path products" 0.0
+    (relativesToAbsolutes parents relatives) expected
+
+  -- Codes 2 and 3 at bone 1 are valid LookupMap entries, but name self and
+  -- a forward parent respectively. Code 7 lies outside the lookup codomain.
+  check "reject self parent"
+    (ParentMap.mk? 6 (USizeArray.mk #[0, 2, 0, 1, 2, 3])).isNone
+  check "reject forward parent"
+    (ParentMap.mk? 6 (USizeArray.mk #[0, 3, 0, 1, 2, 3])).isNone
+  check "reject out-of-range parent"
+    (ParentMap.mk? 6 (USizeArray.mk #[0, 7, 0, 1, 2, 3])).isNone
+  check "first bone must be a root"
+    (ParentMap.mk? 6 (USizeArray.mk #[1, 1, 0, 1, 2, 3])).isNone
+  check "reject last bone self code at lookup boundary"
+    (ParentMap.mk? 6 (USizeArray.mk #[0, 1, 0, 1, 2, 6])).isNone
+  check "reject short parent table"
+    (ParentMap.mk? 6 (USizeArray.mk #[0, 1, 0, 1, 2])).isNone
+  check "reject long parent table"
+    (ParentMap.mk? 6 (USizeArray.mk #[0, 1, 0, 1, 2, 3, 0])).isNone
+
+  let emptyParents : ParentMap 0 ← checkedParentMap (USizeArray.mk #[])
+  let emptyAbsolutes := relativesToAbsolutes emptyParents (0 : Float^[0, 4, 4])
+  check "empty hierarchy returns an empty packed bank" (emptyAbsolutes.data.data.size == 0)
+
 def run : IO Unit := do
+  runHierarchy
   let theta : Float^[26] := ⊞[
     10.0, 11.0, 12.0, 13.0, 14.0, 15.0,
     16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0, 23.0, 24.0,

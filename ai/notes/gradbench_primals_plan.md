@@ -171,6 +171,15 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Workaround: `Ba.project` now initializes each `R^[2]` directly in packed storage and assigns its two coordinates, matching the approach in `Ba.cross3`. Inspection of the regenerated `.lake/build/ir/Tests/GradBench/Ba.c` confirms the Float projection uses packed `lean_float_array_fset` updates and contains no boxed-array construction calls.
 - Suggested API: add small fixed-shape packed constructors such as `Tensor.of2 (x y : R) : R^[2]` (and analogous common shapes) that write directly to the backend storage without an intermediate boxed array.
 
+### G11: Validated packed parent hierarchies
+- Seen in: `ht`
+- Kind: missing API
+- Severity: needs a workaround
+- Wanted: a reusable packed parent map for a forest in parent-before-child order, with roots and a proof that every decoded nonroot parent precedes its child.
+- Exists: `Tensor.LookupMap b (b + 1)` in `NumLean/Data/Tensor/Lookup.lean` validates packed length and uniform code bounds. Its `decidableForallFin` supports stack-safe validation of additional position-dependent conditions, but there is no parent-map type certifying hierarchy order. Existing native loops, `Tensor.View.matMul`, and `Tensor.InjectiveView.set` already suffice for packed transform accumulation; there is no missing matrix-product or slice-update primitive.
+- Workaround: `Ht.ParentMap` in `Tests/GradBench/Ht.lean` wraps the lookup map and requires `code[i] ≤ i`. `ParentMap.mk?` validates the lookup and then that invariant using the bounded-quantifier facility; `ParentMap.parent_lt` supplies the trivial decoded-parent bound. `Ht.relativesToAbsolutes` processes the packed bank in order, consumes read views before updating it, and returns a packed bank.
+- Suggested API: add `Tensor.ParentMap (b : Nat)` with packed codes, `ParentMap.mk? (b : Nat) (table : USizeArray) : Option (ParentMap b)`, and a checked `ParentMap.parent (parents : ParentMap b) (i : Fin b) : Option (Fin i.val)`. Use code `0` for a root and `p + 1` for parent `p`; the dependent parent index certifies the sequential dependency directly.
+
 ## Phase 1: Conventions and the simple evals [done]
 
 `hello` (`square`), `lse` (`primal`: log-sum-exp, numerically stable), `llsq` (`primal`).
@@ -501,6 +510,41 @@ independent Python `math` matrix products. The row/slice extracts make per-bone
 packed copies, but the required APIs exist; `Tensor.matMul` is present and no
 matrix-multiplication gap is claimed. Small computed matrices continue to use
 the G10 direct-write workaround.
+
+Hierarchy probe: `Ht.ParentMap b` keeps a packed `Tensor.LookupMap b (b + 1)`
+and the invariant `code[i] ≤ i`. Code `0` means a root, equivalent to the
+C++ reference's signed `-1` sentinel; code `p + 1` means parent bone `p`.
+Every nonroot therefore has `p < i`, so bone-order traversal is sufficient
+for any accepted forest, including multiple roots. `ParentMap.mk?` reuses
+`LookupMap.mk?` for length and code bounds, then checks the position-dependent
+invariant with the existing stack-safe `Tensor.decidableForallFin` facility.
+`ParentMap.parent_lt` and one transitive inequality discharge parent indexing.
+G11 records the missing reusable validated hierarchy type, without claiming
+that existing matrix multiplication, packed loops, or slice updates are absent.
+
+Generic `Ht.relativesToAbsolutes` allocates a fresh zero-filled packed bank.
+Roots copy only their relative 4×4 slice; nonroots compute
+`absolute[parent] * relative[i]` through `Tensor.View.matMul`, reading slices
+directly without extracting copies of the inputs. The resulting small matrix
+is written with `Tensor.InjectiveView.set`. Both read views are consumed inside
+the product before the destination view is created, so the working bank has
+no retained read alias at the update. Inspection of generated `Ht.c` and
+`NumLean/Data/Tensor/View.c` confirms that the product consumes its input views
+before `.set` receives the working bank; the loop closure captures the parent
+table and relative bank, while the absolute bank is passed as loop state.
+No whole-bank extraction or boxed payload conversion is used.
+
+The registered six-bone test uses reference parents `[-1, 0, -1, 0, 1, 2]`
+(packed codes `[0, 1, 0, 1, 2, 3]`), exercising a branch, a grandchild,
+nonadjacent parents, and a second root. Distinct translated quarter-turn
+transforms do not commute. All 96 absolute entries are compared exactly to
+independent Python integer matrix multiplication along explicit root paths
+`[r0, r0*r1, r2, r0*r3, (r0*r1)*r4, r2*r5]`. Checks also confirm that validation
+preserves the codes, rejects self, forward, out-of-range, first-bone nonroot,
+lookup-boundary self, short, and long tables, and accepts an empty hierarchy
+whose accumulated packed bank is empty. `lake build NumLeanAll Tests`,
+`lake exe tests`, and `git diff --check` pass without new warnings or dependency
+rebuilds.
 
 ## Phase 7: Particle and saddle, with hand-written derivatives
 
