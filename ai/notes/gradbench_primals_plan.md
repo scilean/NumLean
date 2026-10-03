@@ -150,7 +150,7 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Severity: needs a workaround
 - Wanted: a generic scalar operation `tanh : R → R` available to the LSTM primal.
 - Exists: `ROps` in `NumLean/Interfaces/Algebra/RCLike/Basic.lean` provides `exp` but no hyperbolic tangent.
-- Workaround: `Lstm.lstmModel`, `Lstm.lstmPredict`, and `Lstm.objective` in `Tests/GradBench/Lstm.lean` take `(tanh : R → R)` explicitly and thread it through the change gate and new-cell output; `Lstm.run` instantiates it with `Float.tanh`.
+- Workaround: `Lstm.lstmModel`, `Lstm.lstmPredict`, and `Lstm.objective` in `Tests/GradBench/Lstm.lean` take `(tanh : R → R)` explicitly and thread it through the change gate and new-cell output; targeted `@[specialize tanh]` attributes on this call chain specialize the Float path. Generated C confirms direct `tanh(double)` calls in the Float objective's gate loop, with no per-coordinate Float boxing or generic application.
 - Suggested API: add `tanh : R → R` to an operation-only scalar class such as `ROps`, with any mathematical laws in a separate lawful class.
 
 ## Phase 1: Conventions and the simple evals [done]
@@ -302,7 +302,11 @@ four named gates coordinatewise in one packed `for_all_fast` traversal, reads th
 cell scalars before updating either, returns the new hidden vector, and threads updates through
 the selected layer of the state bank. Its asymmetric width-two Float case checks independently
 calculated hidden and cell values, and checks that the other layer is unchanged. Generic tanh is
-passed explicitly under GAP(G8). The generic compound-index bracket form hit elaboration timeouts,
+passed explicitly under GAP(G8); targeted `@[specialize tanh]` attributes on `lstmModel`,
+`lstmPredict`, and `objective` preserve the generic operation interface while specializing the
+Float call chain. Generated C confirms the Float objective reaches direct `tanh(double)` calls
+for both gate applications, without `lean_box_float`, `lean_apply_1`, or `lean_unbox_float` in
+the coordinate loop. The generic compound-index bracket form hit elaboration timeouts,
 so this kernel uses the existing packed `Tensor.get`/`Tensor.set` APIs; see G4. It uses scalar
 products directly, so no map/zip or view-access friction arose. `TensorRingOps.tensorMul` is an
 existing low-level layout-mapped elementwise product, but a map/zip operation was unnecessary for
@@ -344,9 +348,10 @@ Completed:
   next-entry case, the independent full objective reference, and repeat evaluation from the same
   initial state. The module is imported and run by `Tests.lean`.
 - [x] G2/G3 record LSTM's reuse of the LSE max and fused exponential-sum scans. G4 records the
-  generic compound-index elaboration workaround, and G8 records explicit generic tanh. No other
-  gap was needed. `lake build NumLeanAll Tests` and `lake exe tests` pass without new warnings or
-  dependency rebuilds.
+  generic compound-index elaboration workaround, and G8 records explicit generic tanh. The
+  targeted specialization fix removes per-coordinate Float boxing from gate tanh calls while
+  retaining the generic explicit-operation interface. No other gap was needed. `lake build
+  NumLeanAll Tests` and `lake exe tests` pass without new warnings or dependency rebuilds.
 
 ## Phase 5: Bundle adjustment
 
