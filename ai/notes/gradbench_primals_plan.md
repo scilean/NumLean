@@ -465,7 +465,7 @@ to packed storage; generated C has no boxed-array construction calls. Gate verif
 `lake build NumLeanAll Tests`, `lake exe tests`, and `git diff --check`, without new warnings or
 dependency rebuilds. The existing library API remains unchanged.
 
-## Phase 6: Hand tracking
+## Phase 6: Hand tracking [done]
 
 `ht` (`objective`: the hand model of `evals/ht`: bone transforms from pose parameters,
 4×4 homogeneous matrices composed along the bone hierarchy, linear blend skinning of the mesh,
@@ -474,6 +474,22 @@ small matrix products in batches, hierarchical (parent-indexed) accumulation, an
 Euler rotations, and weighted sums over sparse vertex weights.
 
 Exit criterion: implemented and tested (or stopped and documented), gaps logged.
+
+Completed:
+- [x] The generic packed hand pipeline is implemented from `Ht.toPoseParams` through
+  `Ht.objective`, including pose rotations, relative and absolute transforms, inverse-bind
+  skinning, mirroring/global transforms, and simple/complicated residual dispatch. The records
+  above specify the settled layouts, parent-code encoding, operation order, residual ordering,
+  and supported correspondence forms. JSON adaptation remains outside this phase.
+- [x] Focused helper checks and both full 22-bone objective fixtures pass against independent
+  Python `math` references. The golden fixture includes the wrist `z = -0.02` offset; both
+  objective matrices use absolute tolerance `1e-10`.
+- [x] G10/G11/G12 capture the constructor, validated hierarchy, and dense skin-weight gaps and
+  their workarounds. No unsupported specialization stop remains: generated Float code uses
+  direct `double` scalar arithmetic and packed arrays; remaining `lean_apply` calls are index
+  conversions, and angle-axis boxes one norm for the cutoff comparison.
+- [x] Gate verification passes `lake build NumLeanAll Tests`, `lake exe tests`, and
+  `git diff --check`, with no new warnings or dependency rebuilds. The library API is unchanged.
 
 Pose-layout probe: `Tests/GradBench/Ht.lean` provides generic packed
 `Ht.toPoseParams`. Its tensor shape is `[b + 3, 3]`, the transpose of the C++
