@@ -163,13 +163,13 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Suggested API: add the `Tensor.cross` signature above, with a packed implementation for length-three vectors and no intermediate boxed coordinate array.
 
 ### G10: Packed construction from runtime scalar coordinates
-- Seen in: `ba`
+- Seen in: `ba`, `ht`
 - Kind: performance / awkward API
 - Severity: needs a workaround
 - Wanted: construct a small fixed-shape packed tensor from computed scalar entries without first creating a boxed `Array`/`Vector`, as in the two-coordinate perspective vector and principal point in `Ba.project`.
 - Exists: `⊞[...]` tensor literals provide convenient construction syntax, but their Float-specialized path builds a boxed Lean array using `lean_mk_empty_array_with_capacity`, `lean_box_float`, and `lean_array_push` before converting it to packed tensor storage. The generated `Ba.project` path showed this allocation twice per observation.
-- Workaround: `Ba.project` now initializes each `R^[2]` directly in packed storage and assigns its two coordinates, matching the approach in `Ba.cross3`. Inspection of the regenerated `.lake/build/ir/Tests/GradBench/Ba.c` confirms the Float projection uses packed `lean_float_array_fset` updates and contains no boxed-array construction calls.
-- Suggested API: add small fixed-shape packed constructors such as `Tensor.of2 (x y : R) : R^[2]` (and analogous common shapes) that write directly to the backend storage without an intermediate boxed array.
+- Workaround: `Ba.project` initializes each `R^[2]` directly in packed storage. Ht similarly uses direct packed writes throughout its matrix, skinning, and residual path. The generated `.lake/build/ir/Tests/GradBench/Ht.c` uses packed `lean_float_array_fset` updates and has no whole-payload conversion to `Array`; generic scalar class calls remain indirect `lean_apply` calls in the Float-instantiated Ht objective. Adding `@[specialize]` to the two objective entry points did not produce a monomorphic Float path, so it was removed. This remaining specialization limitation is documented in Phase 6.
+- Suggested API: add small fixed-shape packed constructors such as `Tensor.of2 (x y : R) : R^[2]` (and analogous common shapes) that write directly to the backend storage without an intermediate boxed array. For generic hot paths, also provide a discoverable way to specialize scalar operation dictionaries so Float calls remain unboxed without duplicating the generic algorithm.
 
 ### G11: Validated packed parent hierarchies
 - Seen in: `ht`
@@ -617,6 +617,36 @@ standard 22-bone end-to-end model. Independent residual matrices confirm
 observation-major ordering and signs for both direct complicated evaluation
 and dispatch. The existing checked LookupMap reads enforce triangle and vertex
 bounds; no new gather gap was found.
+
+Phase 6 golden objective fixture and Float-path review: `Ht.runGoldenObjectives`
+adds a separate full 22-bone fixture with the standard wrist/finger-chain order
+and parent-before-child hierarchy, translated nonidentity bind relatives and
+their inverse rest transforms (including the wrist's `z = -0.02` offset),
+nonzero parameters across all five finger groups, nonzero global
+angle-axis/translation, mirrored output, four vertices,
+mixed sparse-valued dense weights, and four observations in each objective.
+The simple and complicated expected residual matrices are frozen from an
+independent Python `math` matrix implementation of the C++ conventions
+(`Rz * Ry * Rx`, column scaling, hierarchy products, mirror before the global
+transform, and data-minus-prediction residuals); neither expected result calls
+an Ht helper. The independent calculation includes the wrist's nonzero z
+translation as constructed by the fixture. Both comparisons use absolute
+tolerance `1e-10` for the Float64 path. Existing focused helper tests retain
+their tighter tolerances. `Ht.run` remains registered in `Tests.lean`.
+
+The generated `.lake/build/ir/Tests/GradBench/Ht.c` was inspected after the
+build. Model and result payloads use packed Float-array indexing and
+`lean_float_array_fset`; there is no whole-payload Float-array-to-Array
+conversion. Generic scalar class calls remain indirect `lean_apply` calls in
+the Float-instantiated pipeline, so this generated path does not meet the
+desired no-per-coordinate-boxing/specialized-call target. The objective-level
+`@[specialize]` experiment did not generate a monomorphic Float path. No local
+specialization mechanism removes these dictionary calls without changing the
+library API, so Phase 6 records a tested stop at this code-generation boundary.
+G10 captures the specialization limitation; G11 and G12 continue to describe
+the validated hierarchy and dense-weight workarounds. Both objectives and all
+implemented portions build and run; a scalar dictionary specialization API is
+needed to remove this performance stop.
 
 ## Phase 7: Particle and saddle, with hand-written derivatives
 

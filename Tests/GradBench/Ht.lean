@@ -618,13 +618,110 @@ def runSimpleObjective : IO Unit := do
   checkResidualMatrix "complicated objective dispatch" 1e-12
     complicatedDispatch expectedComplicated
 
-  let noObservations : Tensor.LookupMap 0 3 ← checkedLookupMap (USizeArray.mk #[])
+def runGoldenObjectives : IO Unit := do
+  -- Independent Python reference fixture: 22 bones in the standard wrist,
+  -- five four-joint finger chains, forearm order. Each bind-relative is a
+  -- nonidentity translation, including the wrist's z offset; inverse binds
+  -- cancel their accumulated rest translations. The Python calculation
+  -- implements the C++ Rz*Ry*Rx pose, parent accumulation, skinning,
+  -- mirror-before-global, and both residual conventions. Expected residuals
+  -- below were
+  -- frozen from that calculation; tolerance is 1e-10 for Float64 arithmetic.
+  let parents ← checkedParentMap (b := 22) (USizeArray.mk #[
+    0, 1, 2, 3, 4, 1, 6, 7, 8, 1, 10, 11, 12, 1, 14, 15, 16, 1, 18, 19, 20, 0])
+  let mut baseRelatives : Float^[22, 4, 4] := 0
+  let mut inverseBaseAbsolutes : Float^[22, 4, 4] := 0
+  let mut absoluteX : Float^[22] := 0
+  let mut absoluteY : Float^[22] := 0
+  let mut absoluteZ : Float^[22] := 0
+  let mut bone := 0
+  while hb : bone < 22 do
+    let x := (0.12 : Float) * bone.toFloat
+    let y := (-0.035 : Float) * bone.toFloat
+    let z := if bone % 3 == 0 then -0.02 else if bone % 3 == 1 then 0.0 else 0.02
+    let mut diag := 0
+    while hd : diag < 4 do
+      baseRelatives[(bone, diag, diag)] := 1
+      inverseBaseAbsolutes[(bone, diag, diag)] := 1
+      diag := diag + 1
+    baseRelatives[(bone, 0, 3)] := x
+    baseRelatives[(bone, 1, 3)] := y
+    baseRelatives[(bone, 2, 3)] := z
+    let code := (parents.codes.get ⟨bone, hb⟩).val
+    let (ax, ay, az) := if code == 0 then (0.0, 0.0, 0.0) else
+      let p := code - 1
+      (absoluteX[p]!, absoluteY[p]!, absoluteZ[p]!)
+    absoluteX[bone] := x + ax
+    absoluteY[bone] := y + ay
+    absoluteZ[bone] := z + az
+    inverseBaseAbsolutes[(bone, 0, 3)] := -absoluteX[bone]
+    inverseBaseAbsolutes[(bone, 1, 3)] := -absoluteY[bone]
+    inverseBaseAbsolutes[(bone, 2, 3)] := -absoluteZ[bone]
+    bone := bone + 1
+  let mut weights : Float^[22, 4] := 0
+  weights[(2, 0)] := 0.65
+  weights[(3, 0)] := 0.35
+  weights[(6, 1)] := 0.2
+  weights[(7, 1)] := 0.5
+  weights[(10, 1)] := 0.3
+  weights[(11, 2)] := 0.4
+  weights[(12, 2)] := 0.35
+  weights[(15, 2)] := 0.25
+  weights[(18, 3)] := 0.55
+  weights[(19, 3)] := 0.45
+  let model : Model Float 22 4 := {
+    parents
+    baseRelatives
+    inverseBaseAbsolutes
+    basePositions := ⊞[
+      [0.4, -0.3, 0.8, 1.1], [0.2, 1.0, -0.6, 0.5],
+      [-0.7, 0.25, 1.2, -0.4], [1.0, 1.0, 1.0, 1.0]]
+    weights
+    isMirrored := true
+  }
+  let theta : Float^[26] := ⊞[
+    0.18, -0.11, 0.23, 0.35, -0.22, 0.17,
+    0.12, -0.08, 0.16, -0.05,
+    -0.09, 0.14, 0.07, 0.11,
+    0.05, 0.06, -0.13, 0.08,
+    -0.07, -0.04, 0.09, -0.12,
+    0.10, -0.03, -0.06, 0.04]
+  let points : Float^[4, 3] := ⊞[
+    [0.1, 0.2, -0.3], [1.2, -0.7, 0.4],
+    [-0.5, 0.9, 1.3], [0.8, 0.1, -0.2]]
+  let simpleMap ← checkedLookupMap (USizeArray.mk #[3, 0, 2, 1])
+  let expectedSimple : Float^[4, 3] := ⊞[
+    [0.9865257037285668, 0.024841042854673118, -0.13821510989620525],
+    [1.2874486445928206, -0.8020474195705125, 0.8493748800086447],
+    [-0.11470741842982235, 2.1046511006029482, 0.1650557812719191],
+    [0.21839545276647798, -0.4852073159685365, -0.7968547588433603]]
+  let actualSimple := objectiveSimple theta model (by omega) simpleMap points
+  checkResidualMatrix "22-bone mirrored simple golden objective" 1e-10
+    actualSimple expectedSimple
+
+  let vertex0 ← checkedLookupMap (USizeArray.mk #[0, 1, 3])
+  let vertex1 ← checkedLookupMap (USizeArray.mk #[2, 0, 1])
+  let vertex2 ← checkedLookupMap (USizeArray.mk #[3, 2, 0])
+  let triangles : Triangles 3 4 := { vertex0, vertex1, vertex2 }
+  let triangleMap ← checkedLookupMap (USizeArray.mk #[2, 0, 1, 2])
+  let us : Float^[4, 2] := ⊞[
+    [0.2, 0.3], [0.1, 0.6], [0.45, 0.15], [0.7, 0.2]]
+  let expectedComplicated : Float^[4, 3] := ⊞[
+    [0.14654809887206713, -0.061617696004882594, -0.22201200962792678],
+    [1.7058781245199586, -0.039961768738880354, -0.18749357620484564],
+    [-0.5944877169380908, 1.103210035119761, 0.6448439030305522],
+    [1.3129919476225744, -0.14985747515248737, -0.16118404069515127]]
+  checkResidualMatrix "22-bone mirrored complicated golden objective" 1e-10
+    (objectiveComplicated theta model (by omega) triangles triangleMap us points)
+    expectedComplicated
+
+  let noObservations : Tensor.LookupMap 0 4 ← checkedLookupMap (USizeArray.mk #[])
   let noPoints : Float^[0, 3] := 0
   let emptyOutput : Float^[0, 3] :=
     objectiveSimple theta model (by omega) noObservations noPoints
   check "simple objective empty result is typed and empty"
     (emptyOutput.data.data.size == 0)
-  let noTriangleObservations : Tensor.LookupMap 0 2 ←
+  let noTriangleObservations : Tensor.LookupMap 0 3 ←
     checkedLookupMap (USizeArray.mk #[])
   let noUs : Float^[0, 2] := 0
   let emptyComplicated : Float^[0, 3] := objectiveComplicated theta model (by omega)
@@ -702,6 +799,7 @@ def run : IO Unit := do
   runSkinning
   runMeshPipeline
   runSimpleObjective
+  runGoldenObjectives
   let theta : Float^[26] := ⊞[
     10.0, 11.0, 12.0, 13.0, 14.0, 15.0,
     16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0, 23.0, 24.0,
