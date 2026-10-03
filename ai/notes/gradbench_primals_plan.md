@@ -693,6 +693,12 @@ had to be written by hand: those are the first targets for NumLeanAD.
 
 Exit criterion: both implemented and tested (or stopped and documented), gaps logged. Both evals are implemented and tested; the encountered workaround and handwritten derivatives are recorded in G10, G13, and G14.
 
+Completed:
+- [x] The shared packed gradient-descent solver and its contract are implemented and tested.
+- [x] The generic saddle and particle primals, including nested optimization and handwritten derivatives, are implemented and registered in `Tests.lean`.
+- [x] Independent reference tests cover the solver, both evals, particle trajectory sensitivities, and terminal interpolation; generated Float code was reviewed for packed runtime storage.
+- [x] G10, G13, and G14 record the settled construction workaround and NumLeanAD derivative targets. `lake build NumLeanAll Tests`, `lake exe tests`, and `git diff --check` pass without new warnings or dependency rebuilds.
+
 Shared solver contract: `NumLean.Tests.GradBench.GradientDescent.argmin` in
 `Tests/GradBench/Common.lean` ports `cpp/gradbench/gd.hpp` over an objective,
 explicit gradient, and packed `R^[n]` starting vector. It evaluates objective
