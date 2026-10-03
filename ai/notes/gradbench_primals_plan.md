@@ -163,12 +163,12 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Suggested API: add the `Tensor.cross` signature above, with a packed implementation for length-three vectors and no intermediate boxed coordinate array.
 
 ### G10: Packed construction from runtime scalar coordinates
-- Seen in: `ba`, `ht`, `saddle`
+- Seen in: `ba`, `ht`, `saddle`, `particle`
 - Kind: performance / awkward API
 - Severity: needs a workaround
 - Wanted: construct a small fixed-shape packed tensor from computed scalar entries without first creating a boxed `Array`/`Vector`, as in the two-coordinate perspective vector and principal point in `Ba.project`.
 - Exists: `⊞[...]` tensor literals provide convenient construction syntax, but their Float-specialized path builds a boxed Lean array using `lean_mk_empty_array_with_capacity`, `lean_box_float`, and `lean_array_push` before converting it to packed tensor storage. The generated `Ba.project` path showed this allocation twice per observation.
-- Workaround: `Ba.project` initializes each `R^[2]` directly in packed storage. Ht similarly uses direct packed writes throughout its matrix, skinning, and residual path. `Saddle.primal` writes the four runtime output coordinates directly into packed storage. The generated `.lake/build/ir/Tests/GradBench/Ht.c` uses packed `lean_float_array_fset` updates and has no whole-payload conversion to `Array`; its specialized Float objective uses direct `double` arithmetic and transcendental calls. The remaining Float boxing in angle-axis is one norm value for `ROps.instDecidableLT` at the global-rotation cutoff, not a per-coordinate cost.
+- Workaround: `Ba.project` initializes each `R^[2]` directly in packed storage. Ht similarly uses direct packed writes throughout its matrix, skinning, and residual path. `Saddle.primal` writes the four runtime output coordinates directly into packed storage. `Particle.chargeDisplacements` writes both runtime charge coordinates directly into packed vectors before computing packed displacements. The generated `.lake/build/ir/Tests/GradBench/Ht.c` uses packed `lean_float_array_fset` updates and has no whole-payload conversion to `Array`; its specialized Float objective uses direct `double` arithmetic and transcendental calls. The remaining Float boxing in angle-axis is one norm value for `ROps.instDecidableLT` at the global-rotation cutoff, not a per-coordinate cost.
 - Suggested API: add small fixed-shape packed constructors such as `Tensor.of2 (x y : R) : R^[2]` (and analogous common shapes) that write directly to the backend storage without an intermediate boxed array.
 
 ### G11: Validated packed parent hierarchies
@@ -197,6 +197,15 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Exists: the GradBench shared `GradientDescent.argmin`, `argmax`, and `maxValue` solvers execute with caller-supplied gradients, but provide no automatic derivative rule for differentiation through their runtime control flow.
 - Workaround: `Saddle.gradientY` in `Tests/GradBench/Saddle.lean` hand-writes the inner objective gradient `-2 • y`; `Saddle.gradientX` hand-writes the outer gradient `2 • x`. The saddle objective is separable, `||x||² - ||y||²`, so maximizing over `y` changes only the y-dependent term and the outer x-gradient is exactly `2 • x`; no derivative of the inner optimizer implementation is needed for this primal. AD-mode protocol variants are outside this phase.
 - Suggested API: define how NumLeanAD differentiates through nested iterative optimization, including explicit-gradient callbacks and piecewise runtime stopping; alternatively, support a user-supplied implicit/analytic derivative for the optimized value function.
+
+### G14: Automatic differentiation of the particle potential
+- Seen in: `particle`
+- Kind: missing API
+- Severity: needs a workaround
+- Wanted: derive the spatial gradient of `Particle.potential` from its scalar potential for use as the force, without maintaining a separate handwritten formula.
+- Exists: `ROps` supplies the scalar arithmetic and square root needed to evaluate the potential, and packed tensor dot products provide distances, but the GradBench example has no automatic differentiation operation for producing a packed gradient.
+- Workaround: `Particle.potentialGradient` in `Tests/GradBench/Particle.lean` hand-writes `-(dM / rM^3 + dF / rF^3)` from the two charge displacements and radii; `Particle.acceleration` returns its negation. The implementation excludes the singular charge locations and adds no softening or clipping.
+- Suggested API: use NumLeanAD's scalar-to-packed gradient operator (for example `gradient (fun x => potential w x) x`) to replace `Particle.potentialGradient`; keep the closed form as an independent reference test.
 
 ## Phase 1: Conventions and the simple evals [done]
 
@@ -712,6 +721,17 @@ the initial NumLeanAD targets. The registered tests compare the objective and
 both derivative signs on distinct coordinates, check the zero start, and match
 `evals/saddle/run.py`'s four `8.246324826140356e-06` outputs for start `[1,1]`
 within `1e-12`. AD-mode protocol variants remain outside this phase.
+
+Particle's potential and force are implemented generically in
+`Tests/GradBench/Particle.lean`: for moving/fixed charge displacements `dM`
+and `dF` and radii `rM` and `rF`, the potential is `1/rM + 1/rF`, its
+handwritten gradient is `-(dM/rM^3 + dF/rF^3)`, and acceleration is the
+negative gradient. The domain excludes both charge locations; there is no
+softening or clipping. The potential gradient is the handwritten derivative
+recorded in G14 and the first target for replacement by a future automatic
+scalar-to-packed gradient API. Tests compare independent scalar references at
+three nonsingular points, including nonzero `w`, and check the required
+`w=0, x=(0,8)` acceleration. `Particle.run` is registered in `Tests.lean`.
 
 ## Phase 8: Consolidate the gap log
 
