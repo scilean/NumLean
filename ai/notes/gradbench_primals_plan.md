@@ -267,6 +267,18 @@ reductions.
 
 Exit criterion: implemented and tested (or stopped and documented), gaps logged.
 
+Initial layout probe: `Tests/GradBench/Lstm.lean` reinterprets packed vectors with zero-copy
+`Tensor.reshape`: main parameters use `[layer, weight-or-bias, forget/ingate/outgate/change,
+coordinate]`, extra parameters use `[input-weight/output-weight/output-bias, coordinate]`, state
+uses `[layer, hidden/cell, coordinate]`, and sequence uses `[time, coordinate]`. The registered
+distinct-value checks cover every flat offset across two layers, all four gates and both
+weight/bias groups, all three extra rows, both state rows, and all sequence rows. Existing nested
+slice notation selects named gate, extra-parameter, hidden, and cell views; the checks call
+`.toView.extract`, which explicitly copies each selected slice into packed storage. This copy is
+slice-extraction friction, distinct from the zero-copy reshape. No separate gap is added because
+the existing slice API provides the requested extraction and the checks only need small test
+vectors. `lake build NumLeanAll Tests` and `lake exe tests` verify the probe.
+
 ## Phase 5: Bundle adjustment
 
 `ba` (`objective`: reprojection errors of all observations and the weight errors of
