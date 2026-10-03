@@ -91,21 +91,22 @@ NumLean primal APIs.
    parent-before-child invariant. G12 (1 eval, `ht`; dense `b × v` traversal/storage where sparse
    CSR is wanted) proposes fused sparse weighted application over packed CSR data. G11 and G12
    share `ht`, so this theme's union is 3, not 4.
-4. **Scalar functions and constants — 2 evals in the union (`gmm`, `lstm`).** G6 (1 eval, `gmm`;
-   restricted positive half-integer recurrence) proposes operation-only `LogGammaOps.logGamma`.
-   G7 (1 eval, `gmm`; explicit approximation threaded through calls) proposes
-   `MathConstantsOps.pi`. G8 (1 eval, `lstm`; explicit specialized parameter) proposes generic
-   `tanh` in `ROps` or a dedicated operation class. These are separate scalar requirements; G6/G7
-   share an eval, hence the union is 2.
-5. **NumLeanAD — 2 evals in the union (`saddle`, `particle`).** G13 (1 eval, `saddle`; handwritten
+4. **NumLeanAD — 2 evals in the union (`saddle`, `particle`).** G13 (1 eval, `saddle`; handwritten
    optimizer callbacks, with general optimizer differentiation still a design question) calls for
    executable gradients usable by optimizer callbacks. G14 (1 eval, `particle`; handwritten higher
    derivatives and runtime sensitivity propagation) calls for packed gradient/JVP support, runtime
    loop sensitivity, and terminal interpolation differentiation under a stable crossing schedule.
    The shared executable derivative operator requirement is stated once below; these remain
    distinct follow-up scopes. Their union is two evals. This ties the scalar theme on breadth;
-   NumLeanAD ranks next because its workaround replaces automatic differentiation with handwritten
+   NumLeanAD ranks first because its workaround replaces automatic differentiation with handwritten
    derivative propagation, while the scalar gaps each have bounded explicit-operation workarounds.
+5. **Scalar functions and constants — 2 evals in the union (`gmm`, `lstm`).** G6 (1 eval, `gmm`;
+   restricted positive half-integer recurrence) proposes operation-only `LogGammaOps.logGamma`.
+   G7 (1 eval, `gmm`; explicit approximation threaded through calls) proposes
+   `MathConstantsOps.pi`. G8 (1 eval, `lstm`; explicit specialized parameter) proposes generic
+   `tanh` in `ROps` or a dedicated operation class. These are separate scalar requirements; G6/G7
+   share an eval, hence the union is 2. This theme ranks after NumLeanAD in the breadth tie because
+   each scalar workaround is bounded to an explicit operation or restricted recurrence.
 6. **Notation — 1 eval (`lstm`).** G4 (1 eval; generic compound-index elaboration workaround via
    `Tensor.get`/`set`) wants a narrow fast path for dependent compound finite indices. The `det`
    and `ode` observations are resolved historical cases, not active evals.
