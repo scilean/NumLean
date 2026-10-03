@@ -91,21 +91,21 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Suggested API: add `Tensor.ofFloatArray` (or `Float64Vector.ofFloatArray` plus a corresponding tensor constructor) with the packed `FloatArray` input and size proof above, preserving the payload without an intermediate `Array`/`Vector`.
 
 ### G2: Packed tensor max and minimum reductions
-- Seen in: `lse`, `kmeans`, `gmm`
+- Seen in: `lse`, `kmeans`, `gmm`, `lstm`
 - Kind: missing API
 - Severity: needs a workaround
 - Wanted: packed max and minimum reductions such as `xs.toView.max` and `xs.toView.min` (or `Tensor.max xs` / `Tensor.min xs`), returning the extremal scalar entry.
 - Exists: `Tensor.toView` and `Tensor.View.sum` in `NumLean/Data/Tensor/View.lean` expose a packed sum reduction backed by `TensorRingOps.tensorSum`, but there are no corresponding max or minimum reductions; `Float64Vector` exposes packed element indexing through `Float64Vector.data` and `GetElem` in `NumLean/Data/Scalars/Float64/Float64Vector.lean`.
-- Workaround: `NumLean.Tests.GradBench.Lse.maxValue` in `Tests/GradBench/Lse.lean` uses a local left-to-right `for_all_fast` packed-index scan, initializing from `xs[0]` under an explicit nonempty proof. `NumLean.Tests.GradBench.KMeans.cost` in `Tests/GradBench/KMeans.lean` initializes the nearest distance from centroid zero (using `hk : 0 < k`) and scans the remaining centroids with `ROps` comparisons. `Gmm.logLikelihood` in `Tests/GradBench/Gmm.lean` reuses `Lse.primal` for both each observation's component scores and the mixture log-weight normalizer, with `hk : 0 < k`.
+- Workaround: `NumLean.Tests.GradBench.Lse.maxValue` in `Tests/GradBench/Lse.lean` uses a local left-to-right `for_all_fast` packed-index scan, initializing from `xs[0]` under an explicit nonempty proof. `NumLean.Tests.GradBench.KMeans.cost` in `Tests/GradBench/KMeans.lean` initializes the nearest distance from centroid zero (using `hk : 0 < k`) and scans the remaining centroids with `ROps` comparisons. `Gmm.logLikelihood` in `Tests/GradBench/Gmm.lean` reuses `Lse.primal` for both each observation's component scores and the mixture log-weight normalizer, with `hk : 0 < k`. `Lstm.logSumExpPlusTwo` in `Tests/GradBench/Lstm.lean` reuses `Lse.maxValue` and includes zero in the stability shift for the additive constant.
 - Suggested API: add `Tensor.View.max` and `Tensor.View.min` with packed implementations and nonempty-input APIs (and corresponding `Tensor.max` / `Tensor.min` conveniences).
 
 ### G3: Fused packed map-reduction
-- Seen in: `lse`, `kmeans`, `gmm`
+- Seen in: `lse`, `kmeans`, `gmm`, `lstm`
 - Kind: missing API
 - Severity: needs a workaround
 - Wanted: `xs.toView.sumMap (fun x => Float.exp (x - a))` and analogous mapped reductions over tensor axes, without materializing an intermediate tensor.
 - Exists: `Tensor.View.sum` and `TensorRingOps.tensorSum` reduce existing packed entries in `NumLean/Data/Tensor/View.lean` and `NumLean/Interfaces/TensorAlgebra.lean`, but no tensor map or mapped reduction applies a scalar function during a packed reduction.
-- Workaround: `NumLean.Tests.GradBench.Lse.sumExpSub` in `Tests/GradBench/Lse.lean` performs the `exp (x - a)` calculation and accumulation in one left-to-right `for_all_fast` packed-storage loop. `NumLean.Tests.GradBench.KMeans.squaredDistance` in `Tests/GradBench/KMeans.lean` calculates squared coordinate differences and accumulates them in one local packed-index scan. `Gmm.logLikelihood` reuses that fused scan through both calls to `Lse.primal`; its transformed-vector squared norm uses the existing packed `Tensor.dot`, without a separate squared-entry tensor.
+- Workaround: `NumLean.Tests.GradBench.Lse.sumExpSub` in `Tests/GradBench/Lse.lean` performs the `exp (x - a)` calculation and accumulation in one left-to-right `for_all_fast` packed-storage loop. `NumLean.Tests.GradBench.KMeans.squaredDistance` in `Tests/GradBench/KMeans.lean` calculates squared coordinate differences and accumulates them in one local packed-index scan. `Gmm.logLikelihood` reuses that fused scan through both calls to `Lse.primal`; its transformed-vector squared norm uses the existing packed `Tensor.dot`, without a separate squared-entry tensor. `Lstm.logSumExpPlusTwo` in `Tests/GradBench/Lstm.lean` reuses `Lse.sumExpSub` and adds the shifted `2 * exp (-a)` term in the same stable formula.
 - Suggested API: add `Tensor.View.sumMap`/`Tensor.sumMap` (including axis reductions where needed) for scalar element functions, with a fused packed backend and a `Float` specialization suitable for transcendental and polynomial functions.
 
 ### G4: Dependent packed tensor indexing elaboration
@@ -308,6 +308,11 @@ from the dependent predictor result exceeded elaboration heartbeats in the fixed
 those checks compare scalar entries with `Tensor.get` through `Lstm.checkStateRow`; this is test
 verification friction and adds no separate runtime API gap. `lake build NumLeanAll Tests` and
 `lake exe tests` pass without new warnings or dependency rebuilds.
+
+Augmented reduction probe: `Lstm.logSumExpPlusTwo` reuses `Lse.maxValue` and `Lse.sumExpSub`
+(G2/G3), and shifts the additive constant as `2 * exp (-a)` along with each logit. Independent
+references check two zero logits against `log 4`, `[1000, 999]` against
+`1000 + log(1 + exp(-1))`, and `[-1000, -1001]` against `log 2`; all remain finite.
 
 ## Phase 5: Bundle adjustment
 

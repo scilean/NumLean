@@ -1,6 +1,7 @@
 module
 
 public import Tests.GradBench.Common
+public import Tests.GradBench.Lse
 
 @[expose] public section
 
@@ -10,6 +11,16 @@ namespace NumLean.Tests.GradBench.Lstm
 /-- Logistic sigmoid over any scalar with ROps. -/
 def sigmoid {R : Type} [ROps R] (x : R) : R :=
   1 / (1 + ROps.exp (-x))
+
+/-- Stable `log (2 + ∑ exp logits)`, preserving the reference's additive two. -/
+def logSumExpPlusTwo {R : Type} {Rs : Nat → Type}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    (logits : R^[b]) (hb : 0 < b) : R :=
+  -- GAP(G2): reuse LSE's local packed max scan, including zero for the constant term.
+  -- GAP(G3): reuse LSE's fused packed exp-subtract accumulation.
+  let largestLogit := Lse.maxValue logits hb
+  let a := if (0 : R) < largestLogit then largestLogit else 0
+  a + ROps.log (2 * ROps.exp (-a) + Lse.sumExpSub logits a)
 
 /-- Reinterpret the flat LSTM main parameters as layer/weight-or-bias/gate/coordinate.
     This is a zero-copy packed reshape. -/
@@ -118,6 +129,18 @@ def checkStateRow (name : String) (state : Float^[2, 2, 2])
     (Tensor.get state (layer, (row, (1 : Fin 2)))) expected1
 
 def run : IO Unit := do
+  -- Independent references from the defining sum: log(4) at zero,
+  -- 1000 + log(1 + exp(-1)) at a large positive shift, and log(2) at -1000.
+  let zeroLogits : Float^[2] := 0
+  checkApprox "logSumExpPlusTwo zero logits" 1e-12
+    (logSumExpPlusTwo zeroLogits (by omega)) 1.3862943611198906
+  let largePositive : Float^[2] := ⊞[1000.0, 999.0]
+  checkApprox "logSumExpPlusTwo large positive" 1e-10
+    (logSumExpPlusTwo largePositive (by omega)) 1000.3132616875182
+  let largeNegative : Float^[2] := ⊞[-1000.0, -1001.0]
+  checkApprox "logSumExpPlusTwo large negative" 1e-12
+    (logSumExpPlusTwo largeNegative (by omega)) 0.6931471805599453
+
   let mainFlat : Float^[2 * 8 * 2] :=
     ⊞[0.0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
       16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
