@@ -476,6 +476,17 @@ This pose-decoding slice encountered no additional API gap;
 the larger transform, skinning, and correspondence stages remain for later
 steps.
 
+Angle-axis probe: `Ht.identityMatrix` creates zero-filled packed storage and
+writes the diagonal; `Ht.angleAxisToRotationMatrix` follows the hand C++
+reference's strict norm cutoff (`norm < 1/10000`) and fills all nine Rodrigues
+entries directly in packed storage. Tests compare every entry for zero, a
+sub-threshold vector, the exact cutoff, an above-cutoff vector, a z quarter-turn,
+and a non-axis-aligned vector. The quarter-turn checks rotation signs; the
+boundary fixtures distinguish strict from non-strict cutoff behavior. Numeric
+references are the hand C++ formula evaluated independently with Python
+`math`. Direct matrix writes use the existing G10 workaround for constructing
+small runtime-coordinate tensors; no distinct gap was encountered.
+
 ## Phase 7: Particle and saddle, with hand-written derivatives
 
 `saddle` and `particle` (`evals/saddle`, `evals/particle`): gradient descent and the charged

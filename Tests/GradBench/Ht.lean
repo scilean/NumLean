@@ -6,6 +6,44 @@ public import Tests.GradBench.Common
 
 namespace NumLean.Tests.GradBench.Ht
 
+/-- Build a packed square identity matrix with diagonal writes. -/
+def identityMatrix {R : Type} {Rs : Nat → Type}
+    [RingOps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    (n : Nat) : R^[n, n] := Id.run do
+  let mut result : R^[n, n] := 0
+  let mut i := 0
+  while hi : i < n do
+    result[(i, i)] := 1
+    i := i + 1
+  return result
+
+/-- Convert an angle-axis vector to the hand eval's rotation matrix.
+
+The C++ reference returns identity for norms strictly below `1/10000`; at the
+cutoff it evaluates Rodrigues' formula. -/
+def angleAxisToRotationMatrix {R : Type} {Rs : Nat → Type}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    [TensorRingOps Rs R] (angleAxis : R^[3]) : R^[3, 3] := Id.run do
+  let norm := ROps.sqrt (Tensor.dot angleAxis angleAxis)
+  if norm < (1 : R) / 10000 then
+    return identityMatrix 3
+  let x := angleAxis[0] / norm
+  let y := angleAxis[1] / norm
+  let z := angleAxis[2] / norm
+  let s := ROps.sin norm
+  let c := ROps.cos norm
+  let mut result : R^[3, 3] := 0
+  result[(0, 0)] := x * x + (1 - x * x) * c
+  result[(0, 1)] := x * y * (1 - c) - z * s
+  result[(0, 2)] := x * z * (1 - c) + y * s
+  result[(1, 0)] := x * y * (1 - c) + z * s
+  result[(1, 1)] := y * y + (1 - y * y) * c
+  result[(1, 2)] := y * z * (1 - c) - x * s
+  result[(2, 0)] := x * z * (1 - c) - y * s
+  result[(2, 1)] := z * y * (1 - c) + x * s
+  result[(2, 2)] := z * z + (1 - z * z) * c
+  return result
+
 /-- Decode the 26 hand pose parameters into the transposed pose layout used by
 the C++ reference. Rows 0, 1, and 2 are global rotation, unit scale, and
 translation; the remaining rows correspond to bones plus the three reserved
@@ -65,5 +103,59 @@ def run : IO Unit := do
         pose[(rowIndex, colIndex)] expected[(rowIndex, colIndex)]
       colIndex := colIndex + 1
     rowIndex := rowIndex + 1
+
+  let zero : Float^[3] := ⊞[0.0, 0.0, 0.0]
+  let identity : Float^[3, 3] := ⊞[
+    [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+  checkRotationMatrix "zero angle-axis" 1e-12
+    (angleAxisToRotationMatrix zero) identity
+  let belowCutoff : Float^[3] := ⊞[0.00005, 0.0, 0.0]
+  checkRotationMatrix "strictly below cutoff" 1e-12
+    (angleAxisToRotationMatrix belowCutoff) identity
+
+  -- Python math double-precision Rodrigues reference at the strict boundary.
+  let atCutoff : Float^[3] := ⊞[0.0001, 0.0, 0.0]
+  let atCutoffExpected : Float^[3, 3] := ⊞[
+    [1.0, 0.0, 0.0],
+    [0.0, 0.999999995, -0.00009999999983333334],
+    [0.0, 0.00009999999983333334, 0.999999995]]
+  checkRotationMatrix "at cutoff uses Rodrigues" 1e-12
+    (angleAxisToRotationMatrix atCutoff) atCutoffExpected
+
+  let aboveCutoff : Float^[3] := ⊞[0.0002, 0.0, 0.0]
+  let aboveCutoffExpected : Float^[3, 3] := ⊞[
+    [1.0, 0.0, 0.0],
+    [0.0, 0.9999999800000001, -0.0001999999986666667],
+    [0.0, 0.0001999999986666667, 0.9999999800000001]]
+  checkRotationMatrix "above cutoff uses Rodrigues" 1e-12
+    (angleAxisToRotationMatrix aboveCutoff) aboveCutoffExpected
+
+  let quarterTurn : Float^[3] := ⊞[0.0, 0.0, 1.5707963267948966]
+  let quarterTurnExpected : Float^[3, 3] := ⊞[
+    [0.00000000000000006123233995736766, -1.0, 0.0],
+    [1.0, 0.00000000000000006123233995736766, 0.0],
+    [0.0, 0.0, 1.0]]
+  checkRotationMatrix "right-handed z quarter-turn" 1e-12
+    (angleAxisToRotationMatrix quarterTurn) quarterTurnExpected
+
+  let general : Float^[3] := ⊞[0.3, -0.4, 0.7]
+  -- Independent Python math double-precision evaluation of the C++ formula.
+  let generalExpected : Float^[3, 3] := ⊞[
+    [0.6945537847716929, -0.673195363964368, -0.2537775443103645],
+    [0.560415222956993, 0.7274479925655106, -0.3959219569441338],
+    [0.4511427910732705, 0.13276829459359238, 0.8825206864506511]]
+  checkRotationMatrix "non-axis-aligned Python math reference" 1e-12
+    (angleAxisToRotationMatrix general) generalExpected
+
+where
+  checkRotationMatrix (name : String) (tolerance : Float)
+      (actual expected : Float^[3, 3]) : IO Unit := do
+    let mut i := 0
+    while hi : i < 3 do
+      let mut j := 0
+      while hj : j < 3 do
+        checkApprox s!"{name}[{i},{j}]" tolerance actual[(i, j)] expected[(i, j)]
+        j := j + 1
+      i := i + 1
 
 end NumLean.Tests.GradBench.Ht
