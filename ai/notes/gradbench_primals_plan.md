@@ -108,14 +108,14 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Workaround: `NumLean.Tests.GradBench.Lse.sumExpSub` in `Tests/GradBench/Lse.lean` performs the `exp (x - a)` calculation and accumulation in one left-to-right `for_all_fast` packed-storage loop. `NumLean.Tests.GradBench.KMeans.squaredDistance` in `Tests/GradBench/KMeans.lean` calculates squared coordinate differences and accumulates them in one local packed-index scan. `Gmm.logLikelihood` reuses that fused scan through both calls to `Lse.primal`; its transformed-vector squared norm uses the existing packed `Tensor.dot`, without a separate squared-entry tensor.
 - Suggested API: add `Tensor.View.sumMap`/`Tensor.sumMap` (including axis reductions where needed) for scalar element functions, with a fused packed backend and a `Float` specialization suitable for transcendental and polynomial functions.
 
-### G4: Dependent packed tensor indexing performance [resolved]
-- Seen in: `det`, `ode`.
-- Kind: elaboration/notation problem (investigated; no remaining gap)
-- Severity: resolved
-- Wanted: concise direct indexed packed reads and writes such as `y_tmp[i] := yf[i] + ...` in dependent loops.
-- Exists: `Tensor.get` and `Tensor.set` in `NumLean/Data/Tensor/Basic.lean` provide packed scalar access and updates, while vector and matrix indexing notation supports direct reads and assignments at normal limits.
-- Workaround: none. The reviewed `Det` expressions `A[0, column]` and `minor[(row, col)] := ...`, and the `Ode` expressions `x[i]`, `yf[i]`, `k1[i]` and `y_tmp[i] := ...`, elaborate directly in `for_all_fast` traversals. ODE's `i - 1` read needs only a short local bound derived from range membership; there is no blanket `Tensor.get`/`Tensor.set` workaround or measured indexing bottleneck remaining.
-- Suggested API: none based on current evidence; reopen only if a specific direct-index expression reproduces an elaboration problem.
+### G4: Dependent packed tensor indexing elaboration
+- Seen in: `det`, `ode`, `lstm`.
+- Kind: elaboration/notation problem
+- Severity: needs a workaround for generic compound indices
+- Wanted: concise direct indexed packed reads and writes such as `y_tmp[i] := yf[i] + ...` in dependent loops, including a generic layer `Fin l` and loop-coordinate `Fin b` in compound tensor indices.
+- Exists: `Tensor.get` and `Tensor.set` in `NumLean/Data/Tensor/Basic.lean` provide packed scalar access and updates; simpler vector and matrix indexing notation works directly in the determinant and ODE examples.
+- Workaround: `Det` expressions `A[0, column]` and `minor[(row, col)] := ...`, and `Ode` expressions `x[i]`, `yf[i]`, `k1[i]` and `y_tmp[i] := ...`, elaborate directly. In `Lstm.lstmModel`, bracket notation on the generic compound indices containing `Fin l`, `Fin 2`, `Fin 4`, and `Fin b` timed out during elaboration; spelling those reads and writes with `Tensor.get`/`Tensor.set` compiles. ODE's `i - 1` read still needs only a short local bound derived from range membership.
+- Suggested API: investigate a narrow indexing elaboration fast path for generic compound finite indices; retain `Tensor.get`/`Tensor.set` as the packed accessors.
 
 ### G5: Compact lower-triangular precision factors
 - Seen in: `gmm`
@@ -143,6 +143,15 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Exists: the current scalar operation classes such as `ROps` expose arithmetic and functions but no generic π constant.
 - Workaround: `Gmm.logGammaHalfNat`, `Gmm.logMultiGammaWishart`, `Gmm.logLikelihood`, and `Gmm.logWishartPrior` in `Tests/GradBench/Gmm.lean` take `pi : R` explicitly; the `Float` checks instantiate it with a `Float` approximation to π.
 - Suggested API: add an operation-only `MathConstantsOps R` class with a `pi : R` field, keeping any properties or laws in a separate lawful class.
+
+### G8: Generic hyperbolic tangent
+- Seen in: `lstm`.
+- Kind: missing math function
+- Severity: needs a workaround
+- Wanted: a generic scalar operation `tanh : R → R` available to the LSTM primal.
+- Exists: `ROps` in `NumLean/Interfaces/Algebra/RCLike/Basic.lean` provides `exp` but no hyperbolic tangent.
+- Workaround: `Lstm.lstmModel` in `Tests/GradBench/Lstm.lean` takes `(tanh : R → R)` explicitly and uses it for the change gate and new-cell output; `Lstm.run` instantiates it with `Float.tanh`.
+- Suggested API: add `tanh : R → R` to an operation-only scalar class such as `ROps`, with any mathematical laws in a separate lawful class.
 
 ## Phase 1: Conventions and the simple evals [done]
 
@@ -278,6 +287,17 @@ slice notation selects named gate, extra-parameter, hidden, and cell views; the 
 slice-extraction friction, distinct from the zero-copy reshape. No separate gap is added because
 the existing slice API provides the requested extraction and the checks only need small test
 vectors. `lake build NumLeanAll Tests` and `lake exe tests` verify the probe.
+
+Recurrent update probe: `Lstm.sigmoid` is generic over `ROps`; `Lstm.lstmModel` applies the
+four named gates coordinatewise in one packed `for_all_fast` traversal, reads the old hidden and
+cell scalars before updating either, returns the new hidden vector, and threads updates through
+the selected layer of the state bank. Its asymmetric width-two Float case checks independently
+calculated hidden and cell values, and checks that the other layer is unchanged. Generic tanh is
+passed explicitly under GAP(G8). The generic compound-index bracket form hit elaboration timeouts,
+so this kernel uses the existing packed `Tensor.get`/`Tensor.set` APIs; see G4. It uses scalar
+products directly, so no map/zip or view-access friction arose. `TensorRingOps.tensorMul` is an
+existing low-level layout-mapped elementwise product, but a map/zip operation was unnecessary for
+this fused scalar gate loop.
 
 ## Phase 5: Bundle adjustment
 

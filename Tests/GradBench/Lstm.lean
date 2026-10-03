@@ -6,6 +6,11 @@ public import Tests.GradBench.Common
 
 namespace NumLean.Tests.GradBench.Lstm
 
+-- GAP(G8): ROps has exp but no generic tanh operation.
+/-- Logistic sigmoid over any scalar with ROps. -/
+def sigmoid {R : Type} [ROps R] (x : R) : R :=
+  1 / (1 + ROps.exp (-x))
+
 /-- Reinterpret the flat LSTM main parameters as layer/weight-or-bias/gate/coordinate.
     This is a zero-copy packed reshape. -/
 def reshapeMainParams {R : Type} {Rs : Nat → Type}
@@ -30,6 +35,46 @@ def reshapeSequence {R : Type} {Rs : Nat → Type}
     [VectorType Rs R] [HasDefaultFlatRepr R Rs]
     (sequence : R^[c * b]) : R^[c, b] :=
   sequence.reshape h(c, b)
+
+/-- Apply one LSTM layer and return its output plus the updated state bank. -/
+def lstmModel {R : Type} {Rs : Nat → Type}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    (tanh : R → R) (mainParams : R^[l, 2, 4, b]) (layer : Fin l)
+    (state : R^[l, 2, b]) (input : R^[b]) : R^[b] × R^[l, 2, b] := Id.run do
+  let _ : Inhabited R := ⟨0⟩
+  let mut newHidden : R^[b] := 0
+  let mut updatedState := state
+  for_all_fast hi : i in 0...b do
+    have hiLt : i < b := (Std.Rco.mem_iff.mp hi).2
+    let coord : Fin b := ⟨i, hiLt⟩
+    let hiddenRow : Fin 2 := ⟨0, by omega⟩
+    let cellRow : Fin 2 := ⟨1, by omega⟩
+    let forgetGate : Fin 4 := ⟨0, by omega⟩
+    let ingateGate : Fin 4 := ⟨1, by omega⟩
+    let outgateGate : Fin 4 := ⟨2, by omega⟩
+    let changeGate : Fin 4 := ⟨3, by omega⟩
+    -- Read both old values before updating this coordinate in the state bank.
+    -- GAP(G4): explicit accessors avoid the generic compound-index elaboration timeout.
+    let oldHidden := Tensor.get updatedState (layer, (hiddenRow, coord))
+    let oldCell := Tensor.get updatedState (layer, (cellRow, coord))
+    let forgetWeight := Tensor.get mainParams (layer, ((0 : Fin 2), (forgetGate, coord)))
+    let ingateWeight := Tensor.get mainParams (layer, ((0 : Fin 2), (ingateGate, coord)))
+    let outgateWeight := Tensor.get mainParams (layer, ((0 : Fin 2), (outgateGate, coord)))
+    let changeWeight := Tensor.get mainParams (layer, ((0 : Fin 2), (changeGate, coord)))
+    let forgetBias := Tensor.get mainParams (layer, ((1 : Fin 2), (forgetGate, coord)))
+    let ingateBias := Tensor.get mainParams (layer, ((1 : Fin 2), (ingateGate, coord)))
+    let outgateBias := Tensor.get mainParams (layer, ((1 : Fin 2), (outgateGate, coord)))
+    let changeBias := Tensor.get mainParams (layer, ((1 : Fin 2), (changeGate, coord)))
+    let forget := sigmoid (Tensor.get input coord * forgetWeight + forgetBias)
+    let ingate := sigmoid (oldHidden * ingateWeight + ingateBias)
+    let outgate := sigmoid (Tensor.get input coord * outgateWeight + outgateBias)
+    let change := tanh (oldHidden * changeWeight + changeBias)
+    let newCell := oldCell * forget + ingate * change
+    let hidden := outgate * tanh newCell
+    updatedState := Tensor.set updatedState (layer, (cellRow, coord)) newCell
+    updatedState := Tensor.set updatedState (layer, (hiddenRow, coord)) hidden
+    newHidden := Tensor.set newHidden coord hidden
+  return (newHidden, updatedState)
 
 def run : IO Unit := do
   let mainFlat : Float^[2 * 8 * 2] :=
@@ -106,5 +151,42 @@ def run : IO Unit := do
         (Float.ofInt (60 + time * 2 + coord))
       coord := coord + 1
     time := time + 1
+
+  -- Independent coordinatewise evaluation of the C++ gate equations. All four
+  -- gates use distinct parameters; the two coordinates are asymmetric.
+  let updateParams := reshapeMainParams
+    (⊞[0.3, -0.8, 1.1, -0.5, -0.7, 0.9, 0.6, 0.2,
+       0.1, 0.2, -0.2, 0.4, 0.3, -0.1, 0.15, -0.25,
+       2.0, 3, 4, 5, 6, 7, 8, 9,
+       10.0, 11, 12, 13, 14, 15, 16, 17] : Float^[2 * 8 * 2])
+  let updateState := reshapeState
+    (⊞[0.2, -0.6, 0.5, -0.3, 1.2, -1.4, 0.7, -0.8] : Float^[2 * 2 * 2])
+  let updateInput : Float^[2] := ⊞[0.7, -0.4]
+  let (hidden, nextState) : Float^[2] × Float^[2, 2, 2] :=
+    lstmModel Float.tanh updateParams ⟨0, by omega⟩
+    updateState updateInput
+  -- Independent scalar calculation from the stated sigmoid/tanh gate equations.
+  checkVectorApprox "one-layer hidden output" 1e-12 hidden
+    (⊞[0.1802670375198485, -0.15512847036811328] : Float^[2])
+  checkApprox "one-layer hidden state[0]" 1e-12
+    (Tensor.get nextState ((0 : Fin 2), ((0 : Fin 2), (0 : Fin 2))))
+    0.1802670375198485
+  checkApprox "one-layer hidden state[1]" 1e-12
+    (Tensor.get nextState ((0 : Fin 2), ((0 : Fin 2), (1 : Fin 2))))
+    (-0.15512847036811328)
+  checkApprox "one-layer cell state[0]" 1e-12
+    (Tensor.get nextState ((0 : Fin 2), ((1 : Fin 2), (0 : Fin 2))))
+    0.42157312854377066
+  checkApprox "one-layer cell state[1]" 1e-12
+    (Tensor.get nextState ((0 : Fin 2), ((1 : Fin 2), (1 : Fin 2))))
+    (-0.42467726361999003)
+  checkApprox "other layer hidden[0] unchanged" 0
+    (Tensor.get nextState ((1 : Fin 2), ((0 : Fin 2), (0 : Fin 2)))) 1.2
+  checkApprox "other layer hidden[1] unchanged" 0
+    (Tensor.get nextState ((1 : Fin 2), ((0 : Fin 2), (1 : Fin 2)))) (-1.4)
+  checkApprox "other layer cell[0] unchanged" 0
+    (Tensor.get nextState ((1 : Fin 2), ((1 : Fin 2), (0 : Fin 2)))) 0.7
+  checkApprox "other layer cell[1] unchanged" 0
+    (Tensor.get nextState ((1 : Fin 2), ((1 : Fin 2), (1 : Fin 2)))) (-0.8)
 
 end NumLean.Tests.GradBench.Lstm
