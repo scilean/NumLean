@@ -159,7 +159,7 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Severity: needs a workaround
 - Wanted: `Tensor.cross {R : Type} {Rs : Nat → Type} [RingOps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs] (a b : R^[3]) : R^[3]`, computing `(a₁b₂-a₂b₁, a₂b₀-a₀b₂, a₀b₁-a₁b₀)` directly in packed storage.
 - Exists: `Tensor.dot` and the vector algebra APIs provide dot products, scalar/vector arithmetic, and other basic packed vector operations, but no three-dimensional cross product.
-- Workaround: `NumLean.Tests.GradBench.Ba.cross3` in `Tests/GradBench/Ba.lean` writes the three coordinate results directly into a zero-initialized packed vector; it does not construct a boxed runtime coordinate array. Fixed test fixtures use tensor literals.
+- Workaround: `NumLean.Tests.GradBench.Ba.cross3` in `Tests/GradBench/Ba.lean` writes the three coordinate results directly into a zero-initialized packed vector; it does not construct a boxed runtime coordinate array. `Ba.rodriguesRotatePoint` reuses it in both the nonzero Rodrigues branch and the zero branch, which retains `point + cross3 rot point` for AD. Fixed test fixtures use tensor literals. The rotation needs `TensorRingOps` for the existing packed `Tensor.dot`; `ROps` already supplies `sqrt`, `sin`, `cos`, and Boolean equality, so no additional scalar operation parameters or gap were needed.
 - Suggested API: add the `Tensor.cross` signature above, with a packed implementation for length-three vectors and no intermediate boxed coordinate array.
 
 ## Phase 1: Conventions and the simple evals [done]
@@ -370,6 +370,18 @@ indices). It probes many small fixed-size vectors (3D points, 11-parameter camer
 index arrays, cross products and small vector algebra, and producing a structured output.
 
 Exit criterion: implemented and tested (or stopped and documented), gaps logged.
+
+Completed:
+- [x] `Tests/GradBench/Ba.lean` provides generic packed `Ba.cross3` and
+  `Ba.rodriguesRotatePoint`. The latter follows the Ceres C++ reference's zero/nonzero branch,
+  with the zero branch retaining `point + cross3 rot point`; it uses only `ROps` for scalar
+  operations and `TensorRingOps` for packed dot products. Tests cover zero rotation, a
+  right-handed z quarter-turn, and a non-axis-aligned rotation against the independently
+  evaluated standard Rodrigues matrix. The latter reference is computed with Python `math` in
+  double precision; all three checks use absolute tolerance `1e-12`. No friction beyond the
+  existing G9 cross-product workaround and the `TensorRingOps` requirement for `Tensor.dot` was
+  found. `lake build NumLeanAll Tests` and `lake exe tests` pass without new warnings or
+  dependency rebuilds.
 
 ## Phase 6: Hand tracking
 
