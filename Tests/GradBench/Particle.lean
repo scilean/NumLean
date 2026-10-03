@@ -54,6 +54,57 @@ def acceleration {R : Type} {Rs : Nat → Type} [ROps R]
     [TensorType Rs] [Inhabited R]
     (w : R) (x : R^[2]) : R^[2] := -potentialGradient w x
 
+/-- One forward Euler update, evaluating acceleration at the old position. -/
+def eulerStep {R : Type} {Rs : Nat → Type} [ROps R]
+    [VectorType Rs R] [HasDefaultFlatRepr R Rs] [TensorRingOps Rs R]
+    [TensorType Rs] [Inhabited R]
+    (w : R) (x velocity : R^[2]) : R^[2] × R^[2] := Id.run do
+  let dt : R := (1 : R) / 10
+  let xNext := x + dt • velocity
+  let velocityNext := velocity + dt • acceleration w x
+  return (xNext, velocityNext)
+
+/-- Whether a proposed position has reached or crossed the axis, including equality. -/
+def crossesAxis {R : Type} {Rs : Nat → Type} [ROps R]
+    [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    (xNext : R^[2]) : Bool := decide (xNext[1] ≤ 0)
+
+/-- Squared x-coordinate where a proposed position meets the axis.
+
+Interpolation starts at `xNext` and uses the velocity from before that Euler
+step; its vertical component must be nonzero.
+-/
+def intersectionSquared {R : Type} {Rs : Nat → Type} [FieldOps R]
+    [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    (xNext velocity : R^[2]) : R := Id.run do
+  let tau := -xNext[1] / velocity[1]
+  let xIntersection := xNext[0] + tau * velocity[0]
+  return xIntersection * xIntersection
+
+/-- Integrate the particle until its post-step position reaches or crosses the x-axis.
+
+The supported domain has finite, nonsingular trajectory steps, eventually reaches
+`y ≤ 0`, and has nonzero vertical velocity at the crossing interpolation. This
+runtime loop retains only the current position and velocity.
+-/
+partial def objective {R : Type} {Rs : Nat → Type} [ROps R]
+    [VectorType Rs R] [HasDefaultFlatRepr R Rs] [TensorRingOps Rs R]
+    [TensorType Rs] [Inhabited R]
+    (w : R) : R := Id.run do
+  let mut x : R^[2] := 0
+  x[0] := 0
+  x[1] := 8
+  let mut velocity : R^[2] := 0
+  velocity[0] := (3 : R) / 4
+  velocity[1] := 0
+  while true do
+    let (xNext, velocityNext) := eulerStep w x velocity
+    if crossesAxis xNext then
+      return intersectionSquared xNext velocity
+    x := xNext
+    velocity := velocityNext
+  return 0
+
 def run : IO Unit := do
   let x0 : Float^[2] := ⊞[0.0, 8.0]
   let a0 : Float^[2] := ⊞[-0.014190055522712599, 0.0019233840749881535]
@@ -78,5 +129,26 @@ def run : IO Unit := do
     0.39515011092336666
   checkVectorApprox "acceleration(w=-1.25, x=(12,3))" 1e-12
     (acceleration (-1.25) x2) a2
+
+  let startPosition : Float^[2] := ⊞[0.0, 8.0]
+  let startVelocity : Float^[2] := ⊞[0.75, 0.0]
+  let (xNext, velocityNext) := eulerStep 0 startPosition startVelocity
+  checkVectorApprox "particle one-step position" 1e-12 xNext (⊞[0.075, 8.0])
+  checkVectorApprox "particle one-step velocity" 1e-12 velocityNext
+    (⊞[0.7485809944477287, 0.00019233840749881535])
+
+  -- Overshoot is interpolated from the proposed position with the old velocity.
+  let overshoot : Float^[2] := ⊞[2.0, -1.0]
+  let oldVelocity : Float^[2] := ⊞[3.0, -2.0]
+  checkApprox "particle overshoot interpolation" 1e-12
+    (intersectionSquared overshoot oldVelocity) 0.25
+  -- The non-strict crossing rule includes exact contact; tau is then zero.
+  let contact : Float^[2] := ⊞[2.0, 0.0]
+  check "particle exact contact selects crossing branch" (crossesAxis contact)
+  checkApprox "particle exact axis contact" 0.0
+    (intersectionSquared contact oldVelocity) 4.0
+
+  checkApprox "particle objective(w=0)" 1e-10 (objective 0) 3.1990790025082054
+  checkApprox "particle objective(w=0.1)" 1e-10 (objective 0.1) 1.1717792850669106
 
 end NumLean.Tests.GradBench.Particle

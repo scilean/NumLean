@@ -168,7 +168,7 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Severity: needs a workaround
 - Wanted: construct a small fixed-shape packed tensor from computed scalar entries without first creating a boxed `Array`/`Vector`, as in the two-coordinate perspective vector and principal point in `Ba.project`.
 - Exists: `⊞[...]` tensor literals provide convenient construction syntax, but their Float-specialized path builds a boxed Lean array using `lean_mk_empty_array_with_capacity`, `lean_box_float`, and `lean_array_push` before converting it to packed tensor storage. The generated `Ba.project` path showed this allocation twice per observation.
-- Workaround: `Ba.project` initializes each `R^[2]` directly in packed storage. Ht similarly uses direct packed writes throughout its matrix, skinning, and residual path. `Saddle.primal` writes the four runtime output coordinates directly into packed storage. `Particle.chargeDisplacements` writes both runtime charge coordinates directly into packed vectors before computing packed displacements. The generated `.lake/build/ir/Tests/GradBench/Ht.c` uses packed `lean_float_array_fset` updates and has no whole-payload conversion to `Array`; its specialized Float objective uses direct `double` arithmetic and transcendental calls. The remaining Float boxing in angle-axis is one norm value for `ROps.instDecidableLT` at the global-rotation cutoff, not a per-coordinate cost.
+- Workaround: `Ba.project` initializes each `R^[2]` directly in packed storage. Ht similarly uses direct packed writes throughout its matrix, skinning, and residual path. `Saddle.primal` writes the four runtime output coordinates directly into packed storage. `Particle.chargeDisplacements` writes both runtime charge coordinates directly into packed vectors before computing packed displacements, and `Particle.objective` writes the initial position and velocity directly into packed vectors. The generated `.lake/build/ir/Tests/GradBench/Ht.c` uses packed `lean_float_array_fset` updates and has no whole-payload conversion to `Array`; its specialized Float objective uses direct `double` arithmetic and transcendental calls. The remaining Float boxing in angle-axis is one norm value for `ROps.instDecidableLT` at the global-rotation cutoff, not a per-coordinate cost.
 - Suggested API: add small fixed-shape packed constructors such as `Tensor.of2 (x y : R) : R^[2]` (and analogous common shapes) that write directly to the backend storage without an intermediate boxed array.
 
 ### G11: Validated packed parent hierarchies
@@ -732,6 +732,20 @@ recorded in G14 and the first target for replacement by a future automatic
 scalar-to-packed gradient API. Tests compare independent scalar references at
 three nonsingular points, including nonzero `w`, and check the required
 `w=0, x=(0,8)` acceleration. `Particle.run` is registered in `Tests.lean`.
+
+`Particle.objective` integrates from `(0,8)` with velocity `(3/4,0)` and
+`dt=1/10`, retaining only the current packed position and velocity. Each Euler
+step advances position using the old velocity and updates velocity using the
+acceleration at the old position. The supported trajectory domain is finite,
+nonsingular, eventually crosses the axis, and has nonzero old vertical velocity
+for interpolation. The crossing rule is non-strict (`yNext ≤ 0`), and the
+intersection is interpolated from the post-position-update point `xNext` using
+the pre-update velocity. This matches the enzyme and finite implementations;
+the ad-hpp implementation uses strict `yNext < 0` and interpolates from the
+previous point, so it differs at exact contact. Tests cover one Euler step,
+overshoot interpolation, exact contact, and the independent trajectory
+references `objective(0)=3.1990790025082054` and
+`objective(0.1)=1.1717792850669106`, each within `1e-10`.
 
 ## Phase 8: Consolidate the gap log
 
