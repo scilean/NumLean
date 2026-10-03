@@ -589,6 +589,18 @@ but does not use its mirror argument. Tests directly check nonuniform scale,
 rotation and post-rotation translation, plus mirrored outputs with global
 transformation both disabled and enabled, against hand-derived values.
 
+Simple-objective probe: `Ht.objectiveSimple` decodes pose parameters and
+computes the globally transformed mesh once, then `Ht.simpleResiduals` follows
+each observation's existing `Tensor.LookupMap` correspondence and writes
+`points[i,j] - positions[j,correspondences[i]]`. The result is a packed
+row-major `R^[p,3]`; flattening its rows produces the C++ reference's
+observation-major length-`3p` residual vector, not a squared-error scalar.
+Tests check every coordinate for a repeated, nonmonotone correspondence map
+with signed residuals, plus an independent end-to-end standard 22-bone fixture
+that exercises a local finger rotation and global transform. The typed `p=0`
+case returns an empty residual matrix. LookupMap bounds and packed scalar
+indexing suffice directly, so no gather or indexing gap was encountered.
+
 ## Phase 7: Particle and saddle, with hand-written derivatives
 
 `saddle` and `particle` (`evals/saddle`, `evals/particle`): gradient descent and the charged

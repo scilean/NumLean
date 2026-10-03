@@ -254,6 +254,23 @@ def getSkinnedVertexPositions {R : Type} {Rs : Nat → Type} {b v : Nat}
     return applyGlobalTransform pose positions
   return positions
 
+/-- Compute observation-major residuals from a packed vertex-position bank. -/
+def simpleResiduals {R : Type} {Rs : Nat → Type} {p v : Nat}
+    [RingOps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    (positions : R^[3, v]) (correspondences : Tensor.LookupMap p v)
+    (points : R^[p, 3]) : R^[p, 3] := Id.run do
+  let mut residuals : R^[p, 3] := 0
+  let mut observation := 0
+  while hobs : observation < p do
+    let vertex := correspondences.get ⟨observation, hobs⟩
+    let mut coordinate := 0
+    while hcoord : coordinate < 3 do
+      residuals[(observation, coordinate)] :=
+        points[(observation, coordinate)] - positions[(coordinate, vertex.val)]
+      coordinate := coordinate + 1
+    observation := observation + 1
+  return residuals
+
 /-- Decode the 26 hand pose parameters into the transposed pose layout used by
 the C++ reference. Rows 0, 1, and 2 are global rotation, unit scale, and
 translation; the remaining rows correspond to bones plus the three reserved
@@ -284,6 +301,16 @@ def toPoseParams {R : Type} {Rs : Nat → Type}
     f := f + 1
   return pose
 
+/-- Evaluate the simple hand objective as packed observation-major residuals. -/
+def objectiveSimple {R : Type} {Rs : Nat → Type} {b v p : Nat}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    [TensorRingOps Rs R] [TensorType Rs]
+    (theta : R^[26]) (model : Model R b v) (hb : 21 ≤ b)
+    (correspondences : Tensor.LookupMap p v) (points : R^[p, 3]) : R^[p, 3] := Id.run do
+  let pose := toPoseParams theta hb
+  let positions := getSkinnedVertexPositions model pose true
+  return simpleResiduals positions correspondences points
+
 def checkMatrix4 (name : String) (tolerance : Float)
     (actual expected : Float^[4, 4]) : IO Unit := do
   let mut i := 0
@@ -312,6 +339,11 @@ def checkedParentMap {b : Nat} (table : USizeArray) : IO (ParentMap b) :=
   match ParentMap.mk? b table with
   | some parents => pure parents
   | none => throw <| IO.userError "invalid packed GradBench parent map"
+
+def checkedLookupMap {m n : Nat} (table : USizeArray) : IO (Tensor.LookupMap m n) :=
+  match Tensor.LookupMap.mk? m n table with
+  | some map => pure map
+  | none => throw <| IO.userError "invalid packed GradBench lookup map"
 
 def runSkinning : IO Unit := do
   let absolutes : Float^[2, 4, 4] := ⊞[
@@ -411,6 +443,88 @@ def runMeshPipeline : IO Unit := do
       globalCol := globalCol + 1
     globalRow := globalRow + 1
 
+def runSimpleObjective : IO Unit := do
+  let vertices : Float^[3, 3] := ⊞[
+    [1.0, -4.0, 7.0], [2.0, 5.0, -8.0], [3.0, -6.0, 9.0]]
+  let lookup : Tensor.LookupMap 4 3 ← checkedLookupMap
+    (USizeArray.mk #[2, 0, 2, 1])
+  let points : Float^[4, 3] := ⊞[
+    [8.0, -7.0, 11.0], [0.0, 4.0, 1.0],
+    [5.0, -10.0, 8.0], [-5.0, 8.0, -4.0]]
+  let expected : Float^[4, 3] := ⊞[
+    [1.0, 1.0, 2.0], [-1.0, 2.0, -2.0],
+    [-2.0, -2.0, -1.0], [-1.0, 3.0, 2.0]]
+  let residuals := simpleResiduals vertices lookup points
+  let mut observation := 0
+  while ho : observation < 4 do
+    let mut coordinate := 0
+    while hc : coordinate < 3 do
+      checkApprox s!"repeated correspondence residual [{observation},{coordinate}]" 0.0
+        residuals[(observation, coordinate)] expected[(observation, coordinate)]
+      coordinate := coordinate + 1
+    observation := observation + 1
+
+  -- Standard 22-bone end-to-end fixture. Bone 2 receives the nonzero thumb
+  -- Euler parameter; all other bones are roots with identity bind transforms.
+  let parents ← checkedParentMap (b := 22) (USizeArray.mk
+    #[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+  let mut baseRelatives : Float^[22, 4, 4] := 0
+  let mut inverseBaseAbsolutes : Float^[22, 4, 4] := 0
+  let mut bone := 0
+  while hb : bone < 22 do
+    let mut diagonal := 0
+    while hd : diagonal < 4 do
+      baseRelatives[(bone, diagonal, diagonal)] := 1
+      inverseBaseAbsolutes[(bone, diagonal, diagonal)] := 1
+      diagonal := diagonal + 1
+    bone := bone + 1
+  let mut weights : Float^[22, 3] := 0
+  weights[(0, 0)] := 1.0
+  weights[(2, 1)] := 1.0
+  weights[(0, 2)] := 0.25
+  weights[(2, 2)] := 0.75
+  let model : Model Float 22 3 := {
+    parents
+    baseRelatives
+    inverseBaseAbsolutes
+    basePositions := ⊞[
+      [1.0, -2.0, 3.0], [2.0, 1.0, -1.0],
+      [3.0, 4.0, 2.0], [1.0, 1.0, 1.0]]
+    weights
+    isMirrored := false
+  }
+  let theta : Float^[26] := ⊞[
+    0.0, 0.0, 1.5707963267948966, 10.0, -2.0, 1.0,
+    1.5707963267948966, 0.0,
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  let endToEndMap : Tensor.LookupMap 4 3 ← checkedLookupMap
+    (USizeArray.mk #[2, 0, 2, 1])
+  let observations : Float^[4, 3] := ⊞[
+    [10.0, 2.0, 1.0], [9.0, -3.0, 5.0],
+    [13.0, 0.0, 0.0], [12.0, -5.0, 0.0]]
+  -- Independent hand calculation: bone 2 applies Rx(π/2), the global pose
+  -- applies Rz(π/2) then translation (10,-2,1), and residuals are data - mesh.
+  let expectedObjective : Float^[4, 3] := ⊞[
+    [-1.75, 1.0, 0.25], [1.0, -2.0, 1.0],
+    [1.25, -1.0, -0.75], [-2.0, -1.0, -2.0]]
+  let actualObjective := objectiveSimple theta model (by omega) endToEndMap observations
+  let mut row := 0
+  while hrow : row < 4 do
+    let mut col := 0
+    while hcol : col < 3 do
+      checkApprox s!"22-bone simple objective [{row},{col}]" 1e-12
+        actualObjective[(row, col)] expectedObjective[(row, col)]
+      col := col + 1
+    row := row + 1
+
+  let noObservations : Tensor.LookupMap 0 3 ← checkedLookupMap (USizeArray.mk #[])
+  let noPoints : Float^[0, 3] := 0
+  let emptyOutput : Float^[0, 3] :=
+    objectiveSimple theta model (by omega) noObservations noPoints
+  check "simple objective empty result is typed and empty"
+    (emptyOutput.data.data.size == 0)
+
 def runHierarchy : IO Unit := do
   -- Reference parents [-1, 0, -1, 0, 1, 2]: bone 0 branches to 1 and 3,
   -- bone 4 is a grandchild, and the second root (2) has distant child 5.
@@ -478,6 +592,7 @@ def run : IO Unit := do
   runHierarchy
   runSkinning
   runMeshPipeline
+  runSimpleObjective
   let theta : Float^[26] := ⊞[
     10.0, 11.0, 12.0, 13.0, 14.0, 15.0,
     16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0, 23.0, 24.0,
