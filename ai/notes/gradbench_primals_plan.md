@@ -873,7 +873,7 @@ Float gradient path, including the callback used by `Particle.primal`. Scalar
 boxing remains at generic `ROps` comparison and objective callback boundaries;
 it does not box coordinate payloads. No library files were changed.
 
-## Phase 8: Consolidate the gap log
+## Phase 8: Consolidate the gap log [done]
 
 Go through the gap log as a whole: merge duplicates, check each entry against the current code
 (is the gap real, is the workaround still the one in the examples), and add at the top of the
@@ -905,3 +905,11 @@ general optimizer differentiation left as a design question; G14 retained for pa
 derivatives and runtime trajectory/intersection sensitivity. No IDs were merged or removed. Shared
 G13/G14 derivative machinery is recorded once in the shared note, while their distinct eval needs
 remain in their respective entries. The audit found the three exit conditions above satisfied.
+
+**Phase 8 complete.** The ranked summary covers every active gap once with distinct-eval and union
+counts, severity, workaround cost, and suggested APIs. The ordering tie at two evals is resolved
+with NumLeanAD ahead of scalar functions because its workaround requires handwritten derivative
+propagation, while the scalar gaps have bounded explicit-operation workarounds. The complete audit
+confirmed the retained entries against the examples and APIs, with historical and resolved cases
+excluded from active counts. `lake build NumLeanAll Tests` and `git diff --check` passed without new
+warnings or dependency compilation.
