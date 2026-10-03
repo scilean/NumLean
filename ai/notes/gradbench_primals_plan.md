@@ -168,7 +168,7 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Severity: needs a workaround
 - Wanted: construct a small fixed-shape packed tensor from computed scalar entries without first creating a boxed `Array`/`Vector`, as in the two-coordinate perspective vector and principal point in `Ba.project`.
 - Exists: `⊞[...]` tensor literals provide convenient construction syntax, but their Float-specialized path builds a boxed Lean array using `lean_mk_empty_array_with_capacity`, `lean_box_float`, and `lean_array_push` before converting it to packed tensor storage. The generated `Ba.project` path showed this allocation twice per observation.
-- Workaround: `Ba.project` initializes each `R^[2]` directly in packed storage. Ht similarly uses direct packed writes throughout its matrix, skinning, and residual path. `Saddle.primal` writes the four runtime output coordinates directly into packed storage. `Particle.chargeDisplacements` writes both runtime charge coordinates directly into packed vectors before computing packed displacements, and `Particle.objective` writes the initial position and velocity directly into packed vectors. The generated `.lake/build/ir/Tests/GradBench/Ht.c` uses packed `lean_float_array_fset` updates and has no whole-payload conversion to `Array`; its specialized Float objective uses direct `double` arithmetic and transcendental calls. The remaining Float boxing in angle-axis is one norm value for `ROps.instDecidableLT` at the global-rotation cutoff, not a per-coordinate cost.
+- Workaround: `Ba.project` initializes each `R^[2]` directly in packed storage. Ht similarly uses direct packed writes throughout its matrix, skinning, and residual path. `Saddle.primal` writes the four runtime output coordinates directly into packed storage. `Particle.chargeDisplacements` writes both runtime charge coordinates directly into packed vectors before computing packed displacements; `Particle.objective` writes the initial position and velocity directly into packed vectors; and `Particle.primal` writes its singleton optimization start and gradient directly into packed storage. The generated `.lake/build/ir/Tests/GradBench/Ht.c` uses packed `lean_float_array_fset` updates and has no whole-payload conversion to `Array`; its specialized Float objective uses direct `double` arithmetic and transcendental calls. The remaining Float boxing in angle-axis is one norm value for `ROps.instDecidableLT` at the global-rotation cutoff, not a per-coordinate cost.
 - Suggested API: add small fixed-shape packed constructors such as `Tensor.of2 (x y : R) : R^[2]` (and analogous common shapes) that write directly to the backend storage without an intermediate boxed array.
 
 ### G11: Validated packed parent hierarchies
@@ -204,8 +204,8 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Severity: needs a workaround
 - Wanted: derive the spatial gradient of `Particle.potential` from its scalar potential for use as the force, differentiate that force with respect to both position and the moving-charge parameter, and differentiate the executed Euler trajectory and terminal interpolation on a fixed crossing schedule, without maintaining separate handwritten formulas.
 - Exists: `ROps` supplies the scalar arithmetic and square root needed to evaluate the potential, and packed tensor dot products provide distances, but the GradBench example has no automatic differentiation operation for producing packed gradients or their directional derivatives.
-- Workaround: `Particle.potentialGradient` in `Tests/GradBench/Particle.lean` hand-writes `-(dM / rM^3 + dF / rF^3)` from the two charge displacements and radii; `Particle.acceleration` returns its negation. `Particle.accelerationSensitivity` hand-writes the derivative of each force term `d/r^3` in direction `u` as `u/r^3 - (3 dot(d,u)/r^5) • d`; it uses `uM = sx + (0,1)` for the moving charge and `uF = sx` for the fixed charge. Thus it combines the position-Jacobian action with the explicit `w` derivative of acceleration, equivalently the needed second and mixed derivatives of the potential. `Particle.objectiveWithDerivative` propagates `sxNext = sx + dt • sv` and, on continuing steps, `svNext = sv + dt • accelerationSensitivity w x sx`, using only the old state on each right-hand side. At crossing it differentiates `tau = -X[1]/v[1]` as `tau' = -(S[1]*v[1] - X[1]*sv[1])/(v[1]*v[1])`, then `z = X[0] + tau*v[0]` as `z' = S[0] + tau'*v[0] + tau*sv[0]`, returning packed `[z*z, 2*z*z']`. Here `X,S` are the proposed position/sensitivity, while `v,sv` are from before the step. The implementation excludes singular charge locations and adds no softening or clipping; the derivative assumes a locally fixed crossing schedule and includes the terminal-time contribution.
-- Suggested API: use NumLeanAD's scalar-to-packed gradient operator (for example `gradient (fun x => potential w x) x`) to replace `Particle.potentialGradient`, then differentiate the resulting acceleration with respect to `x` and `w` and apply the Jacobian to `(sx,1)`. Add forward sensitivity propagation through runtime Euler loops and differentiate the terminal interpolation on the executed branch, with an explicit contract for branch stability; keep the handwritten formulas as independent reference tests.
+- Workaround: `Particle.potentialGradient` in `Tests/GradBench/Particle.lean` hand-writes `-(dM / rM^3 + dF / rF^3)` from the two charge displacements and radii; `Particle.acceleration` returns its negation. `Particle.accelerationSensitivity` hand-writes the derivative of each force term `d/r^3` in direction `u` as `u/r^3 - (3 dot(d,u)/r^5) • d`; it uses `uM = sx + (0,1)` for the moving charge and `uF = sx` for the fixed charge. Thus it combines the position-Jacobian action with the explicit `w` derivative of acceleration, equivalently the needed second and mixed derivatives of the potential. `Particle.objectiveWithDerivative` propagates `sxNext = sx + dt • sv` and, on continuing steps, `svNext = sv + dt • accelerationSensitivity w x sx`, using only the old state on each right-hand side. At crossing it differentiates `tau = -X[1]/v[1]` as `tau' = -(S[1]*v[1] - X[1]*sv[1])/(v[1]*v[1])`, then `z = X[0] + tau*v[0]` as `z' = S[0] + tau'*v[0] + tau*sv[0]`, returning packed `[z*z, 2*z*z']`. Here `X,S` are the proposed position/sensitivity, while `v,sv` are from before the step. `Particle.primal` uses the resulting handwritten `objectiveDerivative` as its one-coordinate packed gradient callback. The implementation excludes singular charge locations and adds no softening or clipping; the derivative assumes a locally fixed crossing schedule and includes the terminal-time contribution.
+- Suggested API: use NumLeanAD's scalar-to-packed gradient operator (for example `gradient (fun x => potential w x) x`) to replace `Particle.potentialGradient`, then differentiate the resulting acceleration with respect to `x` and `w` and apply the Jacobian to `(sx,1)`. Propagate forward sensitivities through runtime Euler loops and differentiate the terminal interpolation on the executed branch, with an explicit contract for branch stability; use the resulting `objectiveDerivative` in `Particle.primal` instead of its handwritten gradient callback. Keep the handwritten formulas as independent reference tests.
 
 ## Phase 1: Conventions and the simple evals [done]
 
@@ -683,7 +683,7 @@ and dense-weight workarounds. These bounded costs do not block the packed Float
 path, so Phase 6 is complete; the earlier generic-scalar-specialization stop
 and API suggestion were unsupported and have been removed.
 
-## Phase 7: Particle and saddle, with hand-written derivatives
+## Phase 7: Particle and saddle, with hand-written derivatives [done]
 
 `saddle` and `particle` (`evals/saddle`, `evals/particle`): gradient descent and the charged
 particle trajectory, with the needed derivatives written by hand (closed forms), so that the
@@ -691,7 +691,7 @@ programs run without AD. They probe iterative optimization loops with stopping c
 nested optimization, and small fixed-size vector algebra. Note in the gap log which derivatives
 had to be written by hand: those are the first targets for NumLeanAD.
 
-Exit criterion: both implemented and tested (or stopped and documented), gaps logged.
+Exit criterion: both implemented and tested (or stopped and documented), gaps logged. Both evals are implemented and tested; the encountered workaround and handwritten derivatives are recorded in G10, G13, and G14.
 
 Shared solver contract: `NumLean.Tests.GradBench.GradientDescent.argmin` in
 `Tests/GradBench/Common.lean` ports `cpp/gradbench/gd.hpp` over an objective,
@@ -789,6 +789,35 @@ up to `6e-6`); for `h=1e-5` it is `1e-7`, accounting for reduced quadratic
 truncation error and roundoff. Synthetic overshoot and exact-contact tests with
 nonzero sensitivities check the interpolation derivative within `1e-12`,
 including nonzero `tau'` when `tau=0`.
+
+`Particle.primal (w0 : R) : R` now calls the shared packed solver from a directly
+constructed length-one vector, using `objective` for values and the handwritten
+`objectiveDerivative` for its packed gradient. Its registered test matches
+`evals/particle/run.py`'s `0.2071918746486116` at `w0=0` within `1e-9`.
+The Phase-7 handwritten derivative targets for NumLeanAD are `Saddle.gradientX`
+and `Saddle.gradientY` in `Tests/GradBench/Saddle.lean`; `Particle.potentialGradient`
+and `Particle.accelerationSensitivity` in `Tests/GradBench/Particle.lean`; the
+Euler sensitivity propagation in `Particle.objectiveWithDerivative`; and the
+terminal intersection derivative in `Particle.intersectionSquaredWithDerivative`.
+The objective derivative callback used by `Particle.primal` depends on the last
+three particle derivatives. G13 and G14 contain these targets, so no duplicate
+gap entries were added.
+
+Generated Float code was reviewed in
+`.lake/build/ir/Tests/GradBench/Saddle.c`,
+`.lake/build/ir/Tests/GradBench/Particle.c`, and
+`.lake/build/ir/Tests/GradBench/Common.c`, following both registered `run`
+functions through their Float solver calls. Runtime coordinates stay in packed
+Float64 arrays, with `lean_float_array_fget`/`lean_float_array_fset` and the
+existing packed tensor operations; the kernels have no per-coordinate boxed
+payloads or whole-payload conversion to `Array`. The Float solver uses direct
+`double` arithmetic for tensor operations and the norm calculation. Inspection
+showed that the generic solver retained higher-order objective and gradient
+callbacks in the loop, so `@[specialize f, specialize grad]` was added locally
+to `argmin`, `argmax`, and `maxValue` in `Common.lean`. This specializes the
+Float gradient path, including the callback used by `Particle.primal`. Scalar
+boxing remains at generic `ROps` comparison and objective callback boundaries;
+it does not box coordinate payloads. No library files were changed.
 
 ## Phase 8: Consolidate the gap log
 

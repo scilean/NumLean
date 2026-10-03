@@ -37,6 +37,7 @@ example : Float^[3] := ⊞[1.0, 2.0, 3.0]
 namespace GradientDescent
 
 /-- Gradient descent matching the shared GradBench C++ solver. -/
+@[specialize f, specialize grad]
 partial def argmin {R : Type} {Rs : Nat → Type} [ROps R]
     [VectorType Rs R] [HasDefaultFlatRepr R Rs] [TensorRingOps Rs R]
     (f : R^[n] → R) (grad : R^[n] → R^[n]) (start : R^[n]) : R^[n] := Id.run do
@@ -67,12 +68,14 @@ partial def argmin {R : Type} {Rs : Nat → Type} [ROps R]
   return x
 
 /-- Gradient-ascent counterpart of `argmin`. -/
+@[specialize f, specialize grad]
 def argmax {R : Type} {Rs : Nat → Type} [ROps R]
     [VectorType Rs R] [HasDefaultFlatRepr R Rs] [TensorRingOps Rs R]
     (f : R^[n] → R) (grad : R^[n] → R^[n]) (start : R^[n]) : R^[n] :=
   argmin (fun x => -f x) (fun x => -grad x) start
 
 /-- Evaluate an objective at its gradient-descent argmax. -/
+@[specialize f, specialize grad]
 def maxValue {R : Type} {Rs : Nat → Type} [ROps R]
     [VectorType Rs R] [HasDefaultFlatRepr R Rs] [TensorRingOps Rs R]
     (f : R^[n] → R) (grad : R^[n] → R^[n]) (start : R^[n]) : R :=

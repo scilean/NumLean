@@ -189,6 +189,20 @@ def objectiveDerivative {R : Type} {Rs : Nat → Type} [ROps R]
     [TensorType Rs] [Inhabited R]
     (w : R) : R := (objectiveWithDerivative w)[1]
 
+/-- Minimize the particle objective from the supplied parameter using its handwritten gradient. -/
+def primal {R : Type} {Rs : Nat → Type} [ROps R]
+    [VectorType Rs R] [HasDefaultFlatRepr R Rs] [TensorRingOps Rs R]
+    [TensorType Rs] [Inhabited R]
+    (w0 : R) : R := Id.run do
+  let mut start : R^[1] := 0
+  start[0] := w0
+  let gradient := fun w : R^[1] => Id.run do
+    let mut result : R^[1] := 0
+    result[0] := objectiveDerivative w[0]
+    return result
+  let optimum := GradientDescent.argmin (fun w => objective w[0]) gradient start
+  return optimum[0]
+
 /-- Independent scalar trajectory for validation of values and crossing-step counts.
 
 This deliberately uses neither the packed Euler step nor the force/interpolation
@@ -290,6 +304,9 @@ def run : IO Unit := do
 
   checkApprox "particle objective(w=0)" 1e-10 (objective 0) 3.1990790025082054
   checkApprox "particle objective(w=0.1)" 1e-10 (objective 0.1) 1.1717792850669106
+
+  -- GradBench evals/particle/run.py reference for the optimized parameter.
+  checkApprox "particle primal(w0=0)" 1e-9 (primal 0) 0.2071918746486116
 
   let sxTerminal : Float^[2] := ⊞[0.4, 0.6]
   let svTerminal : Float^[2] := ⊞[-0.2, 0.5]
