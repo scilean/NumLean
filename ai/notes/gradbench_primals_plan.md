@@ -675,6 +675,20 @@ had to be written by hand: those are the first targets for NumLeanAD.
 
 Exit criterion: both implemented and tested (or stopped and documented), gaps logged.
 
+Shared solver contract: `NumLean.Tests.GradBench.GradientDescent.argmin` in
+`Tests/GradBench/Common.lean` ports `cpp/gradbench/gd.hpp` over an objective,
+explicit gradient, and packed `R^[n]` starting vector. It evaluates objective
+and gradient initially, starts with `eta = 1/100000` and zero accepted steps,
+stops on gradient norm `≤ 1/100000`, doubles eta and resets the accepted-step
+counter at ten accepted steps without a trial, and otherwise forms
+`x - eta • grad`. A displacement norm `≤ 1/100000` returns the current iterate.
+Only strict objective improvement is accepted; acceptance recomputes the
+gradient and increments the counter, while rejection halves eta and resets the
+counter without changing the current iterate or cached objective/gradient.
+The loop is partial so stopping remains governed by those runtime criteria,
+without an arbitrary iteration cap or convergence proof. `argmax` negates both
+callbacks and `maxValue` evaluates the original objective at that result.
+
 ## Phase 8: Consolidate the gap log
 
 Go through the gap log as a whole: merge duplicates, check each entry against the current code

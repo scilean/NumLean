@@ -72,4 +72,5 @@ def main : IO Unit := do
   NumLean.Tests.GradBench.Lstm.run
   NumLean.Tests.GradBench.Ba.run
   NumLean.Tests.GradBench.Ht.run
+  NumLean.Tests.GradBench.GradientDescent.run
   IO.println "tests done!"
