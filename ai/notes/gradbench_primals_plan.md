@@ -442,7 +442,10 @@ phase (packed 3D cross product); G10 records the missing no-boxing constructor A
 runtime-coordinate tensors, with `Ba.project` using direct writes as its workaround. The radial
 distortion, weighted residuals, and indexed objective use existing scalar, packed tensor, view,
 and lookup facilities. The full phase is implemented and tested, with no outstanding stop or
-unlogged API gap.
+unlogged API gap. The final `Ba.project` Float path writes its four runtime coordinates directly
+to packed storage; generated C has no boxed-array construction calls. Gate verification passes
+`lake build NumLeanAll Tests`, `lake exe tests`, and `git diff --check`, without new warnings or
+dependency rebuilds. The existing library API remains unchanged.
 
 ## Phase 6: Hand tracking
 
