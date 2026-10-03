@@ -150,7 +150,7 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Severity: needs a workaround
 - Wanted: a generic scalar operation `tanh : R → R` available to the LSTM primal.
 - Exists: `ROps` in `NumLean/Interfaces/Algebra/RCLike/Basic.lean` provides `exp` but no hyperbolic tangent.
-- Workaround: `Lstm.lstmModel` in `Tests/GradBench/Lstm.lean` takes `(tanh : R → R)` explicitly and uses it for the change gate and new-cell output; `Lstm.run` instantiates it with `Float.tanh`.
+- Workaround: `Lstm.lstmModel`, `Lstm.lstmPredict`, and `Lstm.objective` in `Tests/GradBench/Lstm.lean` take `(tanh : R → R)` explicitly and thread it through the change gate and new-cell output; `Lstm.run` instantiates it with `Float.tanh`.
 - Suggested API: add `tanh : R → R` to an operation-only scalar class such as `ROps`, with any mathematical laws in a separate lawful class.
 
 ## Phase 1: Conventions and the simple evals [done]
@@ -267,7 +267,7 @@ API changed. The full objective and its independent checks are complete; no pend
 claim remains. Verification: `lake build NumLeanAll Tests` and `lake exe tests` pass without new
 warnings or dependency rebuilds.
 
-## Phase 4: LSTM
+## Phase 4: LSTM [done]
 
 `lstm` (`objective`: the multi-layer LSTM over a text sequence of `evals/lstm`, with its
 `main_params`/`extra_params` layout and the log-softmax loss). It probes slicing a flat parameter
@@ -275,6 +275,15 @@ vector into named blocks, sigmoid/tanh, layers and time steps as loops with stat
 reductions.
 
 Exit criterion: implemented and tested (or stopped and documented), gaps logged.
+
+Supported domain: `b > 0` and `c > 1` are explicit objective preconditions. Sequence entries
+are the eval's bit-vector targets; the implementation does not runtime-check that values are 0
+or 1. Parameters and initial state have exactly the flat lengths in the objective signature,
+scalars use `ROps` with `tanh` supplied explicitly, and `[TensorType Rs]` is needed for packed
+`View.extract` row copies. No positive-layer precondition is imposed.
+Parameter/state/sequence layout helpers use zero-copy `Tensor.reshape`. Each time step extracts
+its input and target rows with `.toView.extract`, which copies those two width-`b` rows; only the
+current state bank is retained, with no state history.
 
 Initial layout probe: `Tests/GradBench/Lstm.lean` reinterprets packed vectors with zero-copy
 `Tensor.reshape`: main parameters use `[layer, weight-or-bias, forget/ingate/outgate/change,
@@ -313,6 +322,31 @@ Augmented reduction probe: `Lstm.logSumExpPlusTwo` reuses `Lse.maxValue` and `Ls
 (G2/G3), and shifts the additive constant as `2 * exp (-a)` along with each logit. Independent
 references check two zero logits against `log 4`, `[1000, 999]` against
 `1000 + log(1 + exp(-1))`, and `[-1000, -1001]` against `log 2`; all remain finite.
+
+Sequence objective: `Lstm.objective` reshapes the four flat inputs once, predicts from each input
+row, threads state to the next time step, and sums every target bit times its corresponding
+augmented log-softmax value. It negates and divides by `b * (c - 1)`, the number of target
+coordinates. The hand case has one and two set bits in its two target rows and gives
+`3 * log(4) / 4`. The full `l = b = 2`, `c = 3` fixture is checked against the independent Python
+math evaluation `1.289278072939781`; evaluating again from the same initial-state tensor returns
+the same objective. Existing checks cover both layer/time recurrence, all state rows, scaling,
+and the additive-two normalizer. Row extraction copies as described above; no further slice,
+map/zip, or state-history gap was found. G2/G3 and G4/G8 remain the applicable workarounds; no
+duplicate gap entry is added. `lake build NumLeanAll Tests` and `lake exe tests` pass without new
+warnings or dependency rebuilds.
+
+Completed:
+- [x] `Tests/GradBench/Lstm.lean` implements generic parameter/state/sequence reshapes,
+  `sigmoid`, one-layer `lstmModel`, stateful multi-layer `lstmPredict`, stable
+  `logSumExpPlusTwo`, and the full next-entry `objective`.
+- [x] `Lstm.run` covers every packed layout offset, named slices, an asymmetric single-layer
+  update, two successive multi-layer predictions, augmented log-sum-exp edge cases, the hand
+  next-entry case, the independent full objective reference, and repeat evaluation from the same
+  initial state. The module is imported and run by `Tests.lean`.
+- [x] G2/G3 record LSTM's reuse of the LSE max and fused exponential-sum scans. G4 records the
+  generic compound-index elaboration workaround, and G8 records explicit generic tanh. No other
+  gap was needed. `lake build NumLeanAll Tests` and `lake exe tests` pass without new warnings or
+  dependency rebuilds.
 
 ## Phase 5: Bundle adjustment
 

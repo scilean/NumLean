@@ -120,6 +120,33 @@ def lstmPredict {R : Type} {Rs : Nat → Type}
       (Tensor.get working coord * outputWeight + outputBias)
   return (logits, stateBank)
 
+/-- Average next-entry cross-entropy for the reference's augmented log-softmax. -/
+def objective {R : Type} {Rs : Nat → Type}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs] [TensorType Rs]
+    (tanh : R → R) (mainParams : R^[l * 8 * b]) (extraParams : R^[3 * b])
+    (initialState : R^[l * 2 * b]) (sequence : R^[c * b])
+    (hb : 0 < b) (hc : 1 < c) : R := Id.run do
+  let _ : Inhabited R := ⟨0⟩
+  let main := reshapeMainParams mainParams
+  let extra := reshapeExtraParams extraParams
+  let mut stateBank := reshapeState initialState
+  let sequenceRows := reshapeSequence sequence
+  let mut total : R := 0
+  for_all_fast ht : t in 0...(c - 1) do
+    have htLt : t < c - 1 := (Std.Rco.mem_iff.mp ht).2
+    have htNextLt : t + 1 < c := by omega
+    let input : R^[b] := (sequenceRows[t, :]&).toView.extract
+    let (logits, nextState) := lstmPredict tanh main extra stateBank input
+    stateBank := nextState
+    let targets : R^[b] := (sequenceRows[t + 1, :]&).toView.extract
+    let normalizer := logSumExpPlusTwo logits hb
+    for_all_fast hi : i in 0...b do
+      have hiLt : i < b := (Std.Rco.mem_iff.mp hi).2
+      let coord : Fin b := ⟨i, hiLt⟩
+      total := total + Tensor.get targets coord *
+        (Tensor.get logits coord - normalizer)
+  return -total / ((b * (c - 1) : Nat) : R)
+
 /-- Check one hidden/cell row in the fixed width-two prediction fixture. -/
 def checkStateRow (name : String) (state : Float^[2, 2, 2])
     (layer row : Fin 2) (expected0 expected1 : Float) : IO Unit := do
@@ -289,5 +316,34 @@ def run : IO Unit := do
     0.1031359016392968 (-0.03591699795165005)
   checkStateRow "prediction 2 layer 1 cell" predictState2 1 1
     0.19033767822643355 (-0.06542961858654295)
+
+  let zeroMain : Float^[1 * 8 * 2] := 0
+  let zeroExtra : Float^[3 * 2] := 0
+  let zeroState : Float^[1 * 2 * 2] := 0
+  let bitSequence : Float^[3 * 2] := ⊞[0.0, 0, 1, 0, 1, 1]
+  -- Three one-bits each contribute log(4); averaging over 2 coordinates x 2 steps.
+  checkApprox "objective hand next-entry bits" 1e-12
+    (objective Float.tanh zeroMain zeroExtra zeroState bitSequence (by omega) (by omega))
+    (3 * Float.log 4 / 4)
+
+  let objectiveMain : Float^[2 * 8 * 2] :=
+    ⊞[0.2, -0.3, 0.4, 0.5, -0.6, 0.7, 0.8, -0.9,
+       0.1, -0.2, 0.3, -0.4, 0.5, -0.6, 0.7, -0.8,
+       -0.15, 0.25, 0.35, -0.45, 0.55, -0.65, -0.75, 0.85,
+       -0.05, 0.15, -0.25, 0.35, -0.45, 0.55, -0.65, 0.75]
+  let objectiveExtra : Float^[3 * 2] := ⊞[1.1, -0.9, 0.7, -1.2, 0.2, -0.3]
+  let objectiveState : Float^[2 * 2 * 2] :=
+    ⊞[0.2, -0.1, 0.3, -0.4, -0.3, 0.4, -0.2, 0.1]
+  let objectiveSequence : Float^[3 * 2] := ⊞[1.0, 0, 0, 1, 1, 1]
+  -- Independent Python math evaluation of the C++ equations gives 1.289278072939781.
+  let objectiveResult := objective Float.tanh objectiveMain objectiveExtra objectiveState
+    objectiveSequence (by omega) (by omega)
+  checkApprox "objective full independent Python reference" 1e-12 objectiveResult
+    1.289278072939781
+  -- objective is pure: evaluating again starts from the same supplied initial state.
+  checkApprox "objective repeated from initial state" 1e-12
+    (objective Float.tanh objectiveMain objectiveExtra objectiveState objectiveSequence
+      (by omega) (by omega))
+    objectiveResult
 
 end NumLean.Tests.GradBench.Lstm
