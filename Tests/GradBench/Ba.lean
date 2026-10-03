@@ -73,6 +73,57 @@ def computeReprojError {R : Type} {Rs : Nat → Type}
 def computeZachWeightError {R : Type} [RingOps R] (weight : R) : R :=
   1 - weight * weight
 
+/-- The packed residual buffers returned by the BA objective. -/
+structure ObjectiveOutput {R : Type} {Rs : Nat → Type}
+    [VectorType Rs R] [HasDefaultFlatRepr R Rs] (p : Nat) where
+  /-- Row-major observation residuals: `e₀x, e₀y, e₁x, e₁y, ...`. -/
+  reprojErr : R^[p, 2]
+  /-- One Zach weight residual per observation, in observation order. -/
+  wErr : R^[p]
+
+/-- Evaluate each observation using its packed camera and point lookup maps.
+
+Only the selected camera, point, and feature rows are copied for the current observation;
+no observation-sized bank of gathered cameras or points is built.
+-/
+def objective {R : Type} {Rs : Nat → Type}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    [TensorRingOps Rs R] [TensorType Rs] [Inhabited R]
+    {n m p : Nat}
+    (cameras : R^[n, 11]) (points : R^[m, 3]) (weights : R^[p])
+    (cameraObs : Tensor.LookupMap p n) (pointObs : Tensor.LookupMap p m)
+    (features : R^[p, 2]) : ObjectiveOutput (R := R) p := Id.run do
+  let mut reprojErr : R^[p, 2] := 0
+  let mut wErr : R^[p] := 0
+  for_all_fast hi : i in 0...p do
+    have hip : i < p := by
+      simp only [Std.Rco.mem_iff] at hi
+      exact hi.2
+    let camera := (cameras[(cameraObs.get ⟨i, hip⟩), :]&).toView.extract
+    let point := (points[(pointObs.get ⟨i, hip⟩), :]&).toView.extract
+    let feature := (features[i, :]&).toView.extract
+    let residual := computeReprojError camera point weights[i] feature
+    reprojErr[(i, 0)] := residual[0]
+    reprojErr[(i, 1)] := residual[1]
+    wErr[i] := computeZachWeightError weights[i]
+  return { reprojErr, wErr }
+
+def checkedLookupMap {m n : Nat} (table : USizeArray) : IO (Tensor.LookupMap m n) :=
+  match Tensor.LookupMap.mk? m n table with
+  | some map => pure map
+  | none => throw <| IO.userError "invalid packed GradBench lookup map"
+
+/-- Assert elementwise approximate equality of packed Float matrices. -/
+def checkMatrixApprox (name : String) (tolerance : Float)
+    (xs ys : Float^[m, n]) : IO Unit := do
+  let mut i := 0
+  while hi : i < m do
+    let mut j := 0
+    while hj : j < n do
+      checkApprox s!"{name}[{i},{j}]" tolerance xs[(i, j)] ys[(i, j)]
+      j := j + 1
+    i := i + 1
+
 def run : IO Unit := do
   let e₀ : Float^[3] := ⊞[1.0, 0.0, 0.0]
   let e₁ : Float^[3] := ⊞[0.0, 1.0, 0.0]
@@ -141,5 +192,42 @@ def run : IO Unit := do
   checkApprox "weight residual at 0.5" 1e-12 (computeZachWeightError (0.5 : Float)) 0.75
   checkApprox "weight residual at 1" 1e-12 (computeZachWeightError (1.0 : Float)) 0.0
   checkApprox "weight residual at -2" 1e-12 (computeZachWeightError (-2.0 : Float)) (-3.0)
+
+  let cameras : Float^[2, 11] :=
+    ⊞[[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.7, -0.2, 0.3, 0.05, -0.002],
+      [0.1, -0.15, 0.2, -0.5, 0.25, 0.3, 2.1, 0.4, -0.3, -0.03, 0.004]]
+  let points : Float^[3, 3] :=
+    ⊞[[1.0, 2.0, 5.0], [-2.0, 1.0, 7.0], [0.5, -1.0, 4.0]]
+  let weights : Float^[5] := ⊞[0.8, -0.5, 0.0, 1.2, -0.75]
+  let features : Float^[5, 2] :=
+    ⊞[[0.1, -0.2], [0.4, 0.9], [-1.0, 0.5], [0.6, -0.7], [-0.3, 1.2]]
+  -- Checked packed maps have nonmonotone repeated indices in observation order.
+  let cameraObs : Tensor.LookupMap 5 2 ← checkedLookupMap
+    (m := 5) (n := 2) (USizeArray.mk #[1, 0, 1, 0, 1])
+  let pointObs : Tensor.LookupMap 5 3 ← checkedLookupMap
+    (m := 5) (n := 3) (USizeArray.mk #[2, 0, 1, 2, 0])
+  let objectiveOutput := objective cameras points weights cameraObs pointObs features
+  -- Independent Python math reference: direct Rodrigues matrices, perspective division,
+  -- radial distortion, focal/principal transform, then signed weighted residuals.
+  let expectedReproj : Float^[5, 2] :=
+    ⊞[[0.56281417961706, -0.735624373695106],
+      [0.1283136, -0.0433728], [0.0, 0.0],
+      [-0.7040070190429687, 0.6880140380859374],
+      [-0.6644958590545712, 0.6679477728132457]]
+  let expectedWeight : Float^[5] := ⊞[0.36, 0.75, 1.0, -0.44, 0.4375]
+  checkMatrixApprox "heterogeneous objective reprojection reference" 1e-12
+    objectiveOutput.reprojErr expectedReproj
+  checkVectorApprox "heterogeneous objective weight reference" 1e-12
+    objectiveOutput.wErr expectedWeight
+
+  let emptyWeights : Float^[0] := 0
+  let emptyFeatures : Float^[0, 2] := 0
+  let emptyCameraObs : Tensor.LookupMap 0 2 ← checkedLookupMap
+    (m := 0) (n := 2) (USizeArray.mk #[])
+  let emptyPointObs : Tensor.LookupMap 0 3 ← checkedLookupMap
+    (m := 0) (n := 3) (USizeArray.mk #[])
+  let emptyOutput := objective cameras points emptyWeights emptyCameraObs emptyPointObs emptyFeatures
+  checkMatrixApprox "zero-observation reprojection output" 0 emptyOutput.reprojErr (0 : Float^[0, 2])
+  checkVectorApprox "zero-observation weight output" 0 emptyOutput.wErr (0 : Float^[0])
 
 end NumLean.Tests.GradBench.Ba

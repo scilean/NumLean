@@ -362,7 +362,7 @@ Completed:
   retaining the generic explicit-operation interface. No other gap was needed. `lake build
   NumLeanAll Tests` and `lake exe tests` pass without new warnings or dependency rebuilds.
 
-## Phase 5: Bundle adjustment
+## Phase 5: Bundle adjustment [done]
 
 `ba` (`objective`: reprojection errors of all observations and the weight errors of
 `evals/ba`, with Rodrigues rotation, radial distortion, camera/point gathering by observation
@@ -403,6 +403,32 @@ Completed:
   checks at `0`, `0.5`, `1`, and `-2` produce `1`, `0.75`, `0`, and `-3`, respectively. These
   helpers use the existing projection and packed vector scalar operations; no additional API
   friction or gap was encountered. All checks use absolute tolerance `1e-12`.
+- [x] `Ba.ObjectiveOutput` and generic `Ba.objective` return packed reprojection and weight
+  residuals in observation order. The reprojection matrix is row-major `[e₀x,e₀y,e₁x,e₁y,…]`,
+  equivalent to Ceres' length-`2p` buffer. Each loop iteration selects camera and point rows via
+  the checked `LookupMap.get` values, extracts only those rows and the feature row, then writes
+  directly to the two packed outputs; no gathered camera/point banks or per-element boxed arrays
+  are materialized. Tests use packed maps validated by `LookupMap.mk?` and a five-observation
+  fixture over two distinct cameras and three distinct points, with nonmonotone repeated indices,
+  distinct features, mixed weights, zero/nonzero rotations, and nonzero radial coefficients. Every
+  output entry is compared at absolute tolerance `1e-12` against independent Python `math`
+  calculations using Rodrigues matrices, perspective division, radial distortion, and the stated
+  camera transform. The `p = 0` case returns empty typed outputs. Supported inputs have lookup-map
+  bounds guaranteed by `LookupMap`, and every observation's rotated point must have nonzero depth;
+  no depth clipping or epsilon is applied. The existing G9 cross-product workaround and the small
+  row-extraction copies with `[TensorType Rs]`/`[Inhabited R]` are the only recorded frictions;
+  `LookupMap`, `Tensor.gather`, and packed block-copy APIs already exist, and this objective needs
+  no observation-bank gather. No new gap was found. `lake build NumLeanAll Tests` and `lake exe
+  tests` pass without new warnings or dependency rebuilds.
+
+Phase-5 decisions: keep cameras (`R^[n,11]`), points (`R^[m,3]`), features (`R^[p,2]`), and both
+outputs in packed row-major tensor storage, with lookup columns represented by `Tensor.LookupMap`.
+Process observations one at a time and copy only the selected small camera, point, and feature
+rows. The supported domain requires nonzero rotated depth for each observed projection; lookup
+maps enforce source bounds. G9 remains the only missing mathematical API identified in this phase
+(packed 3D cross product); the projection, radial distortion, weighted residuals, and indexed
+objective use existing scalar, packed tensor, view, and lookup facilities. The full phase is
+implemented and tested, with no outstanding stop or unlogged API gap.
 
 ## Phase 6: Hand tracking
 
