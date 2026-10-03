@@ -601,6 +601,23 @@ that exercises a local finger rotation and global transform. The typed `p=0`
 case returns an empty residual matrix. LookupMap bounds and packed scalar
 indexing suffice directly, so no gather or indexing gap was encountered.
 
+Complicated-objective probe: `Ht.Triangles t v` stores the three triangle
+vertex columns as checked `Tensor.LookupMap t v` values. `Ht.complicatedResiduals`
+uses the observation-to-triangle map, reads the three checked vertices, applies
+the coefficients `u0`, `u1`, and `1-u0-u1` directly, and subtracts the
+prediction from the data point without clamping or normalization.
+`Ht.Correspondences` is a typed sum of simple vertex lookups and complicated
+triangle lookups plus `us`; `Ht.objective` dispatches to the matching path, and
+each path prepares the posed mesh once. These variants capture GradBench's
+empty-`us` simple versus nonempty-`us` complicated distinction. Parsing JSON
+into these types remains outside this phase. Tests cover distinct vertices,
+repeated nonmonotone triangle indices, all three barycentric corners, an
+interior sample, out-of-simplex coefficients, empty observations, and the
+standard 22-bone end-to-end model. Independent residual matrices confirm
+observation-major ordering and signs for both direct complicated evaluation
+and dispatch. The existing checked LookupMap reads enforce triangle and vertex
+bounds; no new gather gap was found.
+
 ## Phase 7: Particle and saddle, with hand-written derivatives
 
 `saddle` and `particle` (`evals/saddle`, `evals/particle`): gradient descent and the charged

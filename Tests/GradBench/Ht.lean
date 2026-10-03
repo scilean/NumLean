@@ -254,6 +254,19 @@ def getSkinnedVertexPositions {R : Type} {Rs : Nat → Type} {b v : Nat}
     return applyGlobalTransform pose positions
   return positions
 
+/-- Three packed per-triangle vertex lookup columns. -/
+structure Triangles (t v : Nat) where
+  vertex0 : Tensor.LookupMap t v
+  vertex1 : Tensor.LookupMap t v
+  vertex2 : Tensor.LookupMap t v
+
+/-- Simple vertex or barycentric triangle correspondences for the two HT variants. -/
+inductive Correspondences (R : Type) {Rs : Nat → Type} (p v : Nat)
+    [VectorType Rs R] [HasDefaultFlatRepr R Rs] where
+  | simple (vertices : Tensor.LookupMap p v) : Correspondences R p v
+  | complicated {t : Nat} (trianglesForObservation : Tensor.LookupMap p t)
+      (triangles : Triangles t v) (us : R^[p, 2]) : Correspondences R p v
+
 /-- Compute observation-major residuals from a packed vertex-position bank. -/
 def simpleResiduals {R : Type} {Rs : Nat → Type} {p v : Nat}
     [RingOps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
@@ -267,6 +280,32 @@ def simpleResiduals {R : Type} {Rs : Nat → Type} {p v : Nat}
     while hcoord : coordinate < 3 do
       residuals[(observation, coordinate)] :=
         points[(observation, coordinate)] - positions[(coordinate, vertex.val)]
+      coordinate := coordinate + 1
+    observation := observation + 1
+  return residuals
+
+/-- Interpolate triangle vertices with the reference's unmodified barycentric coefficients. -/
+def complicatedResiduals {R : Type} {Rs : Nat → Type} {p v t : Nat}
+    [RingOps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    (positions : R^[3, v]) (triangles : Triangles t v)
+    (trianglesForObservation : Tensor.LookupMap p t) (us : R^[p, 2])
+    (points : R^[p, 3]) : R^[p, 3] := Id.run do
+  let mut residuals : R^[p, 3] := 0
+  let mut observation := 0
+  while hobs : observation < p do
+    let triangle := trianglesForObservation.get ⟨observation, hobs⟩
+    let vertex0 := triangles.vertex0.get triangle
+    let vertex1 := triangles.vertex1.get triangle
+    let vertex2 := triangles.vertex2.get triangle
+    let u0 := us[(observation, 0)]
+    let u1 := us[(observation, 1)]
+    let u2 := 1 - u0 - u1
+    let mut coordinate := 0
+    while hcoord : coordinate < 3 do
+      let predicted := u0 * positions[(coordinate, vertex0.val)] +
+        u1 * positions[(coordinate, vertex1.val)] +
+        u2 * positions[(coordinate, vertex2.val)]
+      residuals[(observation, coordinate)] := points[(observation, coordinate)] - predicted
       coordinate := coordinate + 1
     observation := observation + 1
   return residuals
@@ -311,6 +350,28 @@ def objectiveSimple {R : Type} {Rs : Nat → Type} {b v p : Nat}
   let positions := getSkinnedVertexPositions model pose true
   return simpleResiduals positions correspondences points
 
+/-- Evaluate the complicated hand objective with barycentric triangle samples. -/
+def objectiveComplicated {R : Type} {Rs : Nat → Type} {b v p t : Nat}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    [TensorRingOps Rs R] [TensorType Rs]
+    (theta : R^[26]) (model : Model R b v) (hb : 21 ≤ b)
+    (triangles : Triangles t v) (trianglesForObservation : Tensor.LookupMap p t)
+    (us : R^[p, 2]) (points : R^[p, 3]) : R^[p, 3] := Id.run do
+  let pose := toPoseParams theta hb
+  let positions := getSkinnedVertexPositions model pose true
+  return complicatedResiduals positions triangles trianglesForObservation us points
+
+/-- Dispatch to simple vertex correspondences or complicated barycentric correspondences. -/
+def objective {R : Type} {Rs : Nat → Type} {b v p : Nat}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    [TensorRingOps Rs R] [TensorType Rs]
+    (theta : R^[26]) (model : Model R b v) (hb : 21 ≤ b)
+    (correspondences : Correspondences R p v) (points : R^[p, 3]) : R^[p, 3] :=
+  match correspondences with
+  | .simple vertices => objectiveSimple theta model hb vertices points
+  | .complicated trianglesForObservation triangles us =>
+      objectiveComplicated theta model hb triangles trianglesForObservation us points
+
 def checkMatrix4 (name : String) (tolerance : Float)
     (actual expected : Float^[4, 4]) : IO Unit := do
   let mut i := 0
@@ -334,6 +395,17 @@ def checkTransformBank {b : Nat} (name : String) (tolerance : Float)
         j := j + 1
       i := i + 1
     bone := bone + 1
+
+def checkResidualMatrix {p : Nat} (name : String) (tolerance : Float)
+    (actual expected : Float^[p, 3]) : IO Unit := do
+  let mut observation := 0
+  while ho : observation < p do
+    let mut coordinate := 0
+    while hc : coordinate < 3 do
+      checkApprox s!"{name}[{observation},{coordinate}]" tolerance
+        actual[(observation, coordinate)] expected[(observation, coordinate)]
+      coordinate := coordinate + 1
+    observation := observation + 1
 
 def checkedParentMap {b : Nat} (table : USizeArray) : IO (ParentMap b) :=
   match ParentMap.mk? b table with
@@ -509,14 +581,42 @@ def runSimpleObjective : IO Unit := do
     [-1.75, 1.0, 0.25], [1.0, -2.0, 1.0],
     [1.25, -1.0, -0.75], [-2.0, -1.0, -2.0]]
   let actualObjective := objectiveSimple theta model (by omega) endToEndMap observations
-  let mut row := 0
-  while hrow : row < 4 do
-    let mut col := 0
-    while hcol : col < 3 do
-      checkApprox s!"22-bone simple objective [{row},{col}]" 1e-12
-        actualObjective[(row, col)] expectedObjective[(row, col)]
-      col := col + 1
-    row := row + 1
+  checkResidualMatrix "22-bone simple objective" 1e-12 actualObjective expectedObjective
+  let simpleDispatch := objective theta model (by omega)
+    (Correspondences.simple endToEndMap) observations
+  checkResidualMatrix "simple objective dispatch" 1e-12 simpleDispatch expectedObjective
+
+  let vertex0 ← checkedLookupMap (USizeArray.mk #[2, 1])
+  let vertex1 ← checkedLookupMap (USizeArray.mk #[0, 2])
+  let vertex2 ← checkedLookupMap (USizeArray.mk #[1, 0])
+  let triangles : Triangles 2 3 := { vertex0, vertex1, vertex2 }
+  let triangleLookup : Tensor.LookupMap 5 2 ← checkedLookupMap
+    (USizeArray.mk #[1, 0, 1, 0, 1])
+  let us : Float^[5, 2] := ⊞[
+    [1.0, 0.0], [0.0, 1.0], [0.0, 0.0],
+    [0.3333333333333333, 0.3333333333333333], [1.5, 0.5]]
+  let trianglePoints : Float^[5, 3] := ⊞[
+    [0.0, 0.0, 0.0], [10.0, 0.0, 4.0], [2.0, 3.0, 1.0],
+    [5.0, 2.0, 0.0], [-3.0, 1.0, 7.0]]
+  -- Independent barycentric arithmetic on the hand-calculated posed mesh
+  -- [v0=(8,-1,4), v1=(14,-4,2), v2=(11.75,1,.75)]. The three corners,
+  -- interior point, and out-of-simplex coefficients distinguish all weights.
+  let meshPositions : Float^[3, 3] := ⊞[
+    [8.0, 14.0, 11.75], [-1.0, -4.0, 1.0], [4.0, 2.0, 0.75]]
+  let expectedComplicated : Float^[5, 3] := ⊞[
+    [-14.0, 4.0, -2.0], [2.0, 1.0, 0.0], [-6.0, 4.0, -3.0],
+    [-6.25, 3.3333333333333335, -2.25], [-21.875, 5.5, 7.625]]
+  checkResidualMatrix "barycentric helper" 1e-12
+    (complicatedResiduals meshPositions triangles triangleLookup us trianglePoints)
+    expectedComplicated
+  let complicated := objectiveComplicated theta model (by omega)
+    triangles triangleLookup us trianglePoints
+  checkResidualMatrix "22-bone complicated objective" 1e-12
+    complicated expectedComplicated
+  let complicatedDispatch := objective theta model (by omega)
+    (Correspondences.complicated triangleLookup triangles us) trianglePoints
+  checkResidualMatrix "complicated objective dispatch" 1e-12
+    complicatedDispatch expectedComplicated
 
   let noObservations : Tensor.LookupMap 0 3 ← checkedLookupMap (USizeArray.mk #[])
   let noPoints : Float^[0, 3] := 0
@@ -524,6 +624,15 @@ def runSimpleObjective : IO Unit := do
     objectiveSimple theta model (by omega) noObservations noPoints
   check "simple objective empty result is typed and empty"
     (emptyOutput.data.data.size == 0)
+  let noTriangleObservations : Tensor.LookupMap 0 2 ←
+    checkedLookupMap (USizeArray.mk #[])
+  let noUs : Float^[0, 2] := 0
+  let emptyComplicated : Float^[0, 3] := objectiveComplicated theta model (by omega)
+    triangles noTriangleObservations noUs noPoints
+  let emptyDispatched : Float^[0, 3] := objective theta model (by omega)
+    (Correspondences.complicated noTriangleObservations triangles noUs) noPoints
+  check "complicated objective empty result is typed and empty"
+    (emptyComplicated.data.data.size == 0 && emptyDispatched.data.data.size == 0)
 
 def runHierarchy : IO Unit := do
   -- Reference parents [-1, 0, -1, 0, 1, 2]: bone 0 branches to 1 and 3,
