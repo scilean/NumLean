@@ -202,10 +202,10 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Seen in: `particle`
 - Kind: missing API
 - Severity: needs a workaround
-- Wanted: derive the spatial gradient of `Particle.potential` from its scalar potential for use as the force, without maintaining a separate handwritten formula.
-- Exists: `ROps` supplies the scalar arithmetic and square root needed to evaluate the potential, and packed tensor dot products provide distances, but the GradBench example has no automatic differentiation operation for producing a packed gradient.
-- Workaround: `Particle.potentialGradient` in `Tests/GradBench/Particle.lean` hand-writes `-(dM / rM^3 + dF / rF^3)` from the two charge displacements and radii; `Particle.acceleration` returns its negation. The implementation excludes the singular charge locations and adds no softening or clipping.
-- Suggested API: use NumLeanAD's scalar-to-packed gradient operator (for example `gradient (fun x => potential w x) x`) to replace `Particle.potentialGradient`; keep the closed form as an independent reference test.
+- Wanted: derive the spatial gradient of `Particle.potential` from its scalar potential for use as the force, and differentiate that force with respect to both position and the moving-charge parameter, without maintaining separate handwritten formulas.
+- Exists: `ROps` supplies the scalar arithmetic and square root needed to evaluate the potential, and packed tensor dot products provide distances, but the GradBench example has no automatic differentiation operation for producing packed gradients or their directional derivatives.
+- Workaround: `Particle.potentialGradient` in `Tests/GradBench/Particle.lean` hand-writes `-(dM / rM^3 + dF / rF^3)` from the two charge displacements and radii; `Particle.acceleration` returns its negation. `Particle.accelerationSensitivity` hand-writes the derivative of each force term `d/r^3` in direction `u` as `u/r^3 - (3 dot(d,u)/r^5) • d`; it uses `uM = sx + (0,1)` for the moving charge and `uF = sx` for the fixed charge. Thus it combines the position-Jacobian action with the explicit `w` derivative of acceleration, equivalently the needed second and mixed derivatives of the potential. The implementation excludes the singular charge locations and adds no softening or clipping.
+- Suggested API: use NumLeanAD's scalar-to-packed gradient operator (for example `gradient (fun x => potential w x) x`) to replace `Particle.potentialGradient`, then differentiate the resulting acceleration with respect to `x` and `w` and apply the Jacobian to `(sx,1)`; keep the handwritten formulas as independent reference tests.
 
 ## Phase 1: Conventions and the simple evals [done]
 
@@ -732,6 +732,18 @@ recorded in G14 and the first target for replacement by a future automatic
 scalar-to-packed gradient API. Tests compare independent scalar references at
 three nonsingular points, including nonzero `w`, and check the required
 `w=0, x=(0,8)` acceleration. `Particle.run` is registered in `Tests.lean`.
+
+`Particle.accelerationSensitivity (w x sx)` computes the direction derivative
+of acceleration while both the position (`dx/dw = sx`) and moving-charge
+location vary. For `F(d)=d/|d|^3`, its handwritten Jacobian action is
+`DF(d)[u] = u/r^3 - (3 dot(d,u)/r^5) • d`; the moving charge uses
+`uM=sx+(0,1)` and the fixed charge uses `uF=sx`. This is the position-Jacobian
+action plus the explicit `w` derivative of acceleration, equivalently the
+required second and mixed derivatives of the potential. G14 now records these
+dependencies and proposes NumLeanAD differentiation of the potential/force in
+their place. Tests check independent values for zero and nonzero `sx`, and a
+central difference of `acceleration(w±h, x±h•sx)` with `h=1e-5` (tolerance
+`1e-9`) serves only as validation.
 
 `Particle.objective` integrates from `(0,8)` with velocity `(3/4,0)` and
 `dt=1/10`, retaining only the current packed position and velocity. Each Euler

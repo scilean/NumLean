@@ -54,6 +54,30 @@ def acceleration {R : Type} {Rs : Nat → Type} [ROps R]
     [TensorType Rs] [Inhabited R]
     (w : R) (x : R^[2]) : R^[2] := -potentialGradient w x
 
+/-- Directional derivative of one charge's `d / |d|^3` force term. -/
+def chargeForceSensitivity {R : Type} {Rs : Nat → Type} [ROps R]
+    [VectorType Rs R] [HasDefaultFlatRepr R Rs] [TensorRingOps Rs R]
+    (d u : R^[2]) : R^[2] := Id.run do
+  let r := ROps.sqrt (Tensor.dot d d)
+  let r3 := r * r * r
+  let r5 := r3 * r * r
+  let radial := (3 * Tensor.dot d u) / r5
+  return (1 / r3) • u - radial • d
+
+/-- Directional derivative of acceleration as both position and moving charge vary.
+
+`sx` is the position sensitivity `dx/dw`; the moving charge contributes the
+additional direction `(0,1)` because its y-coordinate is `10-w`.
+-/
+def accelerationSensitivity {R : Type} {Rs : Nat → Type} [ROps R]
+    [VectorType Rs R] [HasDefaultFlatRepr R Rs] [TensorRingOps Rs R]
+    [TensorType Rs] [Inhabited R]
+    (w : R) (x sx : R^[2]) : R^[2] := Id.run do
+  let (dM, dF) := chargeDisplacements w x
+  let mut uM := sx
+  uM[1] := uM[1] + 1
+  return chargeForceSensitivity dM uM + chargeForceSensitivity dF sx
+
 /-- One forward Euler update, evaluating acceleration at the old position. -/
 def eulerStep {R : Type} {Rs : Nat → Type} [ROps R]
     [VectorType Rs R] [HasDefaultFlatRepr R Rs] [TensorRingOps Rs R]
@@ -129,6 +153,30 @@ def run : IO Unit := do
     0.39515011092336666
   checkVectorApprox "acceleration(w=-1.25, x=(12,3))" 1e-12
     (acceleration (-1.25) x2) a2
+
+  let zeroSensitivity : Float^[2] := ⊞[0.0, 0.0]
+  let expectedSensitivity0 : Float^[2] :=
+    ⊞[-0.000543961173645111, 0.0008340737995891703]
+  checkVectorApprox "accelerationSensitivity(w=0, x=(0,8), sx=0)" 1e-12
+    (accelerationSensitivity 0 x0 zeroSensitivity) expectedSensitivity0
+
+  let sensitivityW : Float := 0.7
+  let sensitivityX : Float^[2] := ⊞[1.25, 6.5]
+  let sx : Float^[2] := ⊞[0.2, -0.3]
+  let expectedSensitivity : Float^[2] :=
+    ⊞[-0.0017068948479249978, 0.0006638248917213069]
+  let sensitivity := accelerationSensitivity sensitivityW sensitivityX sx
+  checkVectorApprox "accelerationSensitivity nonzero direction" 1e-12
+    sensitivity expectedSensitivity
+  -- Validation only: central difference along simultaneous w and x changes,
+  -- using h=1e-5; the analytic formula above remains the implementation.
+  let h : Float := 1e-5
+  let xPlus := sensitivityX + h • sx
+  let xMinus := sensitivityX - h • sx
+  let centralDifference := (1 / (2 * h)) •
+    (acceleration (sensitivityW + h) xPlus - acceleration (sensitivityW - h) xMinus)
+  checkVectorApprox "accelerationSensitivity central difference" 1e-9
+    sensitivity centralDifference
 
   let startPosition : Float^[2] := ⊞[0.0, 8.0]
   let startVelocity : Float^[2] := ⊞[0.75, 0.0]
