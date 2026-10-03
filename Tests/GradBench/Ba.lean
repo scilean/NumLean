@@ -36,6 +36,32 @@ def rodriguesRotatePoint {R : Type} {Rs : Nat → Type}
   else
     return point + cross3 rot point
 
+/-- Apply the two-parameter radial distortion model to a projected 2D point. -/
+def radialDistort {R : Type} {Rs : Nat → Type}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    [TensorRingOps Rs R] (rad projected : R^[2]) : R^[2] := Id.run do
+  let r2 := Tensor.dot projected projected
+  let scale := 1 + rad[0] * r2 + rad[1] * r2 * r2
+  return scale • projected
+
+/-- Project a 3D point through an 11-parameter bundle-adjustment camera.
+
+The supported projection domain has nonzero rotated depth. As in the C++ reference,
+there is no clipping or epsilon added to the perspective denominator.
+-/
+def project {R : Type} {Rs : Nat → Type}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    [TensorRingOps Rs R] [TensorType Rs] [Inhabited R]
+    (camera : R^[11]) (point : R^[3]) : R^[2] := Id.run do
+  let rotation : R^[3] := (camera[0:3]&).toView.extract
+  let center : R^[3] := (camera[3:6]&).toView.extract
+  let radial : R^[2] := (camera[9:11]&).toView.extract
+  let rotated := rodriguesRotatePoint rotation (point - center)
+  let projected : R^[2] := ⊞[rotated[0] / rotated[2], rotated[1] / rotated[2]]
+  let distorted := radialDistort radial projected
+  let principalPoint : R^[2] := ⊞[camera[7], camera[8]]
+  return camera[6] • distorted + principalPoint
+
 def run : IO Unit := do
   let e₀ : Float^[3] := ⊞[1.0, 0.0, 0.0]
   let e₁ : Float^[3] := ⊞[0.0, 1.0, 0.0]
@@ -65,5 +91,28 @@ def run : IO Unit := do
     ⊞[2.052966497499585, -0.9803586960546968, 0.7170951033260654]
   checkVectorApprox "non-axis-aligned Rodrigues matrix reference" 1e-12
     (rodriguesRotatePoint generalRot generalPoint) generalExpected
+
+  let distortion : Float^[2] := ⊞[0.1, -0.01]
+  let projected : Float^[2] := ⊞[0.5, 0.75]
+  -- Independent scalar calculation: r² = 0.8125 and scale = 1.0746484375.
+  let distortedExpected : Float^[2] := ⊞[0.53732421875, 0.805986328125]
+  checkVectorApprox "radial distortion with both coefficients" 1e-12
+    (radialDistort distortion projected) distortedExpected
+
+  let camera : Float^[11] := ⊞[0.0, 0.0, 0.0, 1.0, -1.0, 2.0,
+    2.0, 0.25, -0.5, 0.1, -0.01]
+  let projectionPoint : Float^[3] := ⊞[3.0, 2.0, 6.0]
+  -- Hand-derived fixture: center subtraction gives [2,3,4], projection gives
+  -- [0.5,0.75], then distortion, focal scaling, and principal offset yield this value.
+  let projectionExpected : Float^[2] := ⊞[1.3246484375, 1.11197265625]
+  checkVectorApprox "identity camera hand reference" 1e-12
+    (project camera projectionPoint) projectionExpected
+
+  let rotatedCamera : Float^[11] :=
+    ⊞[0.3, -0.4, 0.7, 1.0, -1.0, 2.0, 2.0, 0.25, -0.5, 0.1, -0.01]
+  -- Independent direct Rodrigues-matrix and perspective calculation in Python math.
+  let rotatedProjectionExpected : Float^[2] := ⊞[-0.44744530290516094, 0.22876524369104678]
+  checkVectorApprox "nonzero-rotation camera matrix reference" 1e-12
+    (project rotatedCamera projectionPoint) rotatedProjectionExpected
 
 end NumLean.Tests.GradBench.Ba

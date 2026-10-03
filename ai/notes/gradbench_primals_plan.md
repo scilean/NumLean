@@ -382,6 +382,19 @@ Completed:
   existing G9 cross-product workaround and the `TensorRingOps` requirement for `Tensor.dot` was
   found. `lake build NumLeanAll Tests` and `lake exe tests` pass without new warnings or
   dependency rebuilds.
+- [x] `Ba.radialDistort` and `Ba.project` apply the C++ reference's radial model and 11-entry
+  camera layout `[rotation(0:3), center(3:6), focal(6), principal(7:9), radial(9:11)]`.
+  Projection is supported when rotated depth is nonzero and intentionally adds no clipping or
+  epsilon. The rotation, center, and radial slices use existing packed view extraction, which
+  makes small copies and requires `[TensorType Rs]` and `[Inhabited R]`; this is actual slice API
+  friction, but no new gap is needed. `ROps` and `TensorRingOps` provide all mathematical
+  operations. Distortion is checked against the independent scalar calculation `r² = 0.8125`,
+  scale `1.0746484375`; the zero-rotation projection uses the hand-derived output
+  `[1.3246484375, 1.11197265625]`. A nonzero-rotation camera is checked against an independently
+  evaluated Rodrigues matrix and perspective calculation using Python `math`. All new checks use
+  absolute tolerance `1e-12`; reference behavior is Ceres `ba.hpp`. No gap beyond G9 was found.
+  `lake build NumLeanAll Tests` and `lake exe tests` pass without new warnings or dependency
+  rebuilds.
 
 ## Phase 6: Hand tracking
 
