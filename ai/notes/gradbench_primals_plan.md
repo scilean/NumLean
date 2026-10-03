@@ -67,32 +67,48 @@ hand-written derivatives.
 
 ### Ranked summary
 
-Ranked by current affected eval count, then by how much code or performance is affected. Counts
-exclude historical observations and describe current workaround sites; G13–G14 are NumLeanAD
-follow-up work rather than missing NumLean primal APIs.
+Ranking rule: compare current breadth first (the number of distinct evals with a live workaround),
+then severity/workaround cost (blocked functionality, dense or repeated work, then ergonomic
+workarounds). Theme counts below are unions of eval names, so an eval hit by multiple gaps is
+counted once per theme. Per-gap counts likewise count distinct evals, not helper occurrences.
+Historical evidence and resolved cases are excluded. G13–G14 are NumLeanAD work, not missing
+NumLean primal APIs.
 
-1. **Axis reductions and fused reductions — 4 evals each (`lse`, `kmeans`, `gmm`, `lstm`).**
-   G2 needs packed `Tensor.View.max`/`min`; G3 needs fused unary and two-input mapped reductions
-   such as `sumMap`/`sumMap2`. Both have working packed-loop fallbacks; G3 matters for fused
-   execution, while existing sums and dot products remain available.
-2. **Fixed-shape runtime construction — 4 evals (`ba`, `ht`, `saddle`, `particle`).** G10's
-   examples use direct packed writes; `Tensor.ofFn` already supplies no-box function construction,
-   so the remaining proposal is ergonomic fixed-size constructors such as `Tensor.of2`. Flat
-   `⊞[...]` literals have a separate boxed Float construction path.
-3. **Single-eval NumLean primitives with workarounds.** G5 (`gmm`) proposes packed
-   `LowerTriangularFactor.ofLogDiag`/`matVecMul`; G6 and G7 (`gmm`) propose operation-only
-   `LogGammaOps.logGamma` and `MathConstantsOps.pi`; G8 (`lstm`) proposes generic `tanh`; G9 (`ba`)
-   proposes packed `Tensor.cross`; G11 (`ht`) proposes validated `Tensor.ParentMap`; G12 (`ht`)
-   proposes CSR sparse weighted application. These fill distinct math, algebra, hierarchy, and
-   sparse-kernel needs; preserve packed storage and put any laws in separate lawful classes.
-4. **Specialized notation/elaboration — 1 eval (`lstm`).** G4 needs a narrow fast path for generic
-   compound finite indices; `Tensor.get`/`set` work as current accessors. The earlier determinant
-   and ODE cases are historical and are not counted as current impact.
-5. **Executable differentiation follow-up — 1 eval each (`saddle`, `particle`).** G13 needs
-   gradients suitable for optimizer callbacks, with general optimizer differentiation semantics
-   still open; G14 needs force derivatives, runtime sensitivity propagation, and terminal-time
-   differentiation. These proposals belong to NumLeanAD. G1 has no current affected eval: its
-   Phase-1 helper remains unused and `Hello.square` is scalar.
+1. **Reductions — 4 evals in the union (`lse`, `kmeans`, `gmm`, `lstm`).** G2 (4 evals; workaround:
+   packed extremum scans) wants packed `Tensor.View.max`/`min` and tensor conveniences. G3 (4 evals;
+   workaround: fused local loops) wants unary `sumMap` and binary `sumMap2` reductions, with axis
+   variants where needed. The breadth ties construction; fused map-reduction ranks ahead on
+   repeated per-element work, then extrema scans. Existing sum and dot APIs remain usable.
+2. **Construction — 4 evals in the union (`ba`, `ht`, `saddle`, `particle`).** G10 (4 evals;
+   workaround: direct packed writes, with `Tensor.ofFn` already avoiding boxing) proposes ergonomic
+   fixed-size constructors such as `Tensor.of2` and common-shape siblings. The boxed Float path of
+   flat `⊞[...]` literals is a separate performance observation. G1 is not part of this active
+   count: its `FloatArray` helper in `Common.lean` is unused and `hello` is scalar.
+3. **Small or structured linear algebra — 3 evals in the union (`gmm`, `ba`, `ht`).** G5 (1 eval,
+   `gmm`; dense storage and traversal) proposes packed `LowerTriangularFactor.ofLogDiag` and
+   `matVecMul`. G9 (1 eval, `ba`; direct packed local helper) proposes `Tensor.cross` for length
+   three. G11 (1 eval, `ht`; local validated wrapper) proposes packed `Tensor.ParentMap` with a
+   parent-before-child invariant. G12 (1 eval, `ht`; dense `b × v` traversal/storage where sparse
+   CSR is wanted) proposes fused sparse weighted application over packed CSR data. G11 and G12
+   share `ht`, so this theme's union is 3, not 4.
+4. **Scalar functions and constants — 2 evals in the union (`gmm`, `lstm`).** G6 (1 eval, `gmm`;
+   restricted positive half-integer recurrence) proposes operation-only `LogGammaOps.logGamma`.
+   G7 (1 eval, `gmm`; explicit approximation threaded through calls) proposes
+   `MathConstantsOps.pi`. G8 (1 eval, `lstm`; explicit specialized parameter) proposes generic
+   `tanh` in `ROps` or a dedicated operation class. These are separate scalar requirements; G6/G7
+   share an eval, hence the union is 2.
+5. **NumLeanAD — 2 evals in the union (`saddle`, `particle`).** G13 (1 eval, `saddle`; handwritten
+   optimizer callbacks, with general optimizer differentiation still a design question) calls for
+   executable gradients usable by optimizer callbacks. G14 (1 eval, `particle`; handwritten higher
+   derivatives and runtime sensitivity propagation) calls for packed gradient/JVP support, runtime
+   loop sensitivity, and terminal interpolation differentiation under a stable crossing schedule.
+   The shared executable derivative operator requirement is stated once below; these remain
+   distinct follow-up scopes. Their union is two evals. This ties the scalar theme on breadth;
+   NumLeanAD ranks next because its workaround replaces automatic differentiation with handwritten
+   derivative propagation, while the scalar gaps each have bounded explicit-operation workarounds.
+6. **Notation — 1 eval (`lstm`).** G4 (1 eval; generic compound-index elaboration workaround via
+   `Tensor.get`/`set`) wants a narrow fast path for dependent compound finite indices. The `det`
+   and `ode` observations are resolved historical cases, not active evals.
 
 Entries are added by the phases, in this format (ids `G1`, `G2`, … in order of discovery; one
 entry per distinct missing thing; later evals that hit an existing gap add themselves to its
@@ -865,4 +881,26 @@ grouped into themes (e.g. construction from data, axis reductions, small fixed-s
 algebra, special functions, notation), each with the suggested API. This summary is the input of
 the follow-up plan that improves NumLean.
 
-Exit criterion: no duplicate entries, every entry checked, and the ranked summary written.
+Exit conditions:
+1. No duplicate entries: the audit retained one entry for each distinct capability; none of G1–G14
+   describe the same missing operation or behavior closely enough to merge.
+2. Every entry checked: the preceding phase audits checked each workaround against the current
+   examples and relevant APIs. This consolidation also checked `GAP(G<n>)` comments in
+   `Tests/GradBench/` against the retained IDs. Historical/resolved cases are explicitly excluded
+   from active eval counts.
+3. Ranked summary written: the summary immediately below `Gap log` covers each active gap once,
+   reports reproducible distinct-eval counts and union theme counts, gives severity/workaround cost,
+   and names a suggested API. G1's unused helper and the G13–G14 NumLeanAD scope are separated.
+
+**Audit record (complete).** Original ID dispositions: G1 retained but corrected to zero current
+affected evals (unused Phase-1 helper); G2 and G3 retained as distinct extrema and fused-map
+reductions; G4 retained for the active LSTM generic compound-index case, with determinant/ODE
+cases historical; G5 retained for compact lower-triangular storage/matvec; G6 and G7 retained as
+distinct log-gamma and π scalar requirements; G8 retained for generic `tanh`; G9 retained for the
+packed cross product; G10 retained for ergonomic fixed-shape runtime construction, distinguishing
+`Tensor.ofFn` from boxed flat literals; G11 retained for parent-order validation; G12 retained for
+sparse weighted application; G13 retained for executable optimizer callback gradients, with
+general optimizer differentiation left as a design question; G14 retained for particle higher
+derivatives and runtime trajectory/intersection sensitivity. No IDs were merged or removed. Shared
+G13/G14 derivative machinery is recorded once in the shared note, while their distinct eval needs
+remain in their respective entries. The audit found the three exit conditions above satisfied.
