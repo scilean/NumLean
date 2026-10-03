@@ -487,6 +487,21 @@ references are the hand C++ formula evaluated independently with Python
 `math`. Direct matrix writes use the existing G10 workaround for constructing
 small runtime-coordinate tensors; no distinct gap was encountered.
 
+Euler/relative-transform probe: `Ht.eulerAnglesToRotationMatrix` interprets
+`xzy` as `tx=xzy[0]`, `ty=xzy[2]`, `tz=xzy[1]`, constructs the three axis
+matrices with packed writes, and uses existing `Tensor.matMul` in `(Rz * Ry) *
+Rx` order. `Ht.homogeneousRotation` copies the 3×3 block into a packed 4×4
+identity. `Ht.getPosedRelatives` extracts each pose row and base-relative 4×4
+slice, multiplies `baseRelative * homogeneousRotation`, and writes the result
+back through the existing packed slice `.set` API, following
+`Gmm.prepareFactors`. The registered checks use three distinct nonzero Euler
+angles, inspect every homogeneous entry including its bottom row and column,
+and compare two different nonsymmetric translated base transforms against
+independent Python `math` matrix products. The row/slice extracts make per-bone
+packed copies, but the required APIs exist; `Tensor.matMul` is present and no
+matrix-multiplication gap is claimed. Small computed matrices continue to use
+the G10 direct-write workaround.
+
 ## Phase 7: Particle and saddle, with hand-written derivatives
 
 `saddle` and `particle` (`evals/saddle`, `evals/particle`): gradient descent and the charged

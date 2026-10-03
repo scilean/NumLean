@@ -44,6 +44,66 @@ def angleAxisToRotationMatrix {R : Type} {Rs : Nat → Type}
   result[(2, 2)] := z * z + (1 - z * z) * c
   return result
 
+/-- Convert the reference's x-z-y angle ordering to `Rz * Ry * Rx`. -/
+def eulerAnglesToRotationMatrix {R : Type} {Rs : Nat → Type}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    [TensorRingOps Rs R] (xzy : R^[3]) : R^[3, 3] := Id.run do
+  let tx := xzy[0]
+  let ty := xzy[2]
+  let tz := xzy[1]
+  let sx := ROps.sin tx
+  let cx := ROps.cos tx
+  let sy := ROps.sin ty
+  let cy := ROps.cos ty
+  let sz := ROps.sin tz
+  let cz := ROps.cos tz
+  let mut Rx := identityMatrix 3
+  Rx[(1, 1)] := cx
+  Rx[(1, 2)] := -sx
+  Rx[(2, 1)] := sx
+  Rx[(2, 2)] := cx
+  let mut Ry := identityMatrix 3
+  Ry[(0, 0)] := cy
+  Ry[(0, 2)] := sy
+  Ry[(2, 0)] := -sy
+  Ry[(2, 2)] := cy
+  let mut Rz := identityMatrix 3
+  Rz[(0, 0)] := cz
+  Rz[(0, 1)] := -sz
+  Rz[(1, 0)] := sz
+  Rz[(1, 1)] := cz
+  return (Tensor.matMul (Tensor.matMul Rz Ry) Rx)
+
+/-- Embed a packed 3×3 rotation in the upper-left of a 4×4 identity. -/
+def homogeneousRotation {R : Type} {Rs : Nat → Type}
+    [RingOps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    (rotation : R^[3, 3]) : R^[4, 4] := Id.run do
+  let mut result := identityMatrix 4
+  let mut i := 0
+  while hi : i < 3 do
+    let mut j := 0
+    while hj : j < 3 do
+      result[(i, j)] := rotation[(i, j)]
+      j := j + 1
+    i := i + 1
+  return result
+
+/-- Apply each bone's Euler pose on the right of its base-relative transform. -/
+def getPosedRelatives {R : Type} {Rs : Nat → Type} {b : Nat}
+    [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
+    [TensorRingOps Rs R] [TensorType Rs]
+    (baseRelatives : R^[b, 4, 4]) (pose : R^[b + 3, 3]) : R^[b, 4, 4] := Id.run do
+  let _ : Inhabited R := ⟨0⟩
+  let mut relatives : R^[b, 4, 4] := 0
+  for_all_fast hi : i in 0...b do
+    have hiLt : i < b := (Std.Rco.mem_iff.mp hi).2
+    have poseRowLt : i + 3 < b + 3 := by omega
+    let angles : R^[3] := (pose[i + 3, :]&).toView.extract
+    let base : R^[4, 4] := (baseRelatives[i, [:, :]]&).toView.extract
+    let posed := Tensor.matMul base (homogeneousRotation (eulerAnglesToRotationMatrix angles))
+    relatives := ((relatives[i, [:, :]]&).set posed.toView.toView).data
+  return relatives
+
 /-- Decode the 26 hand pose parameters into the transposed pose layout used by
 the C++ reference. Rows 0, 1, and 2 are global rotation, unit scale, and
 translation; the remaining rows correspond to bones plus the three reserved
@@ -73,6 +133,30 @@ def toPoseParams {R : Type} {Rs : Nat → Type}
     pose[(j + 2, 0)] := theta[9 + 4 * f]
     f := f + 1
   return pose
+
+def checkMatrix4 (name : String) (tolerance : Float)
+    (actual expected : Float^[4, 4]) : IO Unit := do
+  let mut i := 0
+  while hi : i < 4 do
+    let mut j := 0
+    while hj : j < 4 do
+      checkApprox s!"{name}[{i},{j}]" tolerance actual[(i, j)] expected[(i, j)]
+      j := j + 1
+    i := i + 1
+
+def checkTransformBank (name : String) (tolerance : Float)
+    (actual expected : Float^[2, 4, 4]) : IO Unit := do
+  let mut bone := 0
+  while hb : bone < 2 do
+    let mut i := 0
+    while hi : i < 4 do
+      let mut j := 0
+      while hj : j < 4 do
+        checkApprox s!"{name}[{bone},{i},{j}]" tolerance
+          actual[(bone, i, j)] expected[(bone, i, j)]
+        j := j + 1
+      i := i + 1
+    bone := bone + 1
 
 def run : IO Unit := do
   let theta : Float^[26] := ⊞[
@@ -146,6 +230,44 @@ def run : IO Unit := do
     [0.4511427910732705, 0.13276829459359238, 0.8825206864506511]]
   checkRotationMatrix "non-axis-aligned Python math reference" 1e-12
     (angleAxisToRotationMatrix general) generalExpected
+
+  let euler : Float^[3] := ⊞[0.3, -0.4, 0.7]
+  -- Independent Python math evaluation of Rz(xzy[1]) * Ry(xzy[2]) * Rx(xzy[0]).
+  let eulerExpected : Float^[3, 3] := ⊞[
+    [0.7044663052755917, 0.5473765398265711, 0.4517810845739858],
+    [-0.2978435767000479, 0.8057859677047325, -0.5118575759609993],
+    [-0.644217687237691, 0.22602632124962302, 0.7306816499355124]]
+  checkRotationMatrix "Euler xzy order Python math reference" 1e-12
+    (eulerAnglesToRotationMatrix euler) eulerExpected
+
+  let homogeneousExpected : Float^[4, 4] := ⊞[
+    [0.7044663052755917, 0.5473765398265711, 0.4517810845739858, 0.0],
+    [-0.2978435767000479, 0.8057859677047325, -0.5118575759609993, 0.0],
+    [-0.644217687237691, 0.22602632124962302, 0.7306816499355124, 0.0],
+    [0.0, 0.0, 0.0, 1.0]]
+  checkMatrix4 "homogeneous rotation embedding" 1e-12
+    (homogeneousRotation eulerExpected) homogeneousExpected
+
+  let baseRelatives : Float^[2, 4, 4] := ⊞[
+    [[1.2, 0.3, -0.2, 4.0], [0.1, 0.9, 0.5, -2.0],
+      [0.4, -0.6, 1.1, 3.0], [0.0, 0.0, 0.0, 1.0]],
+    [[-0.7, 0.2, 0.8, -1.0], [0.5, 1.3, -0.4, 2.5],
+      [0.9, 0.1, 1.1, -0.5], [0.0, 0.0, 0.0, 1.0]]]
+  let poseBank : Float^[5, 3] := ⊞[
+    [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0],
+    [0.3, -0.4, 0.7], [-0.2, 0.5, -0.6]]
+  -- Independent Python math matrix products baseRelative * homogeneousRotation.
+  let expectedRelatives : Float^[2, 4, 4] := ⊞[
+    [[0.8848500307682339, 0.8533823738533804, 0.24244369871338062, 4.0],
+      [-0.5197214321213295, 0.892958185541728, -0.050152884939744596, -2.0],
+      [-0.24814678783119473, -0.015892011317625715, 1.2915767943352576, 3.0],
+      [0.0, 0.0, 0.0, 1.0]],
+    [[0.02384127271122799, 0.3115958556805072, 1.0355383220519854, -1.0],
+      [0.6506861455373814, 1.0679063308282892, -0.7322455930782831, 2.5],
+      [1.3125455469218907, -0.4232605879164155, 0.3578752044668158, -0.5],
+      [0.0, 0.0, 0.0, 1.0]]]
+  checkTransformBank "posed relatives preserve bone slices and right multiply" 1e-12
+    (getPosedRelatives baseRelatives poseBank) expectedRelatives
 
 where
   checkRotationMatrix (name : String) (tolerance : Float)
