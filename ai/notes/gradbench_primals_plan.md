@@ -153,6 +153,15 @@ entry per distinct missing thing; later evals that hit an existing gap add thems
 - Workaround: `Lstm.lstmModel`, `Lstm.lstmPredict`, and `Lstm.objective` in `Tests/GradBench/Lstm.lean` take `(tanh : R → R)` explicitly and thread it through the change gate and new-cell output; targeted `@[specialize tanh]` attributes on this call chain specialize the Float path. Generated C confirms direct `tanh(double)` calls in the Float objective's gate loop, with no per-coordinate Float boxing or generic application.
 - Suggested API: add `tanh : R → R` to an operation-only scalar class such as `ROps`, with any mathematical laws in a separate lawful class.
 
+### G9: Packed three-dimensional cross product
+- Seen in: `ba`
+- Kind: missing API
+- Severity: needs a workaround
+- Wanted: `Tensor.cross {R : Type} {Rs : Nat → Type} [RingOps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs] (a b : R^[3]) : R^[3]`, computing `(a₁b₂-a₂b₁, a₂b₀-a₀b₂, a₀b₁-a₁b₀)` directly in packed storage.
+- Exists: `Tensor.dot` and the vector algebra APIs provide dot products, scalar/vector arithmetic, and other basic packed vector operations, but no three-dimensional cross product.
+- Workaround: `NumLean.Tests.GradBench.Ba.cross3` in `Tests/GradBench/Ba.lean` writes the three coordinate results directly into a zero-initialized packed vector; it does not construct a boxed runtime coordinate array. Fixed test fixtures use tensor literals.
+- Suggested API: add the `Tensor.cross` signature above, with a packed implementation for length-three vectors and no intermediate boxed coordinate array.
+
 ## Phase 1: Conventions and the simple evals [done]
 
 `hello` (`square`), `lse` (`primal`: log-sum-exp, numerically stable), `llsq` (`primal`).
