@@ -48,6 +48,7 @@ def reshapeSequence {R : Type} {Rs : Nat → Type}
   sequence.reshape h(c, b)
 
 /-- Apply one LSTM layer and return its output plus the updated state bank. -/
+@[specialize tanh]
 def lstmModel {R : Type} {Rs : Nat → Type}
     [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
     (tanh : R → R) (mainParams : R^[l, 2, 4, b]) (layer : Fin l)
@@ -88,6 +89,7 @@ def lstmModel {R : Type} {Rs : Nat → Type}
   return (newHidden, updatedState)
 
 /-- Scale the input, run each layer in order, and apply the output affine map. -/
+@[specialize tanh]
 def lstmPredict {R : Type} {Rs : Nat → Type}
     [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs]
     (tanh : R → R) (mainParams : R^[l, 2, 4, b]) (extraParams : R^[3, b])
@@ -121,6 +123,7 @@ def lstmPredict {R : Type} {Rs : Nat → Type}
   return (logits, stateBank)
 
 /-- Average next-entry cross-entropy for the reference's augmented log-softmax. -/
+@[specialize tanh]
 def objective {R : Type} {Rs : Nat → Type}
     [ROps R] [VectorType Rs R] [HasDefaultFlatRepr R Rs] [TensorType Rs]
     (tanh : R → R) (mainParams : R^[l * 8 * b]) (extraParams : R^[3 * b])
