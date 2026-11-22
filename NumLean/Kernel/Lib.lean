@@ -50,6 +50,7 @@ public import NumLean.Kernel.Lib.Internal.GemvMatSet
 public import NumLean.Kernel.Lib.Internal.GerN
 public import NumLean.Kernel.Lib.Internal.GerRows
 public import NumLean.Kernel.Lib.Internal.Map
+public import NumLean.Kernel.Lib.Internal.MapStep
 public import NumLean.Kernel.Lib.Internal.Reduce
 public import NumLean.Kernel.Lib.Internal.ReduceChunk
 public import NumLean.Kernel.Lib.Internal.ReduceN
@@ -65,6 +66,8 @@ public import NumLean.Kernel.Lib.Internal.UpdateN
 public import NumLean.Kernel.Lib.LinAlg
 public import NumLean.Kernel.Lib.Map
 public import NumLean.Kernel.Lib.MapLemmas
+public import NumLean.Kernel.Lib.MapStep
+public import NumLean.Kernel.Lib.MapStepLemmas
 public import NumLean.Kernel.Lib.Reduce
 public import NumLean.Kernel.Lib.ReduceChunk
 public import NumLean.Kernel.Lib.ReduceChunkLemmas

@@ -174,6 +174,7 @@ public import Tests.Kernel.Host.AxpySelfGerUtil
 public import Tests.Kernel.Host.AxpySelfGer
 public import Tests.Kernel.Host.ScatterAdd
 public import Tests.Kernel.Host.Map
+public import Tests.Kernel.Host.MapUser
 public import Tests.Kernel.Host.Copy
 public import Tests.Kernel.Host.GemvMatRun
 public import Tests.Kernel.Host.DirectIR
@@ -365,5 +366,6 @@ def main : IO Unit := do
   unsafe NumLean.Tests.KernelLang.Host.runInPlace
   NumLean.Tests.KernelLang.Host.ScatterAdd.run
   NumLean.Tests.KernelLang.Host.MapK.run
+  NumLean.Tests.KernelLang.Host.MapUser.run
   NumLean.Tests.KernelLang.Host.Copy.run
   IO.println "tests done!"

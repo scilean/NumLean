@@ -4,6 +4,7 @@ public import NumLean.Interface.Host.Array
 public import NumLean.Interface.Host.Buffer
 public import NumLean.Interface.Host.BufferTensorKernel
 public import NumLean.Interface.Host.ComplexTensorAlgebra
+public import NumLean.Interface.Host.FloatTensorKernel
 public import NumLean.Interface.Host.FloatTensorScatter
 public import NumLean.Interface.Host.FloatTensorType
 public import NumLean.Interface.Host.Internal.Array
@@ -52,6 +53,10 @@ storage-specific instance wins). They run the strided walks of `Internal/LayoutW
 * `TensorKernelOps (Buffer K) K`: `Host/BufferTensorKernel.lean`; the `Buffer` fast path, default
   priority over the generic one: a map or zip over a contiguous layout is `Buffer.mapInPlace` /
   `Buffer.zipWithInPlace`.
+* `TensorKernelOps (Buffer Float32) Float32` and `TensorKernelOps (Buffer Float64) Float64`:
+  `Host/FloatTensorKernel.lean`; each is the instance of `Buffer` under a name of its own. The code that runs for
+  them is the dispatch between NumLean's loop and the compiled steps of the tree of the map
+  (`Kernel/Host/MapAuto.lean`, attached by `@[csimp]` in `Kernel/Host/MapCode.lean`).
 * `TensorRingOps (Buffer Complex64) Complex64` and `TensorRingOps (Buffer Complex32) Complex32`:
   `Host/ComplexTensorAlgebra.lean`; each is the generic instance under a name of its own, at default priority.
   The code that runs for them is the dispatch between the generic loops and the compiled kernels of the kernel

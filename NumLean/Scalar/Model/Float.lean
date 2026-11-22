@@ -4,6 +4,7 @@ public import NumLean.Kernel.Host.Auto
 public import NumLean.Kernel.Host.ComplexAuto
 public import NumLean.Kernel.Host.ComplexAutoLemmas
 public import NumLean.Kernel.Host.CopyCode
+public import NumLean.Kernel.Host.MapCode
 public import NumLean.Kernel.Host.ScatterAddCode
 public import NumLean.Scalar.Model
 
@@ -38,7 +39,10 @@ same way, the generic instance for the logic and the dispatch `KernelLang.Host.t
 here so that every program that imports `NumLean` runs it). **The data movement of `Float32` and `Float64`** (the
 parent `TensorType`) is likewise the generic instance under a name (`instTensorTypeBufferFloat32`, `…Float64`,
 `Interface/Host/FloatTensorType.lean`), whose code is `KernelLang.Host.tensorTypeAuto32`, `…64` (`copySlice` by the
-compiled launch where it serves; `Kernel/Host/CopyCode.lean`).
+compiled launch where it serves; `Kernel/Host/CopyCode.lean`). **The element-wise maps of `Float32` and `Float64`**
+(the parent `TensorKernelOps`) are the instance of `Buffer` under a name (`instTensorKernelOpsBufferFloat32`, `…64`,
+`Interface/Host/FloatTensorKernel.lean`), whose code is `KernelLang.Host.tensorKernelOpsAuto32`, `…64` (the tree of
+the map by the compiled steps where that is faster; `Kernel/Host/MapCode.lean`).
 
 Proof obligations kept here, both `@[csimp]` (they must be imported where the code is compiled):
 `Lemmas.instTensorRingOpsBufferComplex64_eq_auto`, `Lemmas.instTensorRingOpsBufferComplex32_eq_auto`.
