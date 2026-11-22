@@ -115,13 +115,75 @@ theorem Lemmas.gemvRowsByChunksBuf_eq (C : ChunkCodes R) {an xn : Nat} (A : R^[a
   rw [Reduce.Lemmas.outStores_gemvChunkN]
   exact List.mem_flatMap.mpr ⟨i.val, List.mem_range.mpr i.isLt, List.mem_map.mpr ⟨0, by simp, rfl⟩⟩
 
+/-- **The rows of `A x` read `x` through its gathered entries only**: two vectors whose gathered entries are
+the same give the same rows. In every model. -/
+theorem Lemmas.gemvRowsByChunks_congr_x {an xn xn' : Nat} (A : R^[an]) (amap : Layout (.prod rows cols) h(an))
+    (x : R^[xn]) (xmap : Layout cols h(xn)) (x' : R^[xn']) (xmap' : Layout cols h(xn')) (zero : R^[rows.numel])
+    (h : ∀ e : Nat, e < cols.numel → (AnyBuf.ofTensor (Layout.gather x xmap)).view.read (e : Int)
+      = (AnyBuf.ofTensor (Layout.gather x' xmap')).view.read (e : Int)) :
+    KernelLang.Ops.gemvRowsByChunks A amap x xmap zero = KernelLang.Ops.gemvRowsByChunks A amap x' xmap' zero := by
+  refine Tensor.Lemmas.ext fun i => ?_
+  rw [KernelLang.Ops.Lemmas.getElem_gemvRowsByChunks, KernelLang.Ops.Lemmas.getElem_gemvRowsByChunks]
+  have hL : (((2 ^ 4 : Nat)) : Int) = (2 : Int) ^ 4 := by norm_num
+  congr 1
+  funext v
+  rw [← hL]
+  exact Reduce.Lemmas.rowLane_congr _ _ _ _ cols.numel (2 ^ 4) (by norm_num) _ v h
+
+/-- **A vector and its entries gathered** (read row-major, `Layout.rowMajor`) have the same gathered entries. -/
+theorem Lemmas.read_gather_gather (L : LibCodes R) {K xn : Nat} (x : R^[xn]) (xmap : Layout (.leaf K) h(xn))
+    (e : Nat) (he : e < K) :
+    (AnyBuf.ofTensor (Layout.gather x xmap)).view.read (e : Int)
+      = (AnyBuf.ofTensor (Layout.gather (gather L x xmap) (Layout.rowMajor (.leaf K)))).view.read (e : Int) := by
+  rw [Lemmas.gather_eq]
+  have he' : e < (h(K) : Shape .leaf).numel := he
+  rw [AnyBuf.Lemmas.read_ofTensor _ ⟨e, he'⟩, AnyBuf.Lemmas.read_ofTensor _ ⟨e, he'⟩,
+    Layout.Lemmas.getElem_gather (Layout.gather x xmap)]
+  congr 1
+  have hp : Layout.plain (Layout.rowMajor (.leaf K)) = true := by
+    simp [Layout.plain, Layout.rowGo, Layout.rowMajor, FinHTupleMap.rowMajorMap, HTupleMap.rowMajorMap,
+      HTuple.rowMajorStride]
+  apply Fin.ext
+  exact (Layout.Lemmas.pos_plain _ hp ⟨e, he'⟩).symm
+
+/-- `gemvRowsMat` on the gathered vector is `Ops.gemvRowsByChunks` of the vector. -/
+theorem Lemmas.gemvRowsMat_gather (M : MatCodes R) (L : LibCodes R) {I K an xn : Nat} (A : R^[an])
+    (amap : Layout (.prod (.leaf I) (.leaf K)) h(an)) (x : R^[xn]) (xmap : Layout (.leaf K) h(xn)) (zero : R^[I]) :
+    gemvRowsMat M A amap (gather L x xmap) (Layout.rowMajor (.leaf K)) zero
+      = KernelLang.Ops.gemvRowsByChunks (rows := .leaf I) (cols := .leaf K) A amap x xmap zero :=
+  (Lemmas.gemvRowsMat_eq M A amap _ _ zero).trans ((KernelLang.Ops.Lemmas.gemvRowsMat_eq A amap _ _ zero).trans
+    (Lemmas.gemvRowsByChunks_congr_x A amap x xmap _ _ zero fun e he => Lemmas.read_gather_gather L x xmap e he).symm)
+
+/-- `gemvNewMat` on the gathered vector is `Ops.gemvRowsByChunks` of the vector, scaled. -/
+theorem Lemmas.gemvNewMat_gather (M : MatCodes R) (L : LibCodes R) {I K an xn : Nat} (alpha : R) (A : R^[an])
+    (amap : Layout (.prod (.leaf I) (.leaf K)) h(an)) (x : R^[xn]) (xmap : Layout (.leaf K) h(xn)) (zero : R^[I]) :
+    gemvNewMat M alpha A amap (gather L x xmap) (Layout.rowMajor (.leaf K)) zero
+      = KernelLang.Ops.scalAll alpha (KernelLang.Ops.gemvRowsByChunks (rows := .leaf I) (cols := .leaf K) A amap x xmap
+          zero) := by
+  rw [Lemmas.gemvNewMat_eq, KernelLang.Ops.Lemmas.gemvNewMat_eq,
+    Lemmas.gemvRowsByChunks_congr_x A amap x xmap _ _ zero fun e he => Lemmas.read_gather_gather L x xmap e he]
+
+/-- `gemvSetMat` on the gathered vector is the rows of `Ops.gemvRowsByChunks` of the vector, scaled and stored
+through the layout of `y`. -/
+theorem Lemmas.gemvSetMat_gather (M : MatCodes R) (L : LibCodes R) {I K an xn yn : Nat} (alpha : R) (A : R^[an])
+    (amap : Layout (.prod (.leaf I) (.leaf K)) h(an)) (x : R^[xn]) (xmap : Layout (.leaf K) h(xn)) (y : R^[yn])
+    (ymap : Layout (.leaf I) h(yn)) (hy : ymap.Injective) (zero : R^[I]) :
+    gemvSetMat M alpha A amap (gather L x xmap) (Layout.rowMajor (.leaf K)) y ymap hy
+      = KernelLang.Ops.scatterOpt (shape := .leaf I) none
+          (KernelLang.Ops.scalAll alpha (KernelLang.Ops.gemvRowsByChunks (rows := .leaf I) (cols := .leaf K) A amap x
+            xmap zero)) y ymap hy := by
+  rw [Lemmas.gemvSetMat_eq, KernelLang.Ops.Lemmas.gemvSetMat_eq alpha A amap _ _ y ymap hy zero,
+    Lemmas.gemvRowsByChunks_congr_x A amap x xmap _ _ zero fun e he => Lemmas.read_gather_gather L x xmap e he]
+
 /-- **The compiled `gemvRowsByChunksMat` is `Ops.gemvRowsByChunks`**: the same rows of `A x`, for shapes of any rank. -/
 theorem Lemmas.gemvRowsByChunksMat_eq (M : MatCodes R) (L : LibCodes R) (C : ChunkCodes R) {an xn : Nat} (A : R^[an])
     (amap : Layout (.prod rows cols) h(an)) (x : R^[xn]) (xmap : Layout cols h(xn)) (zero : R^[rows.numel]) :
     gemvRowsByChunksMat M L C A amap x xmap zero = KernelLang.Ops.gemvRowsByChunks A amap x xmap zero := by
   unfold gemvRowsByChunksMat
   split
-  · exact (Lemmas.gemvRowsMat_eq M A _ x _ _).trans (KernelLang.Ops.Lemmas.gemvRowsMat_eq A _ x _ _)
+  · split
+    · exact Lemmas.gemvRowsMat_gather M L A _ x _ _
+    · exact (Lemmas.gemvRowsMat_eq M A _ x _ _).trans (KernelLang.Ops.Lemmas.gemvRowsMat_eq A _ x _ _)
   · exact Lemmas.gemvRowsByChunksBuf_eq C A _ x _ _ _ fun e he => Lemmas.read_rowMajorBuf L x _ e he
 
 /-- **The compiled `gemvNewByChunks` is `Ops.gemvNewByChunks`**: the fresh product `alpha * A x`. -/
@@ -131,7 +193,9 @@ theorem Lemmas.gemvNewByChunks_eq (M : MatCodes R) (L : LibCodes R) (C : ChunkCo
   refine Eq.trans ?_ (KernelLang.Ops.Internal.gemvNewByChunks_eq alpha A amap x xmap).symm
   unfold gemvNewByChunks
   split
-  · exact (Lemmas.gemvNewMat_eq M alpha A _ x _ _).trans (KernelLang.Ops.Lemmas.gemvNewMat_eq alpha A _ x _ _)
+  · split
+    · exact Lemmas.gemvNewMat_gather M L alpha A _ x _ _
+    · exact (Lemmas.gemvNewMat_eq M alpha A _ x _ _).trans (KernelLang.Ops.Lemmas.gemvNewMat_eq alpha A _ x _ _)
   · unfold KernelLang.Ops.gemvNewByChunksRef
     rw [Lemmas.scalAll_eq, Lemmas.gemvRowsByChunksBuf_eq C A _ x _ _ _ fun e he => Lemmas.read_rowMajorBuf L x _ e he]
 
@@ -145,14 +209,20 @@ theorem Lemmas.gemvByChunks_eq (M : MatCodes R) (L : LibCodes R) (C : ChunkCodes
   refine Eq.trans ?_ (KernelLang.Ops.Internal.gemvByChunks_eq alpha beta A amap x xmap y ymap hy).symm
   unfold gemvByChunks
   split
-  · cases beta with
-    | none =>
-      exact (Lemmas.gemvSetMat_eq M alpha A _ x _ y _ _).trans
-        (KernelLang.Ops.Lemmas.gemvSetMat_eq alpha A _ x _ y _ _ _)
-    | some β =>
-      exact (Lemmas.scatterOpt_eq L (some β) _ y _ _).trans
-        (congrArg (fun P => KernelLang.Ops.scatterOpt (some β) P y _ _)
-          ((Lemmas.gemvNewMat_eq M alpha A _ x _ _).trans (KernelLang.Ops.Lemmas.gemvNewMat_eq alpha A _ x _ _)))
+  · split
+    · cases beta with
+      | none => exact Lemmas.gemvSetMat_gather M L alpha A _ x _ y _ _ _
+      | some β =>
+        exact (Lemmas.scatterOpt_eq L (some β) _ y _ _).trans
+          (congrArg (fun P => KernelLang.Ops.scatterOpt (some β) P y _ _) (Lemmas.gemvNewMat_gather M L alpha A _ x _ _))
+    · cases beta with
+      | none =>
+        exact (Lemmas.gemvSetMat_eq M alpha A _ x _ y _ _).trans
+          (KernelLang.Ops.Lemmas.gemvSetMat_eq alpha A _ x _ y _ _ _)
+      | some β =>
+        exact (Lemmas.scatterOpt_eq L (some β) _ y _ _).trans
+          (congrArg (fun P => KernelLang.Ops.scatterOpt (some β) P y _ _)
+            ((Lemmas.gemvNewMat_eq M alpha A _ x _ _).trans (KernelLang.Ops.Lemmas.gemvNewMat_eq alpha A _ x _ _)))
   · unfold KernelLang.Ops.gemvByChunksRef KernelLang.Ops.gemvNewByChunksRef
     rw [Lemmas.scatterOpt_eq, Lemmas.scalAll_eq,
       Lemmas.gemvRowsByChunksBuf_eq C A _ x _ _ _ fun e he => Lemmas.read_rowMajorBuf L x _ e he]
