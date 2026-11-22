@@ -11,7 +11,9 @@ public import Benchmarks.Kernel.Host.TableLayouts
 **the compiled kernels** (`Host.tensorRingOps32`, `Host.tensorRingOps64`) for every method of `TensorRingOps`, and
 the exact dispatches of the scatter-add and of `copySlice` against NumLean's loops (`moveOps`, class `fast`), at
 both precisions, through layouts of the classes of `Host.Tuning.Cls`, at sizes that grow by factors of `1.5` and
-`4/3`, and writes the breakpoints of a tuning file (`Host/Tuning.lean`).
+`4/3`, and writes the breakpoints of a tuning file (`Host/Tuning.lean`). The entry `gemmPack` compares two
+compiled variants instead: the matrix product with `B` read in place and with `B` packed into panels first
+(`measurePack`; its "generic" column is the unpacked product).
 
 **The breakpoint of a method and a class** is the measured work (or none: always the generic loop) of least loss:
 the sum over the measured sizes of the log of the slowdown of the chosen implementation against the faster one
@@ -206,6 +208,39 @@ def breaks (ms : List (Nat × Float × Float)) : Tuning.Breaks :=
   | some w => #[(w, 1)]
   | none => #[]
 
+/-- The sizes `n` of the products `n x n x n` at which the packing of `B` is measured (`packRows`). -/
+def packSizes : List Nat := [24, 32, 48, 64, 96, 128, 160, 192, 256, 320, 384, 512]
+
+/-- **The packing of `B` in the matrix product** at `n x n x n` (row-major operands, no batch): `Host.gemmNewTile`
+with `B` read in place (`packFrom := never`, the variant `0` of the entry `gemmPack`) and with `B` packed into
+panels (`packFrom := 0`, the variant `1`), one right after the other. The same bits either way
+(`Host.Ops.Lemmas.getElem_tiledAuto`). -/
+@[specialize] def packRows {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
+    [HasDefaultFlatRepr R Rs] [ArrayType Rs R] [KernelOps R] (L : Host.TileCodes R) (ofFloat : Float → R)
+    (toFloat : R → Float) (n0 : Nat) : IO (Row × Row) := do
+  let n := n0 + (← IO.rand 0 0)
+  let A : R^[(h(n).prod h(n)).numel] := mk ofFloat _ 3
+  let B : R^[(h(n).prod h(n)).numel] := mk ofFloat _ 4
+  let a : R := ofFloat 0.001
+  let pmap := (Layout.rowMajor (h(n).prod h(n))).unitBatch
+  let plain : Host.TileCodes R := { L with packFrom := Host.Tuning.never }
+  let packed : Host.TileCodes R := { L with packFrom := 0 }
+  let tPlain ← time (0 : Float) (fun acc => acc + first toFloat (Host.gemmNewTile plain a A pmap B pmap)) id
+  let tPacked ← time (0 : Float) (fun acc => acc + first toFloat (Host.gemmNewTile packed a A pmap B pmap)) id
+  let w := n0 * n0 * n0
+  return ((.gemmPack, .fast, w, tPlain), (.gemmPack, .fast, w, tPacked))
+
+/-- The packing of `B` at every size of `packSizes`, at `Float32` (`f32`) or `Float64`: the rows of the variant
+`0` (unpacked) and `1` (packed). -/
+def measurePack (f32 : Bool) : IO (List Row × List Row) := do
+  let mut g : List Row := []
+  let mut c : List Row := []
+  for n in packSizes do
+    let (p, q) ← if f32 then packRows Host.tiles32 Float.toFloat32 Float32.toFloat n else packRows Host.tiles64 id id n
+    g := g ++ [p]
+    c := c ++ [q]
+  return (g, c)
+
 /-- One implementation's three families of measurements: vectors, matrices, data movement. -/
 structure Impl where
   vec : Nat → IO (List Row)
@@ -299,8 +334,10 @@ def tune (_device : String) : IO String := do
   for (prec, f32) in [("f32", true), ("f64", false)] do
     IO.eprintln s!"numleanTune: host {prec}: the generic loops and the compiled kernels"
     let (gen, comp) ← measureAll f32
-    out := out ++ lines prec Tuning.Cls.all gen comp
-    raw := raw ++ rawLines prec gen comp
+    IO.eprintln s!"numleanTune: host {prec}: the matrix product with B packed and not"
+    let (pgen, pcomp) ← measurePack f32
+    out := out ++ lines prec Tuning.Cls.all (gen ++ pgen) (comp ++ pcomp)
+    raw := raw ++ rawLines prec (gen ++ pgen) (comp ++ pcomp)
   -- the complex scalars choose by size only: the class `fast` (contiguous operands); `gemmCols` and `gemvRows`
   -- are not measured and keep their defaults
   for (prec, is32) in [("c32", true), ("c64", false)] do

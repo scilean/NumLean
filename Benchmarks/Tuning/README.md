@@ -109,8 +109,17 @@ tuner can fit it to a machine. Add to it when a machine shows something new.
    with AVX-512, `6 x 16`/`6 x 8` without; `Host/GemmFast.lean`, `Host/Lib.lean`), no packing and no `KC`/`MC`/`NC`
    blocks. On the i7-9750H (L2 256 KiB per core, L3 12 MiB) it peaks at 73-76 GFLOP/s (`Float32`) at `n = 288` and
    falls to 35 at `n = 2000`, where OpenBLAS keeps 102: 2.9 times slower (`Float64`: 27 falling to 13, against
-   50; 3.7 times). *Tunable form:* block sizes `KC`, `MC`, `NC` and the tile shape as entries of the table (today
-   the tile is chosen by the flag `avx512f`, not by measurement).
+   50; 3.7 times). The i7-1280P shows the same (63 GFLOP/s at `2000` against 96).
+   **Partly closed (2026-11-22): `B` packed into panels** (`gemmPackB`, `gemmTileCP`, `Gemm.tiledCP`, `Lib/Gemm/TileCP.lean`, `Lib/Gemm/Packed.lean`; the same bits,
+   `Gemm.Lemmas.getElem_tiledCP`). The cause was not the caches but the reads of `B`: a tile read `tn` entries of a
+   row `J` entries after the one before, a new page at every `k`. A C model of the kernel (the same 6 x 16 tile and
+   fold) measured packing at 2.3 times at `2000` and blocking over `k` on top of it at nothing more. Through the
+   library on the i7-9750H: `f32` `1000` 41.8 -> 26.3 ms, `2000` 459 -> 225 ms (71 GFLOP/s), `f64` `2000` 1203 -> 621
+   ms; strided and column-major operands 1.2-1.9 times from `1000` on. The packing launch must be a grid of two axes
+   (nested loops on the host): a flat index split by `K` cost two divisions per scalar, 0.44 ms of the product at
+   `288`. *Tunable form:* the entry `gemmPack` (the work from which `B` is packed; the tuner compares the two, on the
+   i7-9750H from `256^3` for `f32` and `128^3` for `f64`). Still open: 71 against 102 GFLOP/s, and the tile shape
+   chosen by the flag `avx512f`, not by measurement.
 2. **Strided and column-major matrices are gathered.** A matrix operand that is not row-major from position 0 is
    gathered into a fresh buffer first (`Host.Ops.rowMajorBuf`, one launch of `gatherK`). `gemm` on such operands:
    9 GFLOP/s at `n = 64` against 49 contiguous (OpenBLAS 52 on both); `gemv` from `n = 288` on: strided 3.7-6.3
@@ -121,9 +130,12 @@ tuner can fit it to a machine. Add to it when a machine shows something new.
    times slower there than NumLean's generic loop, and every vector operation 3-15 times slower than OpenBLAS on
    the same entries. For the elementwise operations (`axpy`, `scal`, `mul`) the order is free: the layout could be
    normalised to the contiguous one. For `sum` and `dot` the order is part of the rounding.
-4. **Small fresh products.** `gemmNew` at `n = 4` and `16`: 0.3 and 0.9 us against OpenBLAS 0.11 and 0.43
+4. **The fixed cost of a launch of the matrix kernels** (found on the i7-1280P, `findings.md` there): 1.3-1.5 us for
+   a compiled `gemm` or `gemv` at `n = 4`, against 30-50 ns for a vector kernel; `gemm` at `n = 16` is 8-9 times
+   behind OpenBLAS on both machines. The packed product adds about 1 us more below its threshold.
+5. **Small fresh products.** `gemmNew` at `n = 4` and `16`: 0.3 and 0.9 us against OpenBLAS 0.11 and 0.43
    (the allocation of the result and the launch).
-5. **The dispatch on strided layouts.** `auto` costs about 10-15% more than the implementation it runs on the
+6. **The dispatch on strided layouts.** `auto` costs about 10-15% more than the implementation it runs on the
    strided classes, also at sizes where the call takes microseconds (the class of the layouts is found per call).
 
 ## Known limitations

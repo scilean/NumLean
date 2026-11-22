@@ -211,10 +211,12 @@ tier 3 `Internal/`) are in `NumLean/README.md`. Paths are relative to `NumLean/`
     - `Kernel/Lib/Update.lean`: Updates in place through strided layouts
     - `Kernel/Lib/Gemm/`: The matrix product: the specification side
       - `Kernel/Lib/Gemm/Entry.lean`: The matrix product entry by entry, and the launches on flat matrices
+      - `Kernel/Lib/Gemm/Packed.lean`: The matrix product on packed panels of `B`: the launches
       - `Kernel/Lib/Gemm/RegB.lean`: The register-blocked matrix product of a batch, with `alpha` in the kernel
       - `Kernel/Lib/Gemm/TileC.lean`: The matrix product on the host: a tile of the product per work item
+      - `Kernel/Lib/Gemm/TileCP.lean`: The matrix product on the host with `B` packed into panels
       - `Kernel/Lib/Gemm/Tiled.lean`: The matrix product as a work-group program
-    - `Kernel/Lib/Internal/`: tier 3, 16 files
+    - `Kernel/Lib/Internal/`: tier 3, 18 files
       - `Kernel/Lib/Internal/Gemm/`: The matrix product, the specification side: the proofs
       - `Kernel/Lib/Internal/Reduce/`: Reductions: the proofs of the halving tree and of the lane programs
       - `Kernel/Lib/Internal/Update/`: The updates in place: what they store, independence, and that they may store into what they read
