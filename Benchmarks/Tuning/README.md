@@ -25,6 +25,12 @@ It writes `Benchmarks/Tuning/machines/<cpu>/` (the name is the CPU model as the 
 and open a pull request. Nothing is written into your cache (`~/.cache/numlean`); to use the table yourself copy
 `tuning-v1.txt` there (`~/.cache/numlean/host/<cpu>/tuning-v1.txt`) or point `NUMLEAN_TUNING_HOST` at it.
 
+**Hybrid CPUs** (Intel from the 12th generation on, ARM big.LITTLE): pin to a performance core, and keep its sibling
+thread idle. `cat /sys/devices/cpu_core/cpus` lists the performance cores (usually `0-11` on a 6+8 core part: two
+threads each); `info.md` says which kind of core the run was pinned to. The table is per CPU model, and a program
+that runs on an efficiency core runs slower kernels and loops alike, so the table of the performance cores is the
+one to measure.
+
 Close the browser and stop builds first: the run is pinned to one core but a busy machine still shares caches,
 memory bandwidth and the turbo budget. `info.md` records the load average at the start and the end.
 

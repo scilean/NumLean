@@ -49,12 +49,17 @@ fi
 [ -e "$DIR/tuning-v1.txt" ] || { echo "collect.sh: no $DIR/tuning-v1.txt (run without --no-tune)" >&2; exit 1; }
 TUNED="$(pwd)/$DIR/tuning-v1.txt"
 
-echo "collect.sh: the table with the default tables (generic, compiled, auto)" >&2
-NUMLEAN_TUNING_HOST=default taskset -c "$CORE" "$BIN/hostTableBench" "$REPS" impl=generic,compiled,auto \
-  > "$DIR/table-default.txt" 2> "$TMP/default.log"
-echo "collect.sh: the table with the tuned tables (auto)" >&2
-NUMLEAN_TUNING_HOST="$TUNED" taskset -c "$CORE" "$BIN/hostTableBench" "$REPS" impl=auto \
-  > "$DIR/table-tuned.txt" 2> "$TMP/tuned.log"
+# The two tables operation by operation, one right after the other, so that both see the same state of the machine
+# (two whole passes are ten minutes apart, and on a laptop the clock and the load change in between).
+: > "$DIR/table-default.txt"
+: > "$DIR/table-tuned.txt"
+for op in sum dot axpy axpySelf scal mul gemv gemvNew ger gemm gemmNew; do
+  echo "collect.sh: $op: the default tables (generic, compiled, auto), then the tuned tables (auto)" >&2
+  NUMLEAN_TUNING_HOST=default taskset -c "$CORE" "$BIN/hostTableBench" "$REPS" "op=$op" impl=generic,compiled,auto \
+    >> "$DIR/table-default.txt" 2>> "$TMP/default.log"
+  NUMLEAN_TUNING_HOST="$TUNED" taskset -c "$CORE" "$BIN/hostTableBench" "$REPS" "op=$op" impl=auto \
+    >> "$DIR/table-tuned.txt" 2>> "$TMP/tuned.log"
+done
 BLASINFO="not measured"
 if [ "$BLAS" = 1 ]; then
   echo "collect.sh: OpenBLAS" >&2
@@ -67,6 +72,14 @@ fi
 LOAD1="$(cut -d' ' -f1-3 /proc/loadavg)"
 
 flags() { grep -o -w -E "$1" /proc/cpuinfo | sort -u | tr '\n' ' '; }
+# whether a logical CPU is in a list such as `0-11,16` (the format of /sys/devices/cpu_core/cpus)
+inlist() { echo "$2" | tr ',' '\n' | awk -F- -v c="$1" '{ hi = ($2 == "") ? $1 : $2; if (c >= $1 && c <= hi) f = 1 } END { exit !f }'; }
+# the type of a core on a hybrid CPU (Intel: performance or efficiency; Linux names them cpu_core and cpu_atom)
+coretype() {
+  if [ -r /sys/devices/cpu_core/cpus ] && inlist "$1" "$(cat /sys/devices/cpu_core/cpus)"; then echo "performance core (hybrid CPU: P-cores $(cat /sys/devices/cpu_core/cpus), E-cores $(cat /sys/devices/cpu_atom/cpus 2>/dev/null))"
+  elif [ -r /sys/devices/cpu_atom/cpus ] && inlist "$1" "$(cat /sys/devices/cpu_atom/cpus)"; then echo "**efficiency core** (hybrid CPU: P-cores $(cat /sys/devices/cpu_core/cpus 2>/dev/null), E-cores $(cat /sys/devices/cpu_atom/cpus)): pin to a P-core with CORE=…"
+  else echo "not a hybrid CPU"; fi
+}
 {
   echo "# $CPU"
   echo
@@ -74,7 +87,8 @@ flags() { grep -o -w -E "$1" /proc/cpuinfo | sort -u | tr '\n' ' '; }
   echo "* CPU: $CPU; $(nproc) hardware threads; vector flags: $(flags 'sse4_2|avx|avx2|fma|avx512f|avx512vl|avx512bw|avx512dq|neon|asimd|sve')"
   echo "* Caches: L1d $(lscpu 2>/dev/null | sed -n 's/^L1d cache:[[:space:]]*//p'), L2 $(lscpu 2>/dev/null | sed -n 's/^L2 cache:[[:space:]]*//p'), L3 $(lscpu 2>/dev/null | sed -n 's/^L3 cache:[[:space:]]*//p')."
   echo "* OS: $(uname -sr); $( [ -r /sys/devices/system/cpu/cpu$CORE/cpufreq/scaling_governor ] && echo "governor of core $CORE: $(cat /sys/devices/system/cpu/cpu$CORE/cpufreq/scaling_governor)" || echo 'governor unknown'); power: $(cat /sys/class/power_supply/A*/online 2>/dev/null | head -1 | sed 's/1/mains/; s/0/battery/' || echo unknown)."
-  echo "* Pinned to core $CORE (\`taskset -c $CORE\`), one thread; best of $REPS measurements per row."
+  echo "* Pinned to core $CORE (\`taskset -c $CORE\`), one thread; best of $REPS measurements per row; the default and the tuned tables measured one operation after the other."
+  echo "* The pinned core: $(coretype "$CORE"); max clock $(awk '{printf "%.2f GHz", $1 / 1e6}' "/sys/devices/system/cpu/cpu$CORE/cpufreq/cpuinfo_max_freq" 2>/dev/null || echo unknown); sibling threads $(cat "/sys/devices/system/cpu/cpu$CORE/topology/thread_siblings_list" 2>/dev/null || echo unknown)."
   echo "* Kernel builds: $(grep -q -w avx512f /proc/cpuinfo && echo 'the CPU has `avx512f`: the kernels with a second build for it (`@[kernel_extern (wide := "avx512f")]`, the AVX-512 GEMM tiles) run that build' || echo 'no `avx512f`: every kernel runs its baseline build (256-bit vectors at most)')."
   echo "* Lean: $(lake env lean --version | sed 's/^Lean (version \([^,]*\),.*/\1/'); leanc: $(lake env leanc --version 2>/dev/null | head -1 | sed 's/ (.*//'); \`moreLeancArgs\`: \`$(sed -n 's/.*moreLeancArgs := #\[\(.*\)\].*/\1/p' lakefile.lean | head -1)\`."
   echo "* OpenBLAS: $BLASINFO."
