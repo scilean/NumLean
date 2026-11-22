@@ -3,6 +3,10 @@ module
 public import NumLean
 public import NumLean.Kernel.Host.MapRun
 public import Tests.Kernel.Host.AxpySelfGerUtil
+public import NumLean.Kernel.Host.Attr
+public meta import NumLean.Kernel.Host.Attr
+public import NumLean.Kernel.Host.MapLemmas
+public meta import NumLean.Kernel.Lib.Map
 
 @[expose] public section
 
@@ -38,7 +42,8 @@ variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTen
   have hid : (Layout.id h(n)).Injective := Layout.Lemmas.injective_id _
   let mk0 := fun (_ : Unit) => (mk ofFloat n 3 : R^[n])
   let nd := MapRun.compile t
-  let fl := fun (x : R^[n]) => TensorKernelOps.tensorMap (Ks := Rs) f t params hk x (Layout.id h(n)) hid
+  let _ := hk
+  let fl := fun (x : R^[n]) => ArrayType.tensorMap f x (Layout.id h(n)) hid
   let (tl, _) ← timeEx 3 it mk0 fl sink
   let ref := (fl (mk0 ())).toVector.toList.map bits
   let mut line := s!"{name} n={n}: lean {showNs tl}"
@@ -63,7 +68,61 @@ def sqr32 : MapExpr Float32 1 0 := .sqrt (.add (.mul (.var 0) (.var 0)) (.lit 1.
 def mix64 : MapExpr Float64 1 0 := .add (.mul (.lit 2.0) (.sin (.var 0))) (.exp (.var 0))
 def mix32 : MapExpr Float32 1 0 := .add (.mul (.lit 2.0) (.sin (.var 0))) (.exp (.var 0))
 
+def affF64 : MapExpr Float64 1 0 := .add (.mul (.var 0) (.lit 2.5)) (.lit 1.0)
+@[kernel_extern] def affK64 : ElemKernel .real := affF64.elemKernel
+def affF32 : MapExpr Float32 1 0 := .add (.mul (.var 0) (.lit 2.5)) (.lit 1.0)
+@[kernel_extern] def affK32 : ElemKernel .real := affF32.elemKernel
+
+/-- the fused kernel of `aff` against NumLean's loop, exclusive inputs -/
+def fused (n : Nat) : IO Unit := do
+  let n := n + (← IO.rand 0 0)
+  let it := max 5 (itersFor n)
+  have hid : (Layout.id h(n)).Injective := Layout.Lemmas.injective_id _
+  let mk64 := fun (_ : Unit) => (mk id n 3 : Float64^[n])
+  let sink64 (y : Float64^[n]) : Float := if h : 0 < n then y[(⟨n - 1, by omega⟩ : Fin n)] else 0
+  let (tk, _) ← timeEx 5 it mk64 (Host.mapK affF64 (fun i => nomatch i) affK64.host64) sink64
+  let (tl, _) ← timeEx 5 it mk64 (fun x => Buffer.tensorMap (fun v => v * 2.5 + 1.0) x (Layout.id h(n)) hid) sink64
+  let (ts, _) ← timeEx 5 it mk64 (fun x => mapRange (fun i => nomatch i) (MapRun.compile affF64) x (MapRun.noBuf (R := Float64)) 0 0 n 2048) sink64
+  IO.println s!"fused aff f64 n={n}: fused {showNs tk} lean {showNs tl} steps {showNs ts}"
+  let mk32 := fun (_ : Unit) => (mk Float.toFloat32 n 3 : Float32^[n])
+  let sink32 (y : Float32^[n]) : Float := if h : 0 < n then y[(⟨n - 1, by omega⟩ : Fin n)].toFloat else 0
+  let (tk, _) ← timeEx 5 it mk32 (Host.mapK affF32 (fun i => nomatch i) affK32.host32) sink32
+  let (tl, _) ← timeEx 5 it mk32 (fun x => Buffer.tensorMap (fun v => v * 2.5 + 1.0) x (Layout.id h(n)) hid) sink32
+  let (ts, _) ← timeEx 5 it mk32 (fun x => mapRange (fun i => nomatch i) (MapRun.compile affF32) x (MapRun.noBuf (R := Float32)) 0 0 n 4096) sink32
+  IO.println s!"fused aff f32 n={n}: fused {showNs tk} lean {showNs tl} steps {showNs ts}"
+
+def allocBench : IO Unit := do
+  for n in [1000, 2048, 4096] do
+    let n := n + (← IO.rand 0 0)
+    let it := 100000
+    let t0 ← IO.monoNanosNow
+    let mut acc : Float := 0
+    for i in [0:it] do
+      let z : Float64^[n] := Tensor.replicate (Float.ofNat i)
+      if h : 0 < n then acc := acc + z[(⟨n - 1, by omega⟩ : Fin n)]
+    let t1 ← IO.monoNanosNow
+    IO.println s!"replicate f64 {n}: {showNs ((t1 - t0).toFloat / it.toFloat)} ({acc})"
+
+def cxBench : IO Unit := do
+  for n in [1000, 10000, 100000, 1000000] do
+    let n := n + (← IO.rand 0 0)
+    let it := max 5 (itersFor (4 * n))
+    let c : Complex64 := ⟨0.5, -0.25⟩
+    let mk0 := fun (_ : Unit) => (Tensor.ofFn fun i => (⟨Float.ofNat i.val * 0.001, 1.0 - Float.ofNat i.val * 0.002⟩ : Complex64) : Complex64^[n])
+    let sink (y : Complex64^[n]) : Float := if h : 0 < n then y[(⟨n - 1, by omega⟩ : Fin n)].re else 0
+    let (t1, _) ← timeEx 3 it mk0 (fun x => x.cmap fun z => z * c + c) sink
+    let (t2, _) ← timeEx 3 it mk0 (fun x => x.cmap fun z => z + c) sink
+    let mk1 := fun (_ : Unit) => (Tensor.ofFn fun i => Float.ofNat i.val * 0.001 : Float64^[2 * n])
+    let sink1 (y : Float64^[2 * n]) : Float := if h : 0 < 2 * n then y[(⟨0, by omega⟩ : Fin (2 * n))] else 0
+    let (t3, _) ← timeEx 3 it mk1 (fun x => Buffer.tensorMap (fun v => v * 0.5 + 0.25) x (Layout.id h(2 * n)) (Layout.Lemmas.injective_id _)) sink1
+    IO.println s!"complex64 n={n}: z*c+c {showNs t1} | z+c {showNs t2} | (real loop on 2n: {showNs t3})"
+
 def main (args : List String) : IO Unit := do
+  if args.head? == some "alloc" then allocBench; return
+  if args.head? == some "cx" then cxBench; return
+  if args.head? == some "fused" then
+    for n in [1000, 10000, 100000, 1000000, 10000000, 30000000] do fused n
+    return
   let Cs := [512, 1024, 2048, 4096, 8192, 16384]
   let sizes : List Nat := match args.head? >>= String.toNat? with | some n => [n] | none => [256, 1000, 4096, 10000, 100000, 1000000, 10000000]
   for n in sizes do

@@ -95,6 +95,30 @@ def Node.rootOk : Node R nv np → Bool
   | .un _ a => a.hasIn
   | .bin _ a b => a.hasIn || b.hasIn
 
+/-- The node is the input `x`. -/
+def Node.isX : Node R nv np → Bool
+  | .x => true
+  | _ => false
+
+/-- The node reads the input `x`. -/
+def Node.hasX : Node R nv np → Bool
+  | .x => true
+  | .y | .sc _ => false
+  | .un _ a => a.hasX
+  | .bin _ a b => a.hasX || b.hasX
+
+/-- **The node can be computed in the chunk of `xs` itself** (no register for the path to `x`): the input `x`, an
+operation of such a node, an operation of such a node and a node that does not read `x`, or `x` with itself. Every
+operation on the path from the root to `x` is a step in place on `xs` that reads the entry it stores to. -/
+def Node.spine : Node R nv np → Bool
+  | .x => true
+  | .y | .sc _ => false
+  | .un _ a => a.spine
+  | .bin _ a b => (a.isX && b.isX) || (a.spine && !b.hasX) || (!a.hasX && b.spine)
+
+/-- **The trees that `runChunk` computes**: a spine (`Node.spine`), or a root that stores (`Node.rootOk`). -/
+def Node.runs (nd : Node R nv np) : Bool := nd.spine || nd.rootOk
+
 /-- The node has an operation that calls the C library (`exp`, `log`, `sin`, `cos`). -/
 def Node.hasLib : Node R nv np → Bool
   | .x | .y | .sc _ => false
@@ -252,6 +276,32 @@ def runRoot (params : Fin np → R) (nd : Node R nv np) (pool : List (R^[C])) : 
     let (vb, pool) := evalOp xs ys ox oy c params b pool
     rootBin xs ys ox oy c op va vb pool
 
+/-- **The node computed in the chunk of `xs` itself**, for a node with `Node.spine`: the operations on the path to
+`x` are steps in place on `xs` (the operand `x` of `rootUn`, `rootBin` is the entry stored to), the other operands
+are computed first into registers (they do not read `x`). -/
+def runSpine (params : Fin np → R) : Node R nv np → R^[n] → List (R^[C]) → R^[n] × List (R^[C])
+  | .x, xs, pool => (xs, pool)
+  | .y, xs, pool | .sc _, xs, pool => (xs, pool)
+  | .un op a, xs, pool =>
+    let (xs, pool) := runSpine params a xs pool
+    rootUn xs ys ox oy c op .x pool
+  | .bin op a b, xs, pool =>
+    if a.isX && b.isX then rootBin xs ys ox oy c op .x .x pool
+    else if a.spine && !b.hasX then
+      let (vb, pool) := evalOp xs ys ox oy c params b pool
+      let (xs, pool) := runSpine params a xs pool
+      rootBin xs ys ox oy c op .x vb pool
+    else if !a.hasX && b.spine then
+      let (va, pool) := evalOp xs ys ox oy c params a pool
+      let (xs, pool) := runSpine params b xs pool
+      rootBin xs ys ox oy c op va .x pool
+    else (xs, pool)
+
+/-- **The node at the chunk**: in `xs` itself for a spine (`runSpine`), by registers and the last operation
+otherwise (`runRoot`). -/
+def runChunk (params : Fin np → R) (nd : Node R nv np) (pool : List (R^[C])) : R^[n] × List (R^[C]) :=
+  if nd.spine then runSpine ys ox oy c params nd xs pool else runRoot xs ys ox oy c params nd pool
+
 end Chunk
 
 /-- **The chunks**: from the entry `x0 + o` of `xs` (and `y0 + o` of `ys`) on, `fuel` chunks of `C` entries (the
@@ -261,7 +311,7 @@ def loop (params : Fin np → R) (nd : Node R nv np) {n k C : Nat} (ys : R^[k]) 
   | 0, _, xs, _ => xs
   | fuel + 1, o, xs, pool =>
     if o < N then
-      let (xs, pool) := runRoot xs ys ((x0 + o : Nat) : Int) ((y0 + o : Nat) : Int) (min C (N - o)) params nd pool
+      let (xs, pool) := runChunk xs ys ((x0 + o : Nat) : Int) ((y0 + o : Nat) : Int) (min C (N - o)) params nd pool
       loop params nd ys x0 y0 N fuel (o + C) xs pool
     else xs
 

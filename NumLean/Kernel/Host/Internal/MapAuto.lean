@@ -90,7 +90,7 @@ omit [MapRunner R] in
 /-- **The compiled steps of the node of a tree that computes `f` are the map of `f`** through a layout of one axis
 of stride `1`. -/
 theorem mapRange_eq_tensorMap {np : Nat} (f : R → R) (k : MapExpr R 1 np) (params : Fin np → R)
-    (hk : IsMap₁ k params f) (hnd : (compile k).rootOk = true) {e n : Nat} (xs : R^[n])
+    (hk : IsMap₁ k params f) (hnd : (compile k).runs = true) {e n : Nat} (xs : R^[n])
     (xmap : Layout (.leaf e) h(n)) (hx : xmap.Injective) (hs : stride1 xmap = 1) (C : Nat) :
     mapRange (Rt := Rt) params (compile k) xs noBuf (Layout.offZ xmap).toNat 0 e C
       = ArrayType.tensorMap f xs xmap hx := by
@@ -128,7 +128,7 @@ omit [MapRunner R] in
 /-- **The compiled steps of the node of a tree that computes `f` are the zip of `f`** through two layouts of one
 axis of stride `1`. -/
 theorem mapRange_eq_tensorZip {np : Nat} (f : R → R → R) (k : MapExpr R 2 np) (params : Fin np → R)
-    (hk : IsMap₂ k params f) (hnd : (compile k).rootOk = true) {e n m : Nat} (xs : R^[n])
+    (hk : IsMap₂ k params f) (hnd : (compile k).runs = true) {e n m : Nat} (xs : R^[n])
     (xmap : Layout (.leaf e) h(n)) (hx : xmap.Injective) (hs : stride1 xmap = 1) (ys : R^[m])
     (ymap : Layout (.leaf e) h(m)) (hs' : stride1 ymap = 1) (C : Nat) :
     mapRange (Rt := Rt) params (compile k) xs ys (Layout.offZ xmap).toNat (Layout.offZ ymap).toNat e C
@@ -164,40 +164,40 @@ theorem mapRange_eq_tensorZip {np : Nat} (f : R → R → R) (k : MapExpr R 2 np
 /-! ### The dispatches -/
 
 omit [ROps R] in
-/-- A node worth the compiled steps has a root that stores. -/
-theorem rootOk_of_worth {nv np : Nat} {small big e : Nat} {nd : Node R nv np} (h : nd.worth small big e = true) :
-    nd.rootOk = true := by
+/-- A node worth the compiled steps is one that `runChunk` computes. -/
+theorem runs_of_worth {nv np : Nat} {t : Tune} {e : Nat} {nd : Node R nv np} (h : nd.worth t e = true) :
+    nd.runs = true := by
   unfold Node.worth at h
   simp only [Bool.and_eq_true] at h
   exact h.1.1
 
 /-- **The dispatch of a map is NumLean's loop**: the same tensor. -/
-theorem tensorMapAuto_eq (small big C : Nat) {np : Nat} (f : R → R) (k : MapExpr R 1 np) (params : Fin np → R)
+theorem tensorMapAuto_eq (t : Tune) {np : Nat} (f : R → R) (k : MapExpr R 1 np) (params : Fin np → R)
     (hk : IsMap₁ k params f) {r : Rank} {n : Nat} {shape : Shape r} (xs : R^[n]) (xmap : Layout shape h(n))
     (hx : xmap.Injective) :
-    tensorMapAuto (Rt := Rt) small big C f k params xs xmap hx = Buffer.tensorMap f xs xmap hx := by
+    tensorMapAuto (Rt := Rt) t f k params xs xmap hx = Buffer.tensorMap f xs xmap hx := by
   unfold tensorMapAuto
   split
   · split
     · next h =>
       simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
       rw [MapRunner.run_eq]
-      exact mapRange_eq_tensorMap f k params hk (rootOk_of_worth h.2) xs _ _ h.1.2 C
+      exact mapRange_eq_tensorMap f k params hk (runs_of_worth h.2) xs _ _ h.1.2 _
     · rfl
   · rfl
 
 /-- **The dispatch of a zip is NumLean's loop**: the same tensor. -/
-theorem tensorZipAuto_eq (small big C : Nat) {np : Nat} (f : R → R → R) (k : MapExpr R 2 np) (params : Fin np → R)
+theorem tensorZipAuto_eq (t : Tune) {np : Nat} (f : R → R → R) (k : MapExpr R 2 np) (params : Fin np → R)
     (hk : IsMap₂ k params f) {r : Rank} {m n : Nat} {shape : Shape r} (xs : R^[n]) (xmap : Layout shape h(n))
     (hx : xmap.Injective) (ys : R^[m]) (ymap : Layout shape h(m)) :
-    tensorZipAuto (Rt := Rt) small big C f k params xs xmap hx ys ymap = Buffer.tensorZip f xs xmap hx ys ymap := by
+    tensorZipAuto (Rt := Rt) t f k params xs xmap hx ys ymap = Buffer.tensorZip f xs xmap hx ys ymap := by
   unfold tensorZipAuto
   split
   · split
     · next h =>
       simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
       rw [MapRunner.run_eq]
-      exact mapRange_eq_tensorZip f k params hk (rootOk_of_worth h.2) xs _ _ h.1.1.2 ys _ h.1.2 C
+      exact mapRange_eq_tensorZip f k params hk (runs_of_worth h.2) xs _ _ h.1.1.2 ys _ h.1.2 _
     · rfl
   · rfl
 
@@ -211,9 +211,9 @@ theorem tensorKernelOpsAuto32_eq : tensorKernelOpsAuto32 = instTensorKernelOpsBu
     Internal.instTensorKernelOpsBuffer
   congr
   · funext np f k params hk r n shape xs xmap hx
-    exact tensorMapAuto_eq _ _ _ f k params hk xs xmap hx
+    exact tensorMapAuto_eq _ f k params hk xs xmap hx
   · funext np f k params hk r m n shape xs xmap hx ys ymap
-    exact tensorZipAuto_eq _ _ _ f k params hk xs xmap hx ys ymap
+    exact tensorZipAuto_eq _ f k params hk xs xmap hx ys ymap
 
 /-- **The element-wise maps of `Float64` of the host are the instance of `Float64`.** -/
 theorem tensorKernelOpsAuto64_eq : tensorKernelOpsAuto64 = instTensorKernelOpsBufferFloat64 := by
@@ -221,8 +221,8 @@ theorem tensorKernelOpsAuto64_eq : tensorKernelOpsAuto64 = instTensorKernelOpsBu
     Internal.instTensorKernelOpsBuffer
   congr
   · funext np f k params hk r n shape xs xmap hx
-    exact tensorMapAuto_eq _ _ _ f k params hk xs xmap hx
+    exact tensorMapAuto_eq _ f k params hk xs xmap hx
   · funext np f k params hk r m n shape xs xmap hx ys ymap
-    exact tensorZipAuto_eq _ _ _ f k params hk xs xmap hx ys ymap
+    exact tensorZipAuto_eq _ f k params hk xs xmap hx ys ymap
 
 end NumLean.KernelLang.Host.Lemmas

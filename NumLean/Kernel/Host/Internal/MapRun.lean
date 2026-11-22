@@ -345,6 +345,160 @@ theorem rd_runRoot (params : Fin np → R) (nd : Node R nv np) (hnd : nd.rootOk 
 
 end Root
 
+section Chunk
+
+variable {n k C : Nat} (xs : R^[n]) (ys : R^[k]) (ox oy : Int) (c : Nat)
+
+/-! ### The spine -/
+
+omit [ROps R] in
+/-- A node that is `x` is `x`. -/
+theorem isX_eq {nd : Node R nv np} (h : nd.isX = true) : nd = .x := by
+  cases nd <;> simp_all [Node.isX]
+
+/-- A node that does not read `x` does not depend on it. -/
+theorem eval_noX (params : Fin np → R) (vx vx' vy : R) :
+    ∀ (nd : Node R nv np), nd.hasX = false → nd.eval params vx vy = nd.eval params vx' vy := by
+  intro nd
+  induction nd with
+  | x => intro h; cases h
+  | y => intro _; rfl
+  | sc t => intro _; rfl
+  | un op a ih => intro h; simp only [Node.hasX] at h; simp only [Node.eval, ih h]
+  | bin op a b iha ihb =>
+    intro h
+    simp only [Node.hasX, Bool.or_eq_false_iff] at h
+    simp only [Node.eval, iha h.1, ihb h.2]
+
+/-- The operand of a node that does not read `x` is not the input `x`. -/
+theorem evalOp_not_x (params : Fin np → R) :
+    ∀ (nd : Node R nv np), nd.hasX = false → ∀ (pool : List (R^[C])),
+      (evalOp (Rt := Rt) xs ys ox oy c params nd pool).1 ≠ .x := by
+  intro nd
+  induction nd with
+  | x => intro h; cases h
+  | y => intro _ _ h; cases h
+  | sc t => intro _ _ h; cases h
+  | un op a ih =>
+    intro h pool
+    simp only [Node.hasX] at h
+    simp only [evalOp]
+    generalize hva : evalOp xs ys ox oy c params a pool = va
+    obtain ⟨o, q⟩ := va
+    have := ih h pool
+    rw [hva] at this
+    cases o with
+    | x => exact absurd rfl this
+    | _ => simp [unOp]
+  | bin op a b iha ihb =>
+    intro h pool
+    simp only [evalOp]
+    generalize evalOp xs ys ox oy c params a pool = va
+    obtain ⟨o, q⟩ := va
+    generalize evalOp xs ys ox oy c params b q = vb
+    obtain ⟨o', q'⟩ := vb
+    cases o <;> cases o' <;> simp [binOp]
+
+omit [MapSteps R] in
+/-- The value of an operand other than `x` does not read `xs`. -/
+theorem val_of_ne_x {xs' : R^[n]} (o : Opnd R (R^[C])) (ho : o ≠ .x) (g : Nat) :
+    o.val xs' ys ox oy g = o.val xs ys ox oy g := by
+  cases o with
+  | x => exact absurd rfl ho
+  | _ => rfl
+
+end Chunk
+
+section Spine
+
+variable {n k C : Nat} (ys : R^[k]) (ox oy : Int) (c : Nat)
+
+/-- **The chunk of `xs` after a spine**: the node at the entries of the chunk there, `xs` elsewhere. -/
+theorem rd_runSpine (params : Fin np → R) (hc : c ≤ C) :
+    ∀ (nd : Node R nv np), nd.spine = true → ∀ (xs : R^[n]) (pool : List (R^[C])) (p : Nat), p < n →
+      rd (runSpine (Rt := Rt) ys ox oy c params nd xs pool).1 p
+        = if ox ≤ p ∧ (p : Int) < ox + c then nd.eval params (rd xs p) (rd ys (oy + ((p : Int) - ox)))
+          else rd xs p := by
+  have hx : ∀ (p : Nat) (h : ox ≤ p ∧ (p : Int) < ox + c), ox + ((((p : Int) - ox).toNat : Nat) : Int) = p :=
+    fun _ h => by omega
+  have hg : ∀ (p : Nat) (h : ox ≤ p ∧ (p : Int) < ox + c), ((p : Int) - ox).toNat < c := fun _ h => by omega
+  have hy : ∀ (p : Nat) (h : ox ≤ p ∧ (p : Int) < ox + c),
+      oy + ((((p : Int) - ox).toNat : Nat) : Int) = oy + (p - ox) := fun _ h => by omega
+  intro nd
+  induction nd with
+  | x => intro _ xs pool p _; simp only [runSpine]; split <;> rfl
+  | y => intro h; simp [Node.spine] at h
+  | sc t => intro h; simp [Node.spine] at h
+  | un op a ih =>
+    intro hs xs pool p hp
+    simp only [Node.spine] at hs
+    simp only [runSpine]
+    rw [rd_rootUn _ ys ox oy c op .x (fun _ h => by cases h) _ p hp, ih hs xs pool p hp]
+    split
+    · next h =>
+      simp only [Opnd.val]
+      rw [hx p h, ih hs xs pool p hp, ite_eq_left h]
+      rfl
+    · rfl
+  | bin op a b iha ihb =>
+    intro hs xs pool p hp
+    simp only [runSpine]
+    split
+    · next hxx =>
+      simp only [Bool.and_eq_true] at hxx
+      obtain rfl := isX_eq hxx.1
+      obtain rfl := isX_eq hxx.2
+      rw [rd_rootBin xs ys ox oy c op .x .x (fun h => by obtain ⟨⟨_, h⟩, _⟩ := h; cases h) _ p hp]
+      split
+      · next h => simp only [Opnd.val]; rw [hx p h]; rfl
+      · rfl
+    · next hxx =>
+      split
+      · next h1 =>
+        simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
+        rw [rd_rootBin _ ys ox oy c op .x _ (fun h => by obtain ⟨⟨_, h⟩, _⟩ := h; cases h) _ p hp,
+          iha h1.1 xs _ p hp]
+        split
+        · next h =>
+          rw [val_of_ne_x xs ys ox oy _ (evalOp_not_x xs ys ox oy c params b h1.2 pool) _,
+            evalOp_val xs ys ox oy c params _ (hg p h) hc]
+          simp only [Opnd.val, hx p h, hy p h]
+          rw [iha h1.1 xs _ p hp, ite_eq_left h]
+          rfl
+        · rfl
+      · next h1 =>
+        split
+        · next h2 =>
+          simp only [Bool.and_eq_true, Bool.not_eq_true'] at h2
+          rw [rd_rootBin _ ys ox oy c op _ .x (fun h => by obtain ⟨_, ⟨_, h⟩⟩ := h; cases h) _ p hp,
+            ihb h2.2 xs _ p hp]
+          split
+          · next h =>
+            rw [val_of_ne_x xs ys ox oy _ (evalOp_not_x xs ys ox oy c params a h2.1 pool) _,
+              evalOp_val xs ys ox oy c params _ (hg p h) hc]
+            simp only [Opnd.val, hx p h, hy p h]
+            rw [ihb h2.2 xs _ p hp, ite_eq_left h]
+            rfl
+          · rfl
+        · next h2 =>
+          simp only [Node.spine] at hs
+          simp_all
+
+/-- **The chunk of `xs` after the node**, for a node that `runChunk` computes (`Node.runs`). -/
+theorem rd_runChunk (xs : R^[n]) (params : Fin np → R) (nd : Node R nv np) (hnd : nd.runs = true) (hc : c ≤ C)
+    (pool : List (R^[C])) (p : Nat) (hp : p < n) :
+    rd (runChunk (Rt := Rt) xs ys ox oy c params nd pool).1 p
+      = if ox ≤ p ∧ (p : Int) < ox + c then nd.eval params (rd xs p) (rd ys (oy + ((p : Int) - ox)))
+        else rd xs p := by
+  unfold runChunk
+  split
+  · next h => exact rd_runSpine ys ox oy c params hc nd h xs pool p hp
+  · next h =>
+    simp only [Node.runs, h, Bool.false_or] at hnd
+    exact rd_runRoot xs ys ox oy c params nd hnd hc pool p hp
+
+end Spine
+
 /-! ### The chunks -/
 
 section Loop
@@ -356,7 +510,7 @@ def target (p : Nat) : R := if x0 ≤ p ∧ p < x0 + N then nd.eval params (rd X
   else rd X0 p
 
 /-- **The chunks from `o` on**: the entries before `x0 + o` done, the others as in `X0`, give the result. -/
-theorem rd_loop (hnd : nd.rootOk = true) (hC : 1 ≤ C) :
+theorem rd_loop (hnd : nd.runs = true) (hC : 1 ≤ C) :
     ∀ (fuel o : Nat) (xs : R^[n]) (pool : List (R^[C])), N ≤ fuel * C + o →
       (∀ p, p < n → rd xs p = if x0 ≤ p ∧ p < x0 + min o N then target params nd ys x0 y0 N X0 p else rd X0 p) →
       ∀ p, p < n → rd (loop (Rt := Rt) params nd ys x0 y0 N fuel o xs pool) p = target params nd ys x0 y0 N X0 p := by
@@ -374,7 +528,7 @@ theorem rd_loop (hnd : nd.rootOk = true) (hC : 1 ≤ C) :
     split
     · next ho =>
       refine ih (o + C) _ _ (by rw [Nat.succ_mul] at hN; omega) (fun q hq => ?_) p hp
-      rw [rd_runRoot xs ys _ _ _ params nd hnd (Nat.min_le_left _ _) pool q hq]
+      rw [rd_runChunk ys _ _ _ xs params nd hnd (Nat.min_le_left _ _) pool q hq]
       split
       · next hin =>
         rw [ite_eq_left ⟨by omega, by omega⟩, hxs q hq, ite_eq_right (by omega)]
@@ -396,7 +550,7 @@ end Loop
 
 /-- **The entries of `mapRange`**: the node at the entries `x0, …, x0 + N - 1` of `xs` (and at the entries
 `y0, …` of `ys`), the entries of `xs` elsewhere. -/
-theorem rd_mapRange (params : Fin np → R) (nd : Node R nv np) (hnd : nd.rootOk = true) {n k : Nat} (xs : R^[n])
+theorem rd_mapRange (params : Fin np → R) (nd : Node R nv np) (hnd : nd.runs = true) {n k : Nat} (xs : R^[n])
     (ys : R^[k]) (x0 y0 N C : Nat) (p : Nat) (hp : p < n) :
     rd (mapRange (Rt := Rt) params nd xs ys x0 y0 N C) p = target params nd ys x0 y0 N xs p := by
   unfold mapRange
