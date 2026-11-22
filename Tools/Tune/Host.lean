@@ -13,9 +13,11 @@ the exact dispatches of the scatter-add and of `copySlice` against NumLean's loo
 both precisions, through layouts of the classes of `Host.Tuning.Cls`, at sizes that grow by factors of `1.5` and
 `4/3`, and writes the breakpoints of a tuning file (`Host/Tuning.lean`).
 
-**The breakpoint of a method and a class** is the smallest measured work from which the compiled kernel is faster
-at every larger measured size; no breakpoint (always the generic loop) when it is slower at the largest. The
-layouts (from `Benchmarks/Kernel/Host/TableLayouts.lean`):
+**The breakpoint of a method and a class** is the measured work (or none: always the generic loop) of least loss:
+the sum over the measured sizes of the log of the slowdown of the chosen implementation against the faster one
+(`breaks`). The generic loops and the compiled kernels are measured at each size one after the other
+(`measureWith`). `NUMLEAN_TUNE_RAW=<file>` writes every measurement to that file (`rawLines`), for the tuning data
+of `Benchmarks/Tuning/`. The layouts (from `Benchmarks/Kernel/Host/TableLayouts.lean`):
 
 | class | vectors | matrices | matrix products |
 |---|---|---|---|
@@ -175,46 +177,73 @@ def vecSizes : List Nat :=
 /-- The sizes `n` of the matrices `n x n`; the products up to `128`. -/
 def matSizes : List Nat := [2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512]
 
-/-- **The breakpoints of one method and class** from its measurements, `(work, generic, compiled)`: the smallest
-work from which the compiled kernel is faster at every larger measured work. -/
+/-- The loss of a breakpoint on measurements `(work, generic, compiled)`: the sum over the measured works of
+`log (chosen / best)`, where `chosen` is the compiled kernel from the work `b` on (`some b`) and the generic loop
+below it (everywhere for `none`). `0` when the breakpoint chooses the faster one at every work. -/
+def breakLoss (ms : Array (Nat × Float × Float)) (b : Option Nat) : Float :=
+  ms.foldl (init := 0) fun acc (w, g, c) =>
+    let t := match b with
+      | some b => if w ≥ b then c else g
+      | none => g
+    acc + Float.log (t / min g c)
+
+/-- **The breakpoint of one method and class** from its measurements, `(work, generic, compiled)`: of the measured
+works and "never", the one of **least loss** (`breakLoss`: the summed log of the slowdown against the faster
+implementation at every measured work). On a tie the larger breakpoint (the generic loop longer) wins.
+
+Not "the smallest work from which the compiled kernel wins at every larger work" (the rule before 2026-11-22):
+where both are bound by memory they are within the noise of each other, and one large size at which the compiled
+kernel lost by a percent moved that breakpoint far up or removed it (on an i7-9750H `f32 axpySelf strided` came
+out `24576` although the compiled kernel is 1.7 times faster from `1000` on; `Benchmarks/Tuning/README.md`). -/
 def breaks (ms : List (Nat × Float × Float)) : Tuning.Breaks :=
-  let ms := ms.toArray.qsort (fun a b => a.1 < b.1) |>.toList
-  -- from the largest size down: the last size at which the compiled kernel stops being faster
-  let rec go : List (Nat × Float × Float) → Option Nat → Option Nat
-    | [], acc => acc
-    | (w, g, c) :: rest, acc => if c < g then go rest (some w) else acc
-  match go ms.reverse none with
+  let ms := ms.toArray.qsort (fun a b => a.1 < b.1)
+  -- candidates from "never" down to the smallest work; a candidate replaces the best only when clearly better
+  let cands : List (Option Nat) := ms.toList.reverse.map fun (w, _, _) => some w
+  let best := cands.foldl (init := ((none : Option Nat), breakLoss ms none)) fun (bb, bl) b =>
+    let l := breakLoss ms b
+    if l < bl - 1e-3 then (b, l) else (bb, bl)
+  match best.1 with
   | some w => #[(w, 1)]
   | none => #[]
 
-/-- The measurements of one implementation of one precision, given its three families of measurements. -/
-def measureWith (vec : Nat → IO (List Row)) (mat : Nat → Bool → IO (List Row)) (move : Nat → IO (List Row)) :
-    IO (List Row) := do
-  let mut rows : List Row := []
-  for n in vecSizes do
-    rows := rows ++ (← vec n) ++ (← move n)
-  for n in matSizes do
-    rows := rows ++ (← mat n (decide (n ≤ 128)))
-  return rows
+/-- One implementation's three families of measurements: vectors, matrices, data movement. -/
+structure Impl where
+  vec : Nat → IO (List Row)
+  mat : Nat → Bool → IO (List Row)
+  move : Nat → IO (List Row)
 
-/-- The measurements of one precision (`f32` or not) by one implementation (`compiled` or the generic loops). -/
-def measureAll (f32 : Bool) (compiled : Bool) : IO (List Row) :=
-  match f32, compiled with
-  | true, false =>
-    measureWith (vecAll (R := Float32) (inst := instTensorRingOpsOfArrayType) Float.toFloat32 Float32.toFloat)
-      (matAll (R := Float32) (inst := instTensorRingOpsOfArrayType) Float.toFloat32 Float32.toFloat)
-      (moveOps (Rs := Buffer Float32) Float.toFloat32 Float32.toFloat scatterRedN.host32 copyN.host32 false)
-  | true, true =>
-    measureWith (vecAll (inst := Host.tensorRingOps32) Float.toFloat32 Float32.toFloat)
-      (matAll (inst := Host.tensorRingOps32) Float.toFloat32 Float32.toFloat)
-      (moveOps (Rs := Buffer Float32) Float.toFloat32 Float32.toFloat scatterRedN.host32 copyN.host32 true)
-  | false, false =>
-    measureWith (vecAll (R := Float64) (inst := instTensorRingOpsOfArrayType) id id)
-      (matAll (R := Float64) (inst := instTensorRingOpsOfArrayType) id id)
-      (moveOps (Rs := Buffer Float64) id id scatterRedN.host64 copyN.host64 false)
-  | false, true =>
-    measureWith (vecAll (inst := Host.tensorRingOps64) id id) (matAll (inst := Host.tensorRingOps64) id id)
-      (moveOps (Rs := Buffer Float64) id id scatterRedN.host64 copyN.host64 true)
+/-- **The measurements of the generic loops and of the compiled kernels, interleaved**: at every size first the
+one and then the other, so that both see the same state of the machine (the clock of a laptop drifts with its
+temperature over the minutes of a run; measuring one implementation after the other biased the comparison). -/
+def measureWith (gen comp : Impl) : IO (List Row × List Row) := do
+  let mut g : List Row := []
+  let mut c : List Row := []
+  for n in vecSizes do
+    g := g ++ (← gen.vec n) ++ (← gen.move n)
+    c := c ++ (← comp.vec n) ++ (← comp.move n)
+  for n in matSizes do
+    g := g ++ (← gen.mat n (decide (n ≤ 128)))
+    c := c ++ (← comp.mat n (decide (n ≤ 128)))
+  return (g, c)
+
+/-- The measurements of one precision (`f32` or not): the generic loops and the compiled kernels. -/
+def measureAll (f32 : Bool) : IO (List Row × List Row) :=
+  if f32 then
+    measureWith
+      { vec := vecAll (R := Float32) (inst := instTensorRingOpsOfArrayType) Float.toFloat32 Float32.toFloat
+        mat := matAll (R := Float32) (inst := instTensorRingOpsOfArrayType) Float.toFloat32 Float32.toFloat
+        move := moveOps (Rs := Buffer Float32) Float.toFloat32 Float32.toFloat scatterRedN.host32 copyN.host32 false }
+      { vec := vecAll (inst := Host.tensorRingOps32) Float.toFloat32 Float32.toFloat
+        mat := matAll (inst := Host.tensorRingOps32) Float.toFloat32 Float32.toFloat
+        move := moveOps (Rs := Buffer Float32) Float.toFloat32 Float32.toFloat scatterRedN.host32 copyN.host32 true }
+  else
+    measureWith
+      { vec := vecAll (R := Float64) (inst := instTensorRingOpsOfArrayType) id id
+        mat := matAll (R := Float64) (inst := instTensorRingOpsOfArrayType) id id
+        move := moveOps (Rs := Buffer Float64) id id scatterRedN.host64 copyN.host64 false }
+      { vec := vecAll (inst := Host.tensorRingOps64) id id
+        mat := matAll (inst := Host.tensorRingOps64) id id
+        move := moveOps (Rs := Buffer Float64) id id scatterRedN.host64 copyN.host64 true }
 
 /-- A complex number from a float: the float, and half of it as the imaginary part. -/
 def c32 (x : Float) : Complex32 := ⟨x.toFloat32, (0.5 * x).toFloat32⟩
@@ -222,23 +251,31 @@ def c32 (x : Float) : Complex32 := ⟨x.toFloat32, (0.5 * x).toFloat32⟩
 /-- A complex number from a float (see `c32`). -/
 def c64 (x : Float) : Complex64 := ⟨x, 0.5 * x⟩
 
-/-- The measurements of a complex scalar (`c32` or not) by one implementation (`compiled`: `Host.Cx.tensorRingOps32`,
-`Host.Cx.tensorRingOps64`; otherwise NumLean's generic loops): the methods of `TensorRingOps` only. -/
-def measureComplex (is32 : Bool) (compiled : Bool) : IO (List Row) :=
+/-- The measurements of a complex scalar (`c32` or not) by NumLean's generic loops and by the compiled kernels
+(`Host.Cx.tensorRingOps32`, `Host.Cx.tensorRingOps64`), interleaved: the methods of `TensorRingOps` only. -/
+def measureComplex (is32 : Bool) : IO (List Row × List Row) :=
   let none3 : Nat → IO (List Row) := fun _ => pure []
-  match is32, compiled with
-  | true, false =>
-    measureWith (vecAll (R := Complex32) (inst := instTensorRingOpsOfArrayType) c32 (·.re.toFloat))
-      (matAll (R := Complex32) (inst := instTensorRingOpsOfArrayType) c32 (·.re.toFloat)) none3
-  | true, true =>
-    measureWith (vecAll (inst := Host.Cx.tensorRingOps32) c32 (·.re.toFloat))
-      (matAll (inst := Host.Cx.tensorRingOps32) c32 (·.re.toFloat)) none3
-  | false, false =>
-    measureWith (vecAll (R := Complex64) (inst := instTensorRingOpsOfArrayType) c64 (·.re))
-      (matAll (R := Complex64) (inst := instTensorRingOpsOfArrayType) c64 (·.re)) none3
-  | false, true =>
-    measureWith (vecAll (inst := Host.Cx.tensorRingOps64) c64 (·.re)) (matAll (inst := Host.Cx.tensorRingOps64) c64 (·.re))
-      none3
+  if is32 then
+    measureWith
+      { vec := vecAll (R := Complex32) (inst := instTensorRingOpsOfArrayType) c32 (·.re.toFloat)
+        mat := matAll (R := Complex32) (inst := instTensorRingOpsOfArrayType) c32 (·.re.toFloat), move := none3 }
+      { vec := vecAll (inst := Host.Cx.tensorRingOps32) c32 (·.re.toFloat)
+        mat := matAll (inst := Host.Cx.tensorRingOps32) c32 (·.re.toFloat), move := none3 }
+  else
+    measureWith
+      { vec := vecAll (R := Complex64) (inst := instTensorRingOpsOfArrayType) c64 (·.re)
+        mat := matAll (R := Complex64) (inst := instTensorRingOpsOfArrayType) c64 (·.re), move := none3 }
+      { vec := vecAll (inst := Host.Cx.tensorRingOps64) c64 (·.re)
+        mat := matAll (inst := Host.Cx.tensorRingOps64) c64 (·.re), move := none3 }
+
+/-- The raw measurements of one scalar as lines `prec op class work generic_ns compiled_ns`, for the file that
+`NUMLEAN_TUNE_RAW` names (`Benchmarks/Tuning/`: the breakpoint rule can be judged again on them offline). -/
+def rawLines (prec : String) (gen comp : List Row) : String := Id.run do
+  let mut out := ""
+  for (op, cls, w, tg) in gen do
+    if let some (_, _, _, tc) := comp.find? fun (o, c, w', _) => o == op && c == cls && w' == w then
+      out := out ++ s!"{prec} {op.name} {cls.name} {w} {tg} {tc}\n"
+  return out
 
 /-- The lines of one scalar `prec` of a tuning file from its measurements by the generic loops and by the compiled
 kernels: every measured method and class of `classes`. -/
@@ -258,20 +295,23 @@ def lines (prec : String) (classes : List Tuning.Cls) (gen comp : List Row) : St
 of the real scalars, and for every measured method (class `fast`) of the complex scalars. -/
 def tune (_device : String) : IO String := do
   let mut out := Tuning.header ++ "\n"
+  let mut raw := ""
   for (prec, f32) in [("f32", true), ("f64", false)] do
-    IO.eprintln s!"numleanTune: host {prec}: the generic loops"
-    let gen ← measureAll f32 false
-    IO.eprintln s!"numleanTune: host {prec}: the compiled kernels"
-    let comp ← measureAll f32 true
+    IO.eprintln s!"numleanTune: host {prec}: the generic loops and the compiled kernels"
+    let (gen, comp) ← measureAll f32
     out := out ++ lines prec Tuning.Cls.all gen comp
+    raw := raw ++ rawLines prec gen comp
   -- the complex scalars choose by size only: the class `fast` (contiguous operands); `gemmCols` and `gemvRows`
   -- are not measured and keep their defaults
   for (prec, is32) in [("c32", true), ("c64", false)] do
-    IO.eprintln s!"numleanTune: host {prec}: the generic loops"
-    let gen ← measureComplex is32 false
-    IO.eprintln s!"numleanTune: host {prec}: the compiled kernels"
-    let comp ← measureComplex is32 true
+    IO.eprintln s!"numleanTune: host {prec}: the generic loops and the compiled kernels"
+    let (gen, comp) ← measureComplex is32
     out := out ++ lines prec [.fast] gen comp
+    raw := raw ++ rawLines prec gen comp
+  if let some f ← IO.getEnv "NUMLEAN_TUNE_RAW" then
+    if f ≠ "" then
+      IO.FS.writeFile f ("# prec op class work generic_ns compiled_ns\n" ++ raw)
+      IO.eprintln s!"numleanTune: wrote the raw measurements to {f}"
   return out
 
 /-- **The tuner of the host**: one device, this CPU (`Host.Tuning.device`). -/
