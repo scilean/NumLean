@@ -175,6 +175,7 @@ tier 3 `Internal/`) are in `NumLean/README.md`. Paths are relative to `NumLean/`
       - `Kernel/Host/Lib/Direct.lean`: The launches on the operands at `Float32` and `Float64`
       - `Kernel/Host/Lib/Gemm.lean`: The kernels of the matrix product of the library, compiled on the host
       - `Kernel/Host/Lib/GemmTile.lean`: The kernels of the matrix product by tiles, compiled on the host
+      - `Kernel/Host/Lib/GemvCol.lean`: The matrix-vector product of a matrix stored by columns, compiled on the host
       - `Kernel/Host/Lib/GemvMat.lean`: The rows of a matrix through any layout, compiled
       - `Kernel/Host/Lib/GerRows.lean`: The rank-one update by rows and by columns, compiled on the host
       - `Kernel/Host/Lib/RealAction.lean`: The kernels of the real action on `Complex64` tensors
@@ -216,12 +217,14 @@ tier 3 `Internal/`) are in `NumLean/README.md`. Paths are relative to `NumLean/`
       - `Kernel/Lib/Gemm/TileC.lean`: The matrix product on the host: a tile of the product per work item
       - `Kernel/Lib/Gemm/TileCP.lean`: The matrix product on the host with `B` packed into panels
       - `Kernel/Lib/Gemm/Tiled.lean`: The matrix product as a work-group program
-    - `Kernel/Lib/Internal/`: tier 3, 18 files
+    - `Kernel/Lib/Internal/`: tier 3, 19 files
       - `Kernel/Lib/Internal/Gemm/`: The matrix product, the specification side: the proofs
       - `Kernel/Lib/Internal/Reduce/`: Reductions: the proofs of the halving tree and of the lane programs
       - `Kernel/Lib/Internal/Update/`: The updates in place: what they store, independence, and that they may store into what they read
     - `Kernel/Lib/Reduce/`: Reductions: the sum as a fixed tree, and lane programs
       - `Kernel/Lib/Reduce/Chunk.lean`: Reductions on the host: the lanes over consecutive memory
+      - `Kernel/Lib/Reduce/Col.lean`: The matrix-vector product of a matrix stored by columns, in the order of the host
+      - `Kernel/Lib/Reduce/ColRun.lean`: The rows of a matrix stored by columns: the launch
       - `Kernel/Lib/Reduce/Lanes.lean`: Reductions on a device: lanes through layouts of any rank
       - `Kernel/Lib/Reduce/Run.lean`: The sum on tensors: the partial sums of the lanes
     - `Kernel/Lib/Update/`: Updates in place through strided layouts

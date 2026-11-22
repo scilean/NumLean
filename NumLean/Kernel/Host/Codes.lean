@@ -6,6 +6,7 @@ public import NumLean.Kernel.Host.Front
 public import NumLean.Kernel.Host.Lib.GemvMat
 public import NumLean.Kernel.Lib.Gemm.Entry
 public import NumLean.Kernel.Lib.Gemm.Packed
+public import NumLean.Kernel.Lib.Reduce.ColRun
 public import NumLean.Kernel.Ops.Axpy
 public import NumLean.Kernel.Ops.Gemm
 public import NumLean.Kernel.Ops.Gemv
@@ -96,6 +97,8 @@ structure MatCodes (R : Type) {Rs : Type} {Rt : {r : Rank} → Shape r → Type}
   gemvMatSet4 : Code gemvMatSet4 R
   /-- The same kernel without the build for wider vectors. -/
   gemvMatSet4Narrow : Code gemvMatSet4Narrow R
+  /-- `alpha * A x` of a matrix stored by columns, `32` rows per group (`Gemv.colNew`). -/
+  col : Code (gemvCol 32) R
 
 /-- **The compiled code of the kernels of the rank-one update of a matrix** at the scalar `R`. -/
 structure GerCodes (R : Type) {Rs : Type} {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]

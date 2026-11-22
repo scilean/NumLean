@@ -7,6 +7,7 @@ public import NumLean.Kernel.Host.Lib.ComplexStrip
 public import NumLean.Kernel.Host.Lib.Gemm
 public import NumLean.Kernel.Host.Lib.GemmTile
 public import NumLean.Kernel.Host.Lib.GemvMat
+public import NumLean.Kernel.Host.Lib.GemvCol
 public import NumLean.Kernel.Host.Lib.GerRows
 public import NumLean.Kernel.Host.Lib.ReduceChunk
 public import NumLean.Kernel.Host.Lib.Update
@@ -86,6 +87,7 @@ def matCodes32 : MatCodes Float32 where
   gemvMatChunk4Narrow := gemvMatChunk4Narrow.host32
   gemvMatSet4 := gemvMatSet4.host32
   gemvMatSet4Narrow := gemvMatSet4Narrow.host32
+  col := gemvCol32.host32
 
 /-- **The compiled code of the rows of a matrix at `Float64`.** -/
 def matCodes64 : MatCodes Float64 where
@@ -93,6 +95,7 @@ def matCodes64 : MatCodes Float64 where
   gemvMatChunk4Narrow := gemvMatChunk4Narrow.host64
   gemvMatSet4 := gemvMatSet4.host64
   gemvMatSet4Narrow := gemvMatSet4Narrow.host64
+  col := gemvCol32.host64
 
 /-- **The compiled code of the kernels of the rank-one update of a matrix at `Float32`.** -/
 def gerCodes32 : GerCodes Float32 where

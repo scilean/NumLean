@@ -78,12 +78,24 @@ def gemvRowsMat (M : MatCodes R) {I K an xn : Nat} (A : R^[an]) (amap : Layout (
       (AnyBuf.ofTensor A, (AnyBuf.ofTensor x, ())) [I] zero
       (Reduce.Lemmas.gemvMatChunk_independent 4 _ _ _ _ I I)
 
+/-- **The matrix is stored by columns** (its rows have the stride `1`, its columns another one) and has at least
+`32` rows: the fresh product runs `gemvCol 32` (`Gemv.colNew`), which reads `32` consecutive entries of a column
+at a time, instead of a row per group with a new line of the cache at every term. -/
+@[inline] def colOK {I K an : Nat} (amap : Layout (.prod (.leaf I) (.leaf K)) h(an)) : Bool :=
+  Layout.rowStride amap == 1 && Layout.colStride amap != 1 && decide (32 ≤ I)
+
 /-- `Ops.gemvNewMat` with the compiled launch: **the fresh product `alpha * A x` of a matrix through any
-layout**, into `zero`: one launch. The two branches launch the same kernel, as in `gemvRowsMat`. -/
+layout**, into `zero`: one launch. For a matrix stored by columns (`colOK`) `gemvCol 32`; otherwise
+`gemvMatSet4`, whose two branches launch the same kernel, as in `gemvRowsMat`. -/
 def gemvNewMat (M : MatCodes R) {I K an xn : Nat} (alpha : R) (A : R^[an])
     (amap : Layout (.prod (.leaf I) (.leaf K)) h(an)) (x : R^[xn]) (xmap : Layout (.leaf K) h(xn)) (zero : R^[I]) :
     R^[I] :=
-  if Layout.colStride amap == 1 && Layout.leafStride xmap == 1 then
+  if colOK amap then
+    M.col.run ((I : Int), ((K : Int), (Layout.offZ amap, (Layout.colStride amap, (Layout.offZ xmap,
+        (Layout.leafStride xmap, (alpha, ())))))))
+      (AnyBuf.ofTensor A, (AnyBuf.ofTensor x, ())) [(I + 32 - 1) / 32] zero
+      (Gemv.Lemmas.col_independent 32 I K _ _ _ _ alpha _ _ _ I)
+  else if Layout.colStride amap == 1 && Layout.leafStride xmap == 1 then
     M.gemvMatSet4.run
       (Reduce.paramsS (K : Int) (matF (Layout.offZ amap) (Layout.rowStride amap) (Layout.colStride amap)
         (Layout.offZ xmap) (Layout.leafStride xmap)) 0 1 alpha)
@@ -176,7 +188,11 @@ def gemvByChunks (M : MatCodes R) (L : LibCodes R) (C : ChunkCodes R) {an xn yn 
           (gemvNewMat M alpha A amap (gather L x xmap) (Layout.rowMajor (.leaf K)) (Tensor.replicate 0)) y ymap hy
     else
       match beta with
-      | none => gemvSetMat M alpha A amap x xmap y ymap hy
+      | none =>
+        -- a matrix stored by columns: the fresh product by `gemvCol`, then stored through the layout of `y`
+        if colOK amap then
+          scatterOpt (shape := .leaf I) L none (gemvNewMat M alpha A amap x xmap (Tensor.replicate 0)) y ymap hy
+        else gemvSetMat M alpha A amap x xmap y ymap hy
       | some β =>
         scatterOpt (shape := .leaf I) L (some β) (gemvNewMat M alpha A amap x xmap (Tensor.replicate 0)) y ymap hy
   | _, _, _, _, amap, xmap, ymap, hy =>

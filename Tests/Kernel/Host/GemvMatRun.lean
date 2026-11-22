@@ -17,7 +17,8 @@ public import Tests.Kernel.Host.Util
   * `x` row-major, contiguous from an offset, and strided; `y` row-major and strided;
 * the launch of `gemvMatChunk4` and of `gemvMatChunk4Narrow` (the same kernel compiled without the build for
   AVX-512), and of `gemvMatSet4` and `gemvMatSet4Narrow` (which store `alpha * row` through the layout of `y`, into
-  `y`), by **every compiled code that is valid for it** against the reference semantics
+  `y`), and for a matrix stored by columns with at least `32` rows the launch of `gemvCol 32` (the code of
+  `Host.Ops.gemvNewMat` there), by **every compiled code that is valid for it** against the reference semantics
   (`check` of `Tests/Kernel/Host/Util.lean`): with 32-bit and with 64-bit integers, with and without the bounds
   tests; the test of a launch over at least one entry must choose the code without bounds tests;
 * shapes that are not a matrix (rows and columns of rank 2 and 3): `Host.Ops.gemvRowsByChunksMat`, `gemvNewByChunks`, `gemvByChunks`
@@ -48,6 +49,13 @@ def matOne (T : Tally) (X : PrecOps R) (M : Host.MatCodes R) (L : Host.LibCodes 
   let zero : R^[I] := vec I fun _ => X.ofFloat 0
   let alpha : R := X.ofFloat 1.7
   let beta : R := X.ofFloat (-0.4)
+  -- the kernel of a matrix stored by columns (`Host.Ops.colOK`), by every compiled code
+  if Layout.rowStride amap == 1 && decide (32 ≤ I) then
+    check T X s!"gemvCol 32 {name}" M.col
+      ((I : Int), ((K : Int), (Layout.offZ amap, (Layout.colStride amap, (Layout.offZ xmap, (Layout.leafStride xmap,
+        (alpha, ())))))))
+      (AnyBuf.ofTensor A, (AnyBuf.ofTensor x, ())) [(I + 32 - 1) / 32] zero true
+      (expect := if K = 0 then none else some .i32In)
   same X s!"gemvRowsByChunksMat {name}" (Host.Ops.gemvRowsByChunksMat M L C A amap x xmap zero) (Ops.gemvRowsByChunks A amap x xmap zero)
   same X s!"gemvNewByChunks {name}" (Host.Ops.gemvNewByChunks M L C alpha A amap x xmap)
     (Ops.gemvNewByChunksRef alpha A amap x xmap zero)
@@ -144,7 +152,7 @@ def matOther (T : Tally) (X : PrecOps R) (M : Host.MatCodes R) (L : Host.LibCode
 def matPrec (T : Tally) (X : PrecOps R) (M : Host.MatCodes R) (L : Host.LibCodes R) (C : Host.ChunkCodes R) :
     IO Unit := do
   for (I, K) in [(4, 5), (1, 7), (7, 1), (1, 1), (5, 15), (5, 16), (5, 17), (2, 31), (2, 32), (2, 33), (16, 16),
-      (33, 48), (3, 300), (20, 3), (0, 5), (3, 0)] do
+      (33, 48), (3, 300), (20, 3), (0, 5), (3, 0), (32, 5), (70, 37), (64, 16), (100, 1), (45, 0), (64, 5), (130, 33), (65, 0)] do
     matAll T X M L C I K
   matOther T X M L C h(2, 3) h(3, 2) "(2, 3) x (3, 2)"
   matOther T X M L C h(5) h(2, 3, 4) "5 x (2, 3, 4)"

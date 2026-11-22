@@ -2,6 +2,7 @@ module
 
 public import NumLean.Kernel.Host.GemvMat
 public import NumLean.Kernel.Host.ReduceFastLemmas
+public import NumLean.Kernel.Lib.Reduce.ColLemmas
 public import NumLean.Kernel.Ops.GemvLemmas
 
 /-!
@@ -59,8 +60,18 @@ theorem Lemmas.gemvNewMat_eq (M : MatCodes R) {I K an xn : Nat} (alpha : R) (A :
     gemvNewMat M alpha A amap x xmap zero = KernelLang.Ops.gemvNewMat alpha A amap x xmap zero := by
   unfold gemvNewMat
   split
-  · exact Code.Lemmas.run_eq_run _ _ _ _ _ _
-  · exact Code.Lemmas.run_eq_run M.gemvMatSet4Narrow _ _ _ _ _
+  · -- a matrix stored by columns: the rows of `gemvCol`, which are those of `gemvMatSet`
+    rename_i hc
+    simp only [colOK, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq] at hc
+    obtain ⟨⟨hr, -⟩, hI⟩ := hc
+    refine (Code.Lemmas.run_eq_run M.col _ _ _ _ _).trans ?_
+    refine Tensor.Lemmas.ext fun i => ?_
+    rw [KernelLang.Ops.Lemmas.getElem_gemvNewMat, hr]
+    exact Kernel.Lemmas.getElem_run_of_store (gemvCol 32) _ (AnyBuf.ofTensor A, (AnyBuf.ofTensor x, ())) _ _ _
+      i.val _ i.isLt (Gemv.Lemmas.col_store_mem 32 I K (by decide) hI _ _ _ _ alpha _ _ i.val i.isLt)
+  · split
+    · exact Code.Lemmas.run_eq_run _ _ _ _ _ _
+    · exact Code.Lemmas.run_eq_run M.gemvMatSet4Narrow _ _ _ _ _
 
 /-- The compiled `gemvSetMat` is `Ops.gemvSetMat`. -/
 theorem Lemmas.gemvSetMat_eq (M : MatCodes R) {I K an xn yn : Nat} (alpha : R) (A : R^[an])
@@ -217,8 +228,13 @@ theorem Lemmas.gemvByChunks_eq (M : MatCodes R) (L : LibCodes R) (C : ChunkCodes
           (congrArg (fun P => KernelLang.Ops.scatterOpt (some β) P y _ _) (Lemmas.gemvNewMat_gather M L alpha A _ x _ _))
     · cases beta with
       | none =>
-        exact (Lemmas.gemvSetMat_eq M alpha A _ x _ y _ _).trans
-          (KernelLang.Ops.Lemmas.gemvSetMat_eq alpha A _ x _ y _ _ _)
+        dsimp only
+        split
+        · exact (Lemmas.scatterOpt_eq L none _ y _ _).trans
+            (congrArg (fun P => KernelLang.Ops.scatterOpt none P y _ _)
+              ((Lemmas.gemvNewMat_eq M alpha A _ x _ _).trans (KernelLang.Ops.Lemmas.gemvNewMat_eq alpha A _ x _ _)))
+        · exact (Lemmas.gemvSetMat_eq M alpha A _ x _ y _ _).trans
+            (KernelLang.Ops.Lemmas.gemvSetMat_eq alpha A _ x _ y _ _ _)
       | some β =>
         exact (Lemmas.scatterOpt_eq L (some β) _ y _ _).trans
           (congrArg (fun P => KernelLang.Ops.scatterOpt (some β) P y _ _)
