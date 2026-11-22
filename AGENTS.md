@@ -235,7 +235,7 @@ tier 3 `Internal/`) are in `NumLean/README.md`. Paths are relative to `NumLean/`
     - `Kernel/Lib/UInt.lean`: Unsigned integers with modular arithmetic: `u32` and `u64`
     - `Kernel/Lib/Update.lean`: Updates in place through strided layouts
     - `Kernel/Lib/UpdateN.lean`: Updates in place through layouts of any rank
-    - `Kernel/Lib/Internal/`: tier 3, 30 files
+    - `Kernel/Lib/Internal/`: tier 3, 31 files
   - `Kernel/Machine/`: Machine: a kernel on machine integers
     - `Kernel/Machine/Bound.lean`: The integers of a kernel bounded once: a polynomial in the numbers of a launch
     - `Kernel/Machine/GuardedLoads.lean`: The loads that are performed, with lazy guards or without

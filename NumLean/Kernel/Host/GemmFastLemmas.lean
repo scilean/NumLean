@@ -30,7 +30,9 @@ What it stands on:
 
 * `Layout.Lemmas.pos_plain` (`Host/LayoutLemmas.lean`): a plain layout sends the index at the row-major position
   `e` to the entry `e`;
-* `Host.Ops.Lemmas.tiledC_eq`, `entries_eq`: the compiled launches are `Gemm.tiledC`, `Gemm.entries`;
+* `Host.Ops.Lemmas.tiledC_eq`, `tiledCP_eq`, `entries_eq`: the compiled launches are `Gemm.tiledC`,
+  `Gemm.tiledCP`, `Gemm.entries`; `Host.Ops.Lemmas.getElem_tiledAuto`: packed or not, the tiles give the entries
+  of `Gemm.tiledC` (`Gemm.Lemmas.getElem_tiledCP`);
 * `Host.Ops.Lemmas.read_rowMajorBuf`: inside the shape, the row-major buffer of an operand is read as its
   gathered tensor;
 * `Host.Lemmas.gemmBatch_runHost_eq`: the launch of `gemmBatch` (a product with a batch) is `Ops.gemmNewR`;
@@ -61,6 +63,43 @@ variable [KernelOps R] {q : Rank} {shape : Shape q}
 theorem tiledC_eq (T : Tile R) (I J K : Nat) (alpha : R) (A B : AnyBuf R .real) :
     tiledC T I J K alpha A B = Gemm.tiledC T.tm T.tn I J K alpha A B :=
   Code.Lemmas.run_eq_run _ _ _ _ _ _
+
+/-- The compiled `packB` is `Gemm.packB`. -/
+theorem packB_eq (T : Tile R) (J K : Nat) (B : AnyBuf R .real) : packB T J K B = Gemm.packB T.tn J K B :=
+  Code.Lemmas.run_eq_run _ _ _ _ _ _
+
+/-- The compiled `tiledCP` is `Gemm.tiledCP`. -/
+theorem tiledCP_eq (T : Tile R) (I J K : Nat) (alpha : R) (A B : AnyBuf R .real) :
+    tiledCP T I J K alpha A B = Gemm.tiledCP T.tm T.tn I J K alpha A B := by
+  -- the launch on equal panels is the same launch (the proof of independence follows the panels)
+  have key : ∀ (x y : Tensor R (Fin ((J + T.tn - 1) / T.tn * K * T.tn))) (_ : x = y) (Z : Tensor R (Fin (I * J)))
+      (h1 : (gemmTileCP T.tm T.tn).Independent ((I : Int), ((J : Int), ((K : Int), (alpha, ()))))
+        (A.view, ((AnyBuf.ofTensor x).view, ())) [(J + T.tn - 1) / T.tn, (I + T.tm - 1) / T.tm] (I * J))
+      (h2 : (gemmTileCP T.tm T.tn).Independent ((I : Int), ((J : Int), ((K : Int), (alpha, ()))))
+        (A.view, ((AnyBuf.ofTensor y).view, ())) [(J + T.tn - 1) / T.tn, (I + T.tm - 1) / T.tm] (I * J)),
+      (gemmTileCP T.tm T.tn).run ((I : Int), ((J : Int), ((K : Int), (alpha, ())))) (A, (AnyBuf.ofTensor x, ()))
+          [(J + T.tn - 1) / T.tn, (I + T.tm - 1) / T.tm] Z h1
+        = (gemmTileCP T.tm T.tn).run ((I : Int), ((J : Int), ((K : Int), (alpha, ())))) (A, (AnyBuf.ofTensor y, ()))
+          [(J + T.tn - 1) / T.tn, (I + T.tm - 1) / T.tm] Z h2 := by
+    intro x y hxy Z h1 h2
+    subst hxy
+    rfl
+  exact (Code.Lemmas.run_eq_run T.pcode _ _ _ _ _).trans (key _ _ (packB_eq T J K B) _ _ _)
+
+/-- **The tiles of `tiledAuto` give the entries of `Gemm.tiledC`**, packed or not: for tiles that fit the matrix,
+the entry `(i, j)` is `alpha` times the fused fold over `k`. -/
+theorem getElem_tiledAuto (L : TileCodes R) (T : Tile R) (I J K : Nat) (hI : T.tm ≤ I) (hJ : T.tn ≤ J)
+    (alpha : R) (A B : AnyBuf R .real) (i : Fin I) (j : Fin J) :
+    (tiledAuto L T I J K alpha A B)[(⟨i.val * J + j.val,
+        Nat.mul_add_lt_mul_of_lt_of_lt_right i.isLt j.isLt⟩ : Fin (I * J))]
+      = alpha * Update.fmaSum (fun k => A.view.read (((i.val * K + k : Nat) : Int)))
+          (fun k => B.view.read (((k * J + j.val : Nat) : Int))) K := by
+  unfold tiledAuto
+  split
+  · rw [tiledCP_eq]
+    exact Gemm.Lemmas.getElem_tiledCP T.tm T.tn _ _ _ T.tm_pos T.tn_pos hI hJ alpha _ _ i j
+  · rw [tiledC_eq]
+    exact Gemm.Lemmas.getElem_tiledC T.tm T.tn _ _ _ T.tm_pos T.tn_pos hI hJ alpha _ _ i j
 
 /-- The compiled `entries` is `Gemm.entries`. -/
 theorem entries_eq (c : Code gemmEntryA.toKernel R) (I J K : Nat) (alpha : R) (A B : AnyBuf R .real) :
@@ -225,9 +264,8 @@ theorem Lemmas.gemmNewTile_eq (L : TileCodes R) {an bn : Nat} (alpha : R) (A : R
     split
     · rename_i T hT
       obtain ⟨hI, hJ⟩ := TileCodes.Lemmas.pick_fits L _ _ T hT
-      refine Lemmas.flat_eq_gemmNewR L.lib hb alpha A amap B bmap _ fun i j => ?_
-      rw [Ops.Lemmas.tiledC_eq]
-      exact Gemm.Lemmas.getElem_tiledC T.tm T.tn _ _ _ T.tm_pos T.tn_pos hI hJ alpha _ _ i j
+      exact Lemmas.flat_eq_gemmNewR L.lib hb alpha A amap B bmap _ fun i j =>
+        Ops.Lemmas.getElem_tiledAuto L T _ _ _ hI hJ alpha _ _ i j
     · refine Lemmas.reindex_eq_gemmNewR L.lib hb alpha A amap B bmap _ fun i j => ?_
       rw [Ops.Lemmas.entries_eq]
       exact Gemm.Lemmas.getElem_entries _ _ _ alpha _ _ i j

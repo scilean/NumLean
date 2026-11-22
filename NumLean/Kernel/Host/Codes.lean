@@ -105,7 +105,8 @@ structure GerCodes (R : Type) {Rs : Type} {Rt : {r : Rank} → Shape r → Type}
   /-- The update by columns (`Ops.gerColsL`). -/
   cols : Code gerCols.toKernel R
 
-/-- **One size of tile with its compiled kernel** at the scalar `R`: `gemmTileC tm tn`. -/
+/-- **One size of tile with its compiled kernels** at the scalar `R`: `gemmTileC tm tn`, and the same tiles on
+packed panels of `B` (`gemmTileCP tm tn`) with the kernel of the panels (`gemmPackB tn`). -/
 structure Tile (R : Type) {Rs : Type} {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
     [HasDefaultFlatRepr R Rs] [ArrayType Rs R] where
   /-- The rows of a tile. -/
@@ -118,6 +119,10 @@ structure Tile (R : Type) {Rs : Type} {Rt : {r : Rank} → Shape r → Type} [Sm
   tn_pos : 0 < tn
   /-- The compiled tiles. -/
   code : Code (gemmTileC tm tn) R
+  /-- The compiled tiles on packed panels of `B`. -/
+  pcode : Code (gemmTileCP tm tn) R
+  /-- The compiled kernel of the panels. -/
+  pack : Code (gemmPackB tn) R
 
 /-- A matrix of `I x J` has room for a tile. -/
 def Tile.fits (T : Tile R) (I J : Nat) : Bool := decide (T.tm ≤ I) && decide (T.tn ≤ J)
@@ -137,6 +142,9 @@ structure TileCodes (R : Type) {Rs : Type} {Rt : {r : Rank} → Shape r → Type
   entry : Code gemmEntryA.toKernel R
   /-- The kernels of the library: the gathers and the batched product. -/
   lib : LibCodes R
+  /-- The work (`I J K`) from which the tiles read `B` from packed panels (`Host.Ops.tiledCP`). Any value gives
+  the same product; a tuning entry (`gemmPack`, `Host.Tuning`). -/
+  packFrom : Nat
 
 /-- **The tiles of a matrix of `I x J`**: for 512-bit vectors when the CPU has them (`big`, else `small`), for
 256-bit vectors otherwise (`narrow`); none when the matrix has no room for a tile. -/

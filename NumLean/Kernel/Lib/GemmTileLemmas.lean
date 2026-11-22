@@ -22,6 +22,17 @@ use:
 * `evalGroup_tileC`, `outStores_tileC`: what a group and a launch store (`Gemm.tileCStores`), in every model;
 * `tileC_store_mem`: every entry of the product is stored by the launch over `⌈J / tn⌉ x ⌈I / tm⌉` groups.
 
+**The tiles on packed panels of `B`** (`gemmPackB`, `gemmTileCP`, `Gemm.packB`, `Gemm.tiledCP`; `Lib/Internal/GemmTileCP.lean`):
+
+* **`getElem_tiledCP`**: in every model, for `0 < tm ≤ I` and `0 < tn ≤ J`, the entries of
+  `Gemm.tiledCP tm tn I J K alpha A B` are those of `Gemm.tiledC` (`getElem_tiledC`), bit for bit: the same terms
+  in the order of `k`, read from the panels;
+* `tileCP_independent`, `packB_independent`: both launches are independent (the panels over the grid `[K, ⌈J / tn⌉]`);
+* `evalGroup_tileCP`, `outStores_tileCP` (`Gemm.tileCPStores`), `evalGroup_packB`, `outStores_packB`
+  (`Gemm.packStores`): what a group and a launch store;
+* `tileCP_store_mem`: every entry of the product is stored, its terms read from the panel of its tile column;
+  `packB_store_mem`: the panels hold `B[k, j]` where `gemmTileCP` reads it.
+
 **The tiles as output elements** (`gemmTile`, `untile`, `Gemm.tiled`) and **the entries** (`gemmEntry`):
 
 * `gemmTile.Lemmas.evalAt_get`: **what a work item of `gemmTile` computes**, in every model: the entry `(m, n)` of

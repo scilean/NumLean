@@ -18,6 +18,9 @@ public meta import NumLean.Kernel.Lib.GemmTile
 | `gemmTileC6x16` | `Float32` with 256-bit vectors | |
 | `gemmTileC6x8` | `Float64` with 256-bit vectors | |
 | `gemmEntryA` | a matrix smaller than a tile | |
+| `gemmTileCP8x48`, `gemmTileCP4x16`, `gemmTileCP8x24`, `gemmTileCP4x8` | the same on packed panels of `B` | `avx512f` |
+| `gemmTileCP6x16`, `gemmTileCP6x8` | the same on packed panels of `B` | |
+| `gemmPackB48`, `gemmPackB24`, `gemmPackB16`, `gemmPackB8` | the panels (`gemmPackB`) | |
 
 `gemmTileC8x48.cpu ()` (declared by the attribute for the second build) is whether the CPU that runs has AVX-512:
 `Host/GemmFast.lean` chooses the tiles by it.
@@ -35,5 +38,12 @@ attribute [kernel_extern (wide := "avx512f,avx512vl,avx512dq,avx512bw")] gemmTil
 attribute [kernel_extern] gemmTileC6x16 gemmTileC6x8
 
 attribute [kernel_extern] gemmEntryA
+
+attribute [kernel_extern (wide := "avx512f,avx512vl,avx512dq,avx512bw")] gemmTileCP8x48 gemmTileCP4x16 gemmTileCP8x24
+  gemmTileCP4x8
+
+attribute [kernel_extern] gemmTileCP6x16 gemmTileCP6x8
+
+attribute [kernel_extern] gemmPackB48 gemmPackB24 gemmPackB16 gemmPackB8
 
 end NumLean.KernelLang

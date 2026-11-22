@@ -12,7 +12,8 @@ conjugation flags) and the codes `L : Host.TileCodes R`; **the same tensor as `O
 (`Host.Lemmas.gemmNewTile_eq`, `Host/GemmFastLemmas.lean`), computed
 
 * without a batch and with room for a tile (`Host.TileCodes.pick`): by tiles, `Host.Ops.tiledC` (one launch of
-  `gemmTileC`, whose tiles store into the product);
+  `gemmTileC`, whose tiles store into the product), or from the work `Host.TileCodes.packFrom` on (a tuning entry)
+  `Host.Ops.tiledCP`: `B` packed into panels first (`gemmPackB`), then the tiles read the panels (`gemmTileCP`);
 * without a batch and smaller than a tile: entry by entry, `Host.Ops.entries` (one launch of `gemmEntryA`);
 * with a batch: `gemmBatch`, one launch.
 
@@ -66,6 +67,24 @@ def tiledC (T : Tile R) (I J K : Nat) (alpha : R) (A B : AnyBuf R .real) : Tenso
     [(J + T.tn - 1) / T.tn, (I + T.tm - 1) / T.tm] Host.Compiled.zeroT
     (Gemm.Lemmas.tileC_independent T.tm T.tn I J K _ _ alpha A.view B.view (I * J))
 
+/-- `Gemm.packB` with the compiled launch: **the panels of `B`** for the tiles `T`. -/
+def packB (T : Tile R) (J K : Nat) (B : AnyBuf R .real) : Tensor R (Fin ((J + T.tn - 1) / T.tn * K * T.tn)) :=
+  T.pack.run ((J : Int), ((K : Int), ())) (B, ()) [K, (J + T.tn - 1) / T.tn] Host.Compiled.zeroT
+    (Gemm.Lemmas.packB_independent T.tn J K _ B.view _)
+
+/-- `Gemm.tiledCP` with the compiled launches: **`tiledC` on the panels of `B`**, the same tensor
+(`Gemm.Lemmas.getElem_tiledCP`); two launches. -/
+def tiledCP (T : Tile R) (I J K : Nat) (alpha : R) (A B : AnyBuf R .real) : Tensor R (Fin (I * J)) :=
+  T.pcode.run ((I : Int), ((J : Int), ((K : Int), (alpha, ())))) (A, (AnyBuf.ofTensor (packB T J K B), ()))
+    [(J + T.tn - 1) / T.tn, (I + T.tm - 1) / T.tm] Host.Compiled.zeroT
+    (Gemm.Lemmas.tileCP_independent T.tm T.tn I J K _ _ alpha A.view (AnyBuf.ofTensor (packB T J K B)).view (I * J))
+
+/-- **The tiles of a product of `I J K` multiply-adds**: on packed panels of `B` from the work `L.packFrom` on
+(`tiledCP`), else reading `B` itself (`tiledC`). The same tensor either way. -/
+def tiledAuto (L : TileCodes R) (T : Tile R) (I J K : Nat) (alpha : R) (A B : AnyBuf R .real) :
+    Tensor R (Fin (I * J)) :=
+  if L.packFrom ≤ I * J * K then tiledCP T I J K alpha A B else tiledC T I J K alpha A B
+
 /-- `Gemm.entries` with the compiled launch: **`alpha` times the product of two row-major matrices, entry by
 entry**. -/
 def entries (c : Code gemmEntryA.toKernel R) (I J K : Nat) (alpha : R) (A B : AnyBuf R .real) :
@@ -97,7 +116,7 @@ def gemmNewTile (L : TileCodes R) {an bn : Nat} (alpha : R) (A : R^[an])
   if hb : bs.numel = 1 then
     match L.pick is.numel js.numel with
     | some T =>
-      (Ops.tiledC T is.numel js.numel ks.numel alpha (Ops.rowMajorBuf L.lib A amap)
+      (Ops.tiledAuto L T is.numel js.numel ks.numel alpha (Ops.rowMajorBuf L.lib A amap)
         (Ops.rowMajorBuf L.lib B bmap)).reindex (J := Fin (bs.prod (is.prod js)).numel) (numel_of_batch_one hb)
     | none =>
       (Ops.entries L.entry is.numel js.numel ks.numel alpha (Ops.rowMajorBuf L.lib A amap)

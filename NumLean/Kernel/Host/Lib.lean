@@ -10,6 +10,7 @@ public import NumLean.Kernel.Host.Lib.GemvMat
 public import NumLean.Kernel.Host.Lib.GerRows
 public import NumLean.Kernel.Host.Lib.ReduceChunk
 public import NumLean.Kernel.Host.Lib.Update
+public import NumLean.Kernel.Host.Tuning
 
 /-!
 # The kernels of the library, compiled on the host, and the tables of their code
@@ -102,24 +103,51 @@ def gerCodes64 : GerCodes Float64 where
   cols := gerColsK.host64
 
 /-- **The compiled code of the fast matrix product at `Float32`**: tiles of `8 x 48` and `4 x 16` for a CPU with
-AVX-512, of `6 x 16` otherwise. -/
+AVX-512, of `6 x 16` otherwise; `B` packed into panels from the work of the tuning entry `gemmPack`
+(`Host.Tuning.current`). -/
 def tiles32 : TileCodes Float32 where
   wide := gemmTileC8x48.cpu ()
-  big := { tm := 8, tn := 48, tm_pos := by decide, tn_pos := by decide, code := gemmTileC8x48.host32 }
-  small := { tm := 4, tn := 16, tm_pos := by decide, tn_pos := by decide, code := gemmTileC4x16.host32 }
-  narrow := { tm := 6, tn := 16, tm_pos := by decide, tn_pos := by decide, code := gemmTileC6x16.host32 }
+  big :=
+    { tm := 8, tn := 48, tm_pos := by decide, tn_pos := by decide
+      code := gemmTileC8x48.host32
+      pcode := gemmTileCP8x48.host32
+      pack := gemmPackB48.host32 }
+  small :=
+    { tm := 4, tn := 16, tm_pos := by decide, tn_pos := by decide
+      code := gemmTileC4x16.host32
+      pcode := gemmTileCP4x16.host32
+      pack := gemmPackB16.host32 }
+  narrow :=
+    { tm := 6, tn := 16, tm_pos := by decide, tn_pos := by decide
+      code := gemmTileC6x16.host32
+      pcode := gemmTileCP6x16.host32
+      pack := gemmPackB16.host32 }
   entry := gemmEntryA.host32
   lib := codes32
+  packFrom := Tuning.current.f32.floor .gemmPack
 
 /-- **The compiled code of the fast matrix product at `Float64`**: tiles of `8 x 24` and `4 x 8` for a CPU with
-AVX-512, of `6 x 8` otherwise. -/
+AVX-512, of `6 x 8` otherwise; `B` packed into panels from the work of the tuning entry `gemmPack`. -/
 def tiles64 : TileCodes Float64 where
   wide := gemmTileC8x24.cpu ()
-  big := { tm := 8, tn := 24, tm_pos := by decide, tn_pos := by decide, code := gemmTileC8x24.host64 }
-  small := { tm := 4, tn := 8, tm_pos := by decide, tn_pos := by decide, code := gemmTileC4x8.host64 }
-  narrow := { tm := 6, tn := 8, tm_pos := by decide, tn_pos := by decide, code := gemmTileC6x8.host64 }
+  big :=
+    { tm := 8, tn := 24, tm_pos := by decide, tn_pos := by decide
+      code := gemmTileC8x24.host64
+      pcode := gemmTileCP8x24.host64
+      pack := gemmPackB24.host64 }
+  small :=
+    { tm := 4, tn := 8, tm_pos := by decide, tn_pos := by decide
+      code := gemmTileC4x8.host64
+      pcode := gemmTileCP4x8.host64
+      pack := gemmPackB8.host64 }
+  narrow :=
+    { tm := 6, tn := 8, tm_pos := by decide, tn_pos := by decide
+      code := gemmTileC6x8.host64
+      pcode := gemmTileCP6x8.host64
+      pack := gemmPackB8.host64 }
   entry := gemmEntryA.host64
   lib := codes64
+  packFrom := Tuning.current.f64.floor .gemmPack
 
 /-- **The codes of `Host.XCodes` at `Float32`.** -/
 def xcodes32 : XCodes Float32 where

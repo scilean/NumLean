@@ -137,6 +137,50 @@ def gemmTileC (tm tn : Nat) : Kernel :=
 
 derive_steps gemmTileC
 
+/-! ### Packed `B`
+
+For large matrices `gemmTileC` reads, for every `k`, `tn` consecutive entries of a row of `B` that lies `J`
+entries after the one before: a new page of memory at every `k` once a row is longer than a page, which the
+translation buffer and the prefetcher of a CPU do not follow (on an i7-9750H, `Float32` at `2000 x 2000`: 36
+GFLOP/s, OpenBLAS 102). `gemmPackB tn` copies `B` once into **panels**: the panel `gx` is the `K x tn` columns of
+the tile column `gx`, row-major, so a tile reads `tn K` consecutive scalars. `gemmTileCP tm tn` is `gemmTileC tm tn`
+reading the panels (82 GFLOP/s there, packing included). The terms and their order are those of `gemmTileC`: the
+same bits (`Gemm.Lemmas.getElem_tiledCP`, `Lib/GemmTileLemmas.lean`). -/
+
+/-- **The panels of `B`**: the group `(k, gx)` stores the `tn` entries of the row `k` of `B` in the tile column
+`gx`, from the column `start = min (J - tn) (gx tn)` (as in `gemmTileC`), at `(gx K + k) tn + n` of the panels.
+Over the grid `[K, ⌈J / tn⌉]`, for `tn ≤ J`. A grid of two axes is two nested loops on the host (no division per
+scalar: a flat index split by `K` cost 0.44 ms of 0.47 at `288 x 288`), the column of tiles inside, so that the
+rows of `B` are read in order. -/
+def gemmPackB (tn : Nat) : Kernel :=
+  kernel% (J K : int) [B] -> [Bp] items [_ty < 1, _tx < 1] groups [k, gx] =>
+    let col0 := min(J - ↑(tn), gx * ↑(tn))
+    for% n in [0:tn] do
+      Bp[(gx * K + k) * ↑(tn) + n] := B[k * J + (col0 + n)]
+
+derive_steps gemmPackB
+
+/-- **`gemmTileC` on the panels of `B`** (`gemmPackB`): the tile `(gy, gx)` reads the term `k` of its column `n`
+at `(gx K + k) tn + n` of the panels instead of at `k J + col0 + n` of `B`; the rest is the text of `gemmTileC`. -/
+def gemmTileCP (tm tn : Nat) : Kernel :=
+  kernel% (I J K : int) (alpha : real) [A, Bp] -> [C] items [_ty < 1, _tx < 1] groups [gx, gy] =>
+    let row0 := min(I - ↑(tm), gy * ↑(tm))
+    let col0 := min(J - ↑(tn), gx * ↑(tn))
+    let mut acc : real[tm, tn] := mat% _m in [0:tm], _n in [0:tn] => 0
+    for k in [0:K] do
+      acc := mat% m in [0:tm], n in [0:tn] => fma(A[(row0 + m) * K + k], Bp[(gx * K + k) * ↑(tn) + n], acc[m, n])
+    if gy * ↑(tm) <= I - ↑(tm) && gx * ↑(tn) <= J - ↑(tn) then
+      for% m in [0:tm] do
+        for% n in [0:tn] do
+          C[(row0 + m) * J + (col0 + n)] := alpha * acc[m, n]
+    else
+      for% m in [0:tm] do
+        for% n in [0:tn] do
+          if row0 + m >= gy * ↑(tm) && col0 + n >= gx * ↑(tn) then
+            C[(row0 + m) * J + (col0 + n)] := alpha * acc[m, n]
+
+derive_steps gemmTileCP
+
 /-- The first row (or column) of the tile number `a` of tiles of `t` along an axis of extent `ext`: `a t`, or
 `ext - t` for the last tile, which overlaps the one before it. The specification side of `gemmTile`. -/
 def gemmTile.start (ext t a : Nat) : Int :=
@@ -161,6 +205,30 @@ def Gemm.tileCStores {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} 
           (fun k => B.read ((k : Int) * (J : Int) + (gemmTile.start J tn gx + (n.val : Int)))) K)]
     else []
 
+/-- **The stores of the tile `(gy, gx)` of `gemmTileCP`**: those of `Gemm.tileCStores`, the term `k` of the column
+`n` read from the panels `Bp` at `(gx K + k) tn + n`. The specification side of `gemmTileCP`
+(`Gemm.Lemmas.evalGroup_tileCP`). -/
+def Gemm.tileCPStores {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
+    (tm tn I J K : Nat) (alpha : R) (A Bp : BufView R .real) (gy gx : Nat) : List (Int × R) :=
+  (List.finRange tm).flatMap fun m => (List.finRange tn).flatMap fun n =>
+    if (gy : Int) * (tm : Int) ≤ gemmTile.start I tm gy + (m.val : Int)
+        ∧ (gx : Int) * (tn : Int) ≤ gemmTile.start J tn gx + (n.val : Int) then
+      [((gemmTile.start I tm gy + (m.val : Int)) * (J : Int) + (gemmTile.start J tn gx + (n.val : Int)),
+        alpha * Update.fmaSum
+          (fun k => A.read ((gemmTile.start I tm gy + (m.val : Int)) * (K : Int) + (k : Int)))
+          (fun k => Bp.read (((gx : Int) * (K : Int) + (k : Int)) * (tn : Int) + (n.val : Int))) K)]
+    else []
+
+/-- The signature of `gemmPackB`: `J`, `K`; `B`; the panels. -/
+abbrev Gemm.packSig : Sig := { params := [Ty.int, Ty.int], bufs := [Ty.real], outs := [Ty.real] }
+
+/-- **The stores of the group `(k, gx)` of `gemmPackB`**: for every `n < tn`, the entry `B[k, start + n]` at
+`(gx K + k) tn + n`. The specification side of `gemmPackB` (`Gemm.Lemmas.evalGroup_packB`). -/
+def Gemm.packStores {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] (tn J K : Nat) (B : BufView R .real) (k gx : Nat) : List (Int × R) :=
+  (List.finRange tn).map fun n =>
+    ((((gx : Int) * (K : Int) + (k : Int)) * (tn : Int) + (n.val : Int)),
+      B.read ((k : Int) * (J : Int) + (gemmTile.start J tn gx + (n.val : Int))))
+
 /-! ### The tiles that the host compiles
 
 Closed instances of `gemmTileC`, for `@[kernel_extern]` (`Host/Lib/GemmTile.lean`). A tile is as many sums as a
@@ -179,6 +247,28 @@ def gemmTileC8x24 : Kernel := gemmTileC 8 24
 def gemmTileC4x8 : Kernel := gemmTileC 4 8
 /-- Tiles of `6 x 8`: `Float64` in 256-bit vectors. -/
 def gemmTileC6x8 : Kernel := gemmTileC 6 8
+
+/-- `gemmTileC8x48` on packed panels. -/
+def gemmTileCP8x48 : Kernel := gemmTileCP 8 48
+/-- `gemmTileC4x16` on packed panels. -/
+def gemmTileCP4x16 : Kernel := gemmTileCP 4 16
+/-- `gemmTileC6x16` on packed panels. -/
+def gemmTileCP6x16 : Kernel := gemmTileCP 6 16
+/-- `gemmTileC8x24` on packed panels. -/
+def gemmTileCP8x24 : Kernel := gemmTileCP 8 24
+/-- `gemmTileC4x8` on packed panels. -/
+def gemmTileCP4x8 : Kernel := gemmTileCP 4 8
+/-- `gemmTileC6x8` on packed panels. -/
+def gemmTileCP6x8 : Kernel := gemmTileCP 6 8
+
+/-- The panels of `48` columns (`gemmTileCP8x48`). -/
+def gemmPackB48 : Kernel := gemmPackB 48
+/-- The panels of `24` columns (`gemmTileCP8x24`). -/
+def gemmPackB24 : Kernel := gemmPackB 24
+/-- The panels of `16` columns (`gemmTileCP4x16`, `gemmTileCP6x16`). -/
+def gemmPackB16 : Kernel := gemmPackB 16
+/-- The panels of `8` columns (`gemmTileCP4x8`, `gemmTileCP6x8`). -/
+def gemmPackB8 : Kernel := gemmPackB 8
 
 section
 
