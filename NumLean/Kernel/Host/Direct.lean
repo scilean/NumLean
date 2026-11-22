@@ -139,18 +139,18 @@ layouts**, in place. -/
     else Direct.axpySelf1 Rt a (Layout.offZ srcMap) (Layout.leafStride srcMap) (Layout.offZ dstMap) (Layout.leafStride dstMap) data e
   | _, _, srcMap, dstMap, hd, h => axpySelf F a data srcMap dstMap hd h
 
-/-- `Host.Ops.sumByChunks` by the launch on the operands for a shape of one axis: **the sum of the entries of a
-layout, in the order of the host**. -/
+/-- `Host.Ops.sumByChunksDense` by the launch on the operands for a shape of one axis: **the sum of the entries of a
+layout, in the order of the host** (a matrix stored by columns as its contiguous range). -/
 @[inline] def sumByChunksP [Direct R] (C : ChunkCodes R) {n : Nat} (xs : R^[n]) (xmap : Layout shape h(n)) :
     R^[1] :=
   match q, shape, xmap with
   | _, .leaf e, xmap =>
     if e = 1 then sumByChunks C xs xmap
     else Direct.sum1 Rt (e : Int) 1 (e : Int) (Layout.offZ xmap) (Layout.leafStride xmap) xs (Tensor.replicate 0)
-  | _, _, xmap => sumByChunks C xs xmap
+  | _, _, xmap => sumByChunksDense C xs xmap
 
-/-- `Host.Ops.dotByChunks` by the launch on the operands for a shape of one axis: **the dot product of the entries
-of two layouts, in the order of the host**. -/
+/-- `Host.Ops.dotByChunksDense` by the launch on the operands for a shape of one axis: **the dot product of the
+entries of two layouts, in the order of the host** (two matrices stored by columns as their ranges). -/
 @[inline] def dotByChunksP [Direct R] (C : ChunkCodes R) {n m : Nat} (xs : R^[n]) (xmap : Layout shape h(n))
     (ys : R^[m]) (ymap : Layout shape h(m)) : R^[1] :=
   match q, shape, xmap, ymap with
@@ -158,7 +158,7 @@ of two layouts, in the order of the host**. -/
     if e = 1 then dotByChunks C xs xmap ys ymap
     else Direct.dot1 Rt (e : Int) 1 (e : Int) (Layout.offZ xmap) (Layout.leafStride xmap) (Layout.offZ ymap) (Layout.leafStride ymap)
       xs ys (Tensor.replicate 0)
-  | _, _, xmap, ymap => dotByChunks C xs xmap ys ymap
+  | _, _, xmap, ymap => dotByChunksDense C xs xmap ys ymap
 
 variable {rr rc : Rank} {rows : Shape rr} {cols : Shape rc}
 

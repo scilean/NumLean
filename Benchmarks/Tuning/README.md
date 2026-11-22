@@ -129,7 +129,15 @@ tuner can fit it to a machine. Add to it when a machine shows something new.
    column-major covers the `n` entries of contiguous memory in another order. The compiled `sum` and `dot` are 4-5
    times slower there than NumLean's generic loop, and every vector operation 3-15 times slower than OpenBLAS on
    the same entries. For the elementwise operations (`axpy`, `scal`, `mul`) the order is free: the layout could be
-   normalised to the contiguous one. For `sum` and `dot` the order is part of the rounding.
+   normalised to the contiguous one.
+   **Closed for `sum` and `dot` of a matrix stored by columns (2026-11-22, `Ops/ReduceDense.lean`):** the compiled
+   kernel found every entry by a division and a remainder (4-5 times slower than the generic loop). Such a layout
+   selects exactly a contiguous range, so `Ops.sumCM`, `Ops.dotCM` reduce the range (the bits of a matrix stored by
+   columns are now those of its storage in order; the rounding laws are proved by reindexing the sums,
+   `Ring/ReduceDenseLemmas.lean`), and the dispatch counts it as consecutive memory. On the i7-9750H, `Float32`, the
+   `auto` instance: `10^4` 14.0 -> 2.9 us, `10^6` 1307 -> 76 us, `10^7` 13.8 -> 1.9 ms, the speed of the contiguous
+   vector. The tuner measures the class `other` on a column-major layout of three axes from now on. Open: layouts of
+   three or more axes, and the elementwise operations.
 4. **The fixed cost of a launch of the matrix kernels** (found on the i7-1280P, `findings.md` there): 1.3-1.5 us for
    a compiled `gemm` or `gemv` at `n = 4`, against 30-50 ns for a vector kernel; `gemm` at `n = 16` is 8-9 times
    behind OpenBLAS on both machines. The packed product adds about 1 us more below its threshold.

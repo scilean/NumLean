@@ -26,7 +26,7 @@ of `Benchmarks/Tuning/`. The layouts (from `Benchmarks/Kernel/Host/TableLayouts.
 | `fast` | `Layout.rowMajor h(n)` | `Layout.rowMajor h(n, n)` | row-major, no batch |
 | `strided` | `stride2 n` | `subMatrix n`, the vectors by `stride2 n` | `subMatrix n`, no batch |
 | `many` | `Layout.rowMajor (colShape n)` | – | – |
-| `other` | `Layout.colMajor (colShape n)` | – | – |
+| `other` | `Layout.colMajor h(n/4, 2, 2)` (three axes) | – | – |
 
 **The complex scalars** (`Complex32`, `Complex64`): the same methods of `TensorRingOps` through the contiguous
 layouts (the class `fast`; the complex dispatch reads only the floor of every method, `Host.Choice.ofFloors`),
@@ -93,9 +93,12 @@ variable {R Rs : Type} [RingOps R] [Star R] [HasDefaultFlatRepr R Rs] [ArrayType
   let Lr : Layout shape h(shape.numel) := Layout.rowMajor shape
   let many ← vecOps ofFloat toFloat .many n0 shape Lr (FinHTupleMap.Lemmas.injective_rowMajorMap shape)
     (halfLo Lr) (halfHi Lr) (halfHi_injective (FinHTupleMap.Lemmas.injective_rowMajorMap shape)) (half_disjoint Lr)
-  let Lc : Layout shape h(shape.numel) := Layout.colMajor shape
-  let other ← vecOps ofFloat toFloat .other n0 shape Lc (colMajor_injective shape) (halfLo Lc) (halfHi Lc)
-    (halfHi_injective (colMajor_injective shape)) (half_disjoint Lc)
+  -- the class `other`: a column-major layout of three axes (a matrix stored by columns, two axes, is consecutive
+  -- memory for the sums and dot products, `Layout.isColDense`, so it is not of this class)
+  let shape3 : Shape (.prod .leaf (.prod .leaf .leaf)) := if n < 4 then h(n, 1, 1) else h(n / 4, 2, 2)
+  let Lc : Layout shape3 h(shape3.numel) := Layout.colMajor shape3
+  let other ← vecOps ofFloat toFloat .other n0 shape3 Lc (colMajor_injective shape3) (halfLo Lc) (halfHi Lc)
+    (halfHi_injective (colMajor_injective shape3)) (half_disjoint Lc)
   return fast ++ strided ++ many ++ other
 
 /-- **The matrix methods on `n x n` matrices of the class `cls`**: every matrix through `amap`, every vector

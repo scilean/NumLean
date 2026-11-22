@@ -80,4 +80,52 @@ theorem Lemmas.dotByChunks_eq (C : ChunkCodes R) {n m : Nat} (xs : R^[n]) (xmap 
 
 end
 
+/-- The compiled `sumByChunksDenseMat` is `Ops.sumByChunksDenseMat`. -/
+theorem Lemmas.sumByChunksDenseMat_eq (C : ChunkCodes R) {shape : Shape (.prod .leaf .leaf)} {n : Nat} (xs : R^[n])
+    (xmap : Layout shape h(n)) :
+    sumByChunksDenseMat C xs xmap = KernelLang.Ops.sumByChunksDenseMat xs xmap := by
+  match shape, xmap with
+  | .prod (.leaf _) (.leaf _), xmap =>
+    by_cases h : Layout.colDense xmap = true
+    · simp only [sumByChunksDenseMat, KernelLang.Ops.sumByChunksDenseMat, h, dite_true, Lemmas.sumByChunks_eq]
+    · simp only [sumByChunksDenseMat, KernelLang.Ops.sumByChunksDenseMat, h, Bool.false_eq_true, dite_false, Lemmas.sumByChunks_eq]
+
+/-- The compiled `sumByChunksDense` is `Ops.sumByChunksDense`. -/
+theorem Lemmas.sumByChunksDense_eq (C : ChunkCodes R) {q : Rank} {shape : Shape q} {n : Nat} (xs : R^[n])
+    (xmap : Layout shape h(n)) :
+    sumByChunksDense C xs xmap = KernelLang.Ops.sumByChunksDense xs xmap := by
+  match q, shape, xmap with
+  | .prod .leaf .leaf, _, xmap =>
+    simp only [sumByChunksDense, KernelLang.Ops.sumByChunksDense]
+    exact Lemmas.sumByChunksDenseMat_eq C xs _
+  | .unit, _, xmap | .leaf, _, xmap | .prod .unit _, _, xmap | .prod (.prod _ _) _, _, xmap
+  | .prod .leaf .unit, _, xmap | .prod .leaf (.prod _ _), _, xmap =>
+    simp only [sumByChunksDense, KernelLang.Ops.sumByChunksDense]
+    exact Lemmas.sumByChunks_eq C xs _
+
+/-- The compiled `dotByChunksDenseMat` is `Ops.dotByChunksDenseMat`. -/
+theorem Lemmas.dotByChunksDenseMat_eq (C : ChunkCodes R) {shape : Shape (.prod .leaf .leaf)} {n m : Nat} (xs : R^[n])
+    (xmap : Layout shape h(n)) (ys : R^[m]) (ymap : Layout shape h(m)) :
+    dotByChunksDenseMat C xs xmap ys ymap = KernelLang.Ops.dotByChunksDenseMat xs xmap ys ymap := by
+  match shape, xmap, ymap with
+  | .prod (.leaf _) (.leaf _), xmap, ymap =>
+    by_cases h : Layout.colDense xmap = true ∧ Layout.colDense ymap = true
+    · simp only [dotByChunksDenseMat, KernelLang.Ops.dotByChunksDenseMat, h, and_self, dite_true, Lemmas.dotByChunks_eq]
+    · rw [show dotByChunksDenseMat C xs xmap ys ymap = dotByChunks C xs xmap ys ymap from dite_eq_right h,
+        show KernelLang.Ops.dotByChunksDenseMat xs xmap ys ymap = KernelLang.Ops.dotByChunks xs xmap ys ymap
+          from dite_eq_right h, Lemmas.dotByChunks_eq]
+
+/-- The compiled `dotByChunksDense` is `Ops.dotByChunksDense`. -/
+theorem Lemmas.dotByChunksDense_eq (C : ChunkCodes R) {q : Rank} {shape : Shape q} {n m : Nat} (xs : R^[n])
+    (xmap : Layout shape h(n)) (ys : R^[m]) (ymap : Layout shape h(m)) :
+    dotByChunksDense C xs xmap ys ymap = KernelLang.Ops.dotByChunksDense xs xmap ys ymap := by
+  match q, shape, xmap, ymap with
+  | .prod .leaf .leaf, _, xmap, ymap =>
+    simp only [dotByChunksDense, KernelLang.Ops.dotByChunksDense]
+    exact Lemmas.dotByChunksDenseMat_eq C xs _ ys _
+  | .unit, _, xmap, ymap | .leaf, _, xmap, ymap | .prod .unit _, _, xmap, ymap | .prod (.prod _ _) _, _, xmap, ymap
+  | .prod .leaf .unit, _, xmap, ymap | .prod .leaf (.prod _ _), _, xmap, ymap =>
+    simp only [dotByChunksDense, KernelLang.Ops.dotByChunksDense]
+    exact Lemmas.dotByChunks_eq C xs _ ys _
+
 end NumLean.KernelLang.Host.Ops

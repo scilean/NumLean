@@ -62,15 +62,20 @@ namespace old
      else decide (is.numel * js.numel * ks.numel < many))
   else true
 
+/-- The decisions of the thresholds. The sum and the dot product count a matrix stored by columns as consecutive
+memory (`Layout.isColDense`, `Ops/ReduceDense.lean`: they read it as the contiguous range), as `Host.Choice.ofTable`
+does. -/
 def choice (one strided many : Tuning.Op → Nat) : Choice where
-  sum {_ _ shape} xmap := vecSmall shape (one .sum) (strided .sum) (many .sum) false fun _ => Layout.isRowMajor xmap
+  sum {_ _ shape} xmap :=
+    vecSmall shape (one .sum) (strided .sum) (many .sum) false fun _ => Layout.isRowMajor xmap || Layout.isColDense xmap
   axpy {_ _ _ shape} xmap ymap :=
     vecSmall shape (one .axpy) (strided .axpy) (many .axpy) true fun _ => Layout.isRowMajor xmap && Layout.isRowMajor ymap
   axpySelf {_ _ shape} src dst :=
     vecSmall shape (one .axpySelf) (strided .axpySelf) (many .axpySelf) true fun _ => Layout.isRowMajor src && Layout.isRowMajor dst
   scal {_ _ shape} xmap := vecSmall shape (one .scal) (strided .scal) (many .scal) true fun _ => Layout.isRowMajor xmap
   dot {_ _ _ shape} xmap ymap :=
-    vecSmall shape (one .dot) (strided .dot) (many .dot) false fun _ => Layout.isRowMajor xmap && Layout.isRowMajor ymap
+    vecSmall shape (one .dot) (strided .dot) (many .dot) false fun _ =>
+      (Layout.isRowMajor xmap && Layout.isRowMajor ymap) || (Layout.isColDense xmap && Layout.isColDense ymap)
   mul {_ _ _ shape} xmap ymap :=
     vecSmall shape (one .mul) (strided .mul) (many .mul) false fun _ => Layout.isRowMajor xmap && Layout.isRowMajor ymap
   gemv {_ _ _ _ _ rows cols} amap xmap _ :=
@@ -225,7 +230,7 @@ def floorOK : Bool :=
   match Tuning.Tables.default.parse "numlean-tuning 1\nf32 dot other 50:1\n" with
   | .ok ts =>
     ts.f32.floor .dot == 50 &&
-      (Choice.ofTable ts.f32).dot (Layout.colMajor (colShape 64)) (Layout.colMajor (colShape 64)) == false
+      (Choice.ofTable ts.f32).dot (Layout.colMajor h(4, 4, 4)) (Layout.colMajor h(4, 4, 4)) == false
   | .error _ => false
 
 /-- A line without breakpoints: always the generic loop. -/

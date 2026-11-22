@@ -259,6 +259,7 @@ tier 3 `Internal/`) are in `NumLean/README.md`. Paths are relative to `NumLean/`
     - `Kernel/Ops/Ger.lean`: `tensorGer` through NumLean's layouts of any rank
     - `Kernel/Ops/Map.lean`: Element-wise maps of tensors by the kernel of their tree
     - `Kernel/Ops/Reduce.lean`: `tensorSum` and `tensorDot` through NumLean's layouts of any rank
+    - `Kernel/Ops/ReduceDense.lean`: Reductions of a matrix stored by columns, in the order of its memory
     - `Kernel/Ops/Scatter.lean`: Scattering a row-major tensor into a destination given by a NumLean layout
     - `Kernel/Ops/ScatterAdd.lean`: The ordered scatter-add through NumLean's layouts as one launch
     - `Kernel/Ops/Update.lean`: `tensorScal`, `tensorMul` and the updates from a row-major operand through NumLean's layouts of any rank

@@ -2,6 +2,7 @@ module
 
 public import NumLean.Kernel.Host.Ops
 public import NumLean.Kernel.Ops.Reduce
+public import NumLean.Kernel.Ops.ReduceDense
 
 /-!
 # The reductions in the order of the host, with compiled launches
@@ -83,6 +84,36 @@ order of the host**. -/
 def dotByChunks (C : ChunkCodes R) {n m : Nat} (xs : R^[n]) (xmap : Layout shape h(n)) (ys : R^[m])
     (ymap : Layout shape h(m)) : R^[1] :=
   dotByChunksAxes C xs ys shape.numel (Layout.offZ xmap) (Layout.offZ ymap) (Layout.axes2 xmap ymap) (Tensor.replicate 0)
+
+/-- `Ops.sumByChunksDenseMat` with the compiled launches. -/
+def sumByChunksDenseMat (C : ChunkCodes R) {shape : Shape (.prod .leaf .leaf)} {n : Nat} (xs : R^[n]) (xmap : Layout shape h(n)) : R^[1] :=
+  match shape, xmap with
+  | .prod (.leaf _) (.leaf _), xmap =>
+    if h : Layout.colDense xmap = true then sumByChunks C xs (Layout.denseRange xmap h) else sumByChunks C xs xmap
+
+/-- `Ops.sumByChunksDense` with the compiled launches: **the sum of the entries of a layout, in the order of the host**; a
+matrix stored by columns as the contiguous range it selects. -/
+def sumByChunksDense (C : ChunkCodes R) {q : Rank} {shape : Shape q} {n : Nat} (xs : R^[n]) (xmap : Layout shape h(n)) : R^[1] :=
+  match q, shape, xmap with
+  | .prod .leaf .leaf, _, xmap => sumByChunksDenseMat C xs xmap
+  | _, _, xmap => sumByChunks C xs xmap
+
+/-- `Ops.dotByChunksDenseMat` with the compiled launches. -/
+def dotByChunksDenseMat (C : ChunkCodes R) {shape : Shape (.prod .leaf .leaf)} {n m : Nat} (xs : R^[n]) (xmap : Layout shape h(n))
+    (ys : R^[m]) (ymap : Layout shape h(m)) : R^[1] :=
+  match shape, xmap, ymap with
+  | .prod (.leaf _) (.leaf _), xmap, ymap =>
+    if h : Layout.colDense xmap = true ∧ Layout.colDense ymap = true then
+      dotByChunks C xs (Layout.denseRange xmap h.1) ys (Layout.denseRange ymap h.2)
+    else dotByChunks C xs xmap ys ymap
+
+/-- `Ops.dotByChunksDense` with the compiled launches: **the dot product of the entries of two layouts, in the order of the
+host**; two matrices stored by columns as the contiguous ranges they select. -/
+def dotByChunksDense (C : ChunkCodes R) {q : Rank} {shape : Shape q} {n m : Nat} (xs : R^[n]) (xmap : Layout shape h(n))
+    (ys : R^[m]) (ymap : Layout shape h(m)) : R^[1] :=
+  match q, shape, xmap, ymap with
+  | .prod .leaf .leaf, _, xmap, ymap => dotByChunksDenseMat C xs xmap ys ymap
+  | _, _, xmap, ymap => dotByChunks C xs xmap ys ymap
 
 end Ops
 

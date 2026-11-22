@@ -116,13 +116,14 @@ theorem sumByChunksAxes_one (C : ChunkCodes R) {n : Nat} (xs : R^[n]) (N e : Nat
   unfold sumByChunksAxes
   exact run_eval C.sumChunkN4 1 _ _ _ _ _
 
-/-- `sumByChunksP` is the compiled `sumByChunks`, so `Ops.sumByChunks`. -/
+/-- `sumByChunksP` is the compiled `sumByChunksDense`, so `Ops.sumByChunksDense`. -/
 theorem sumByChunksP_eq [Direct R] (C : ChunkCodes R) {n : Nat} (xs : R^[n]) (xmap : Layout shape h(n)) :
-    sumByChunksP C xs xmap = KernelLang.Ops.sumByChunks xs xmap := by
-  refine Eq.trans ?_ (Lemmas.sumByChunks_eq C xs xmap)
+    sumByChunksP C xs xmap = KernelLang.Ops.sumByChunksDense xs xmap := by
+  refine Eq.trans ?_ (Lemmas.sumByChunksDense_eq C xs xmap)
   unfold sumByChunksP
   split
-  · split
+  · simp only [sumByChunksDense]
+    split
     · rfl
     · next e xmap he =>
       unfold sumByChunks
@@ -140,13 +141,14 @@ theorem dotByChunksAxes_one (C : ChunkCodes R) {n m : Nat} (xs : R^[n]) (ys : R^
   unfold dotByChunksAxes
   exact run_eval C.dotChunkN4 1 _ _ _ _ _
 
-/-- `dotByChunksP` is the compiled `dotByChunks`, so `Ops.dotByChunks`. -/
+/-- `dotByChunksP` is the compiled `dotByChunksDense`, so `Ops.dotByChunksDense`. -/
 theorem dotByChunksP_eq [Direct R] (C : ChunkCodes R) {n m : Nat} (xs : R^[n]) (xmap : Layout shape h(n)) (ys : R^[m])
-    (ymap : Layout shape h(m)) : dotByChunksP C xs xmap ys ymap = KernelLang.Ops.dotByChunks xs xmap ys ymap := by
-  refine Eq.trans ?_ (Lemmas.dotByChunks_eq C xs xmap ys ymap)
+    (ymap : Layout shape h(m)) : dotByChunksP C xs xmap ys ymap = KernelLang.Ops.dotByChunksDense xs xmap ys ymap := by
+  refine Eq.trans ?_ (Lemmas.dotByChunksDense_eq C xs xmap ys ymap)
   unfold dotByChunksP
   split
-  · split
+  · simp only [dotByChunksDense]
+    split
     · rfl
     · next e xmap ymap he =>
       unfold dotByChunks

@@ -2,6 +2,7 @@ module
 
 public import NumLean.Interface.Host.TensorAlgebra
 public import NumLean.Kernel.Run.Layout
+public import NumLean.Kernel.Ops.ReduceDense
 public import NumLean.Kernel.Host.Tuning
 
 /-!
@@ -115,11 +116,12 @@ the work is `batch * i * j * k` and the class `other`. -/
 method). Every decision is lawful (`Host.Lemmas.lawfulRoundingTensorRingOpsDispatch`), so the table may be any
 value: `Host.Tuning.current` is read when the program starts. -/
 @[inline] def Choice.ofTable (t : Tuning.Table) : Choice where
-  sum {_ _ shape} xmap := vecSmall t .sum shape fun _ => Layout.isRowMajor xmap
+  sum {_ _ shape} xmap := vecSmall t .sum shape fun _ => Layout.isRowMajor xmap || Layout.isColDense xmap
   axpy {_ _ _ shape} xmap ymap := vecSmall t .axpy shape fun _ => Layout.isRowMajor xmap && Layout.isRowMajor ymap
   axpySelf {_ _ shape} src dst := vecSmall t .axpySelf shape fun _ => Layout.isRowMajor src && Layout.isRowMajor dst
   scal {_ _ shape} xmap := vecSmall t .scal shape fun _ => Layout.isRowMajor xmap
-  dot {_ _ _ shape} xmap ymap := vecSmall t .dot shape fun _ => Layout.isRowMajor xmap && Layout.isRowMajor ymap
+  dot {_ _ _ shape} xmap ymap := vecSmall t .dot shape fun _ =>
+    (Layout.isRowMajor xmap && Layout.isRowMajor ymap) || (Layout.isColDense xmap && Layout.isColDense ymap)
   mul {_ _ _ shape} xmap ymap := vecSmall t .mul shape fun _ => Layout.isRowMajor xmap && Layout.isRowMajor ymap
   gemv {_ _ _ _ _ rows cols} amap xmap _ :=
     matSmall t .gemv rows cols (fun _ => Layout.isRowMajor amap && Layout.isRowMajor xmap) fun _ => Layout.isRowMajor amap

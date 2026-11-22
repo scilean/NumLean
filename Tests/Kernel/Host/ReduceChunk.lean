@@ -82,6 +82,7 @@ def chunkSum1 (T : Tally) (X : PrecOps R) (C : Host.ChunkCodes R) {q : Rank} {sh
   let z1 : R^[1] := vec 1 fun _ => X.ofFloat 0
   let got := Host.Ops.sumByChunks C x xmap
   same X s!"sumByChunks {name}" got (Ops.sumByChunks x xmap)
+  same X s!"sumByChunksDense {name}" (Host.Ops.sumByChunksDense C x xmap) (Ops.sumByChunksDense x xmap)
   -- the entries in the row-major order of the shape, added as the specification says
   let e (i : Nat) : R :=
     if h : i < shape.numel then x.atLayout xmap (IndexType.fromFin (I := FinHTuple shape) ⟨i, h⟩) else X.ofFloat 0
@@ -99,6 +100,7 @@ def chunkDot1 (T : Tally) (X : PrecOps R) (C : Host.ChunkCodes R) {q : Rank} {sh
   let z1 : R^[1] := vec 1 fun _ => X.ofFloat 0
   let got := Host.Ops.dotByChunks C x xmap y ymap
   same X s!"dotByChunks {name}" got (Ops.dotByChunks x xmap y ymap)
+  same X s!"dotByChunksDense {name}" (Host.Ops.dotByChunksDense C x xmap y ymap) (Ops.dotByChunksDense x xmap y ymap)
   let ex (i : Nat) : R :=
     if h : i < shape.numel then x.atLayout xmap (IndexType.fromFin (I := FinHTuple shape) ⟨i, h⟩) else X.ofFloat 0
   let ey (i : Nat) : R :=
@@ -124,6 +126,15 @@ def chunkReduce (T : Tally) (X : PrecOps R) (C : Host.ChunkCodes R) {q : Rank} (
     chunkSum1 T X C x xmap s!"{name} {lname}"
     chunkDot1 T X C x xmap y row s!"{name} {lname}/row"
     chunkDot1 T X C x xmap y col s!"{name} {lname}/col"
+  -- a matrix stored by columns: `sumByChunksDense`, `dotByChunksDense` reduce the storage itself, in its order
+  -- (`Ops/ReduceDense.lean`)
+  if shape.toList.length == 2 && 0 < N then
+    let flat : Layout h(N) h(N) := Layout.rowMajor h(N)
+    same X s!"sumByChunksDense {name} col = the sum of the storage" (Host.Ops.sumByChunksDense C x col)
+      (Ops.sumByChunks x flat)
+    same X s!"dotByChunksDense {name} col/col = the dot product of the storages"
+      (Host.Ops.dotByChunksDense C x col y col) (Ops.dotByChunks x flat y flat)
+    T.launches.modify (· + 2)
 
 /-- `sumByChunks` and `dotByChunks` over `len` entries of vectors of `n`: from `off` with the stride `inc`, and against a
 contiguous part of another vector. -/
@@ -199,6 +210,9 @@ def chunkAll (T : Tally) (X : PrecOps R) (M : Host.MatCodes R) (L : Host.LibCode
   chunkReduce T X C h(4, 4) "h(4, 4)"
   chunkReduce T X C h(3, 0) "h(3, 0)"
   chunkReduce T X C h(17, 3) "h(17, 3)"
+  chunkReduce T X C h(250, 4) "h(250, 4)"
+  chunkReduce T X C h(1, 7) "h(1, 7)"
+  chunkReduce T X C h(7, 1) "h(7, 1)"
   chunkReduce T X C h(5, 3, 4) "h(5, 3, 4)"
   chunkReduce T X C h(2, 1, 3, 1, 4) "h(2, 1, 3, 1, 4)"
   chunkReduce T X C h(3, 2, 2, 3, 2) "h(3, 2, 2, 3, 2)"
@@ -230,6 +244,6 @@ def runChunk : IO Unit := do
   let T ← Tally.new
   chunkAll T p32 Host.matCodes32 Host.codes32 Host.chunkCodes32
   chunkAll T p64 Host.matCodes64 Host.codes64 Host.chunkCodes64
-  IO.println s!"host backend: {← T.launches.get} compiled launches of the reductions in the order of the host (sumByChunks, dotByChunks; gemvRowsByChunksMat, gemvNewByChunks, gemvByChunks on all shapes) agree with the interpreter bit for bit, and sumByChunks and dotByChunks with the sum written out; {← T.calls.get} calls of compiled code agree with the semantics; {← T.allIn.get} of the launches checked that way ran without bounds tests"
+  IO.println s!"host backend: {← T.launches.get} compiled launches of the reductions in the order of the host (sumByChunks, dotByChunks, sumByChunksDense, dotByChunksDense; gemvRowsByChunksMat, gemvNewByChunks, gemvByChunks on all shapes) agree with the interpreter bit for bit, and sumByChunks and dotByChunks with the sum written out; {← T.calls.get} calls of compiled code agree with the semantics; {← T.allIn.get} of the launches checked that way ran without bounds tests"
 
 end NumLean.Tests.KernelLang.Host

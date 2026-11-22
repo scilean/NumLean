@@ -19,8 +19,8 @@ C, and builds no tuple):
 
 | method | compiled operation | the operation of `Ops/` it is equal to |
 |---|---|---|
-| `tensorSum` | `Host.Ops.sumByChunksP C`, entry `0` of the result | `Ops.sumByChunks` (the sum in the order of the host) |
-| `tensorDot` | `Host.Ops.dotByChunksP C`, entry `0` of the result | `Ops.dotByChunks` |
+| `tensorSum` | `Host.Ops.sumByChunksP C`, entry `0` of the result | `Ops.sumByChunksDense` (the sum in the order of the host; a matrix stored by columns in the order of its storage) |
+| `tensorDot` | `Host.Ops.dotByChunksP C`, entry `0` of the result | `Ops.dotByChunksDense` |
 | `tensorAxpy` | `Host.Ops.axpyP L` | `Ops.axpy` |
 | `tensorAxpySelf` | `Host.Ops.axpySelfP X.axpySelfN` (one launch in place, nothing gathered) | `Ops.axpySelf` |
 | `tensorScal` | `Host.Ops.scalP L` (one launch of `scalN`, one buffer) | `Ops.scal` |
@@ -59,12 +59,12 @@ variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTen
 
 /-- **The tensor algebra interface of a real scalar by the kernels of the host**, through the launches of
 `KernelOps`: `tensorRingOpsOfKernels` with `tensorSum`, `tensorDot`, `tensorGemv` and `tensorGemvNew` by the
-reductions in the order of the host (`Ops.sumByChunks`, `dotByChunks`, `gemvByChunks`, `gemvNewByChunks`). What
+reductions in the order of the host (`Ops.sumByChunksDense`, `dotByChunksDense`, `gemvByChunks`, `gemvNewByChunks`). What
 `Host.tensorRingOps` is equal to. Not an instance. -/
 @[instance_reducible] def tensorRingOpsModel [KernelOps R] : TensorRingOps Rs R :=
   { tensorRingOpsOfKernels with
-    tensorSum := fun xs xmap => (KernelLang.Ops.sumByChunks xs xmap)[(0 : Fin 1)]
-    tensorDot := fun xs xmap ys ymap => (KernelLang.Ops.dotByChunks xs xmap ys ymap)[(0 : Fin 1)]
+    tensorSum := fun xs xmap => (KernelLang.Ops.sumByChunksDense xs xmap)[(0 : Fin 1)]
+    tensorDot := fun xs xmap ys ymap => (KernelLang.Ops.dotByChunksDense xs xmap ys ymap)[(0 : Fin 1)]
     tensorGemv := fun _ alpha beta A amap x xmap y ymap hymap =>
       KernelLang.Ops.gemvByChunks alpha beta A amap x xmap y ymap hymap
     tensorGemvNew := fun _ alpha A amap x xmap => KernelLang.Ops.gemvNewByChunks alpha A amap x xmap }
