@@ -69,18 +69,18 @@ theorem packB_eq (T : Tile R) (J K : Nat) (B : AnyBuf R .real) : packB T J K B =
   Code.Lemmas.run_eq_run _ _ _ _ _ _
 
 /-- The compiled `tiledCP` is `Gemm.tiledCP`. -/
-theorem tiledCP_eq (T : Tile R) (I J K : Nat) (alpha : R) (A B : AnyBuf R .real) :
-    tiledCP T I J K alpha A B = Gemm.tiledCP T.tm T.tn I J K alpha A B := by
+theorem tiledCP_eq (T : Tile R) (mb I J K : Nat) (alpha : R) (A B : AnyBuf R .real) :
+    tiledCP T mb I J K alpha A B = Gemm.tiledCP T.tm T.tn mb I J K alpha A B := by
   -- the launch on equal panels is the same launch (the proof of independence follows the panels)
   have key : ∀ (x y : Tensor R (Fin ((J + T.tn - 1) / T.tn * K * T.tn))) (_ : x = y) (Z : Tensor R (Fin (I * J)))
       (h1 : (gemmTileCP T.tm T.tn).Independent ((I : Int), ((J : Int), ((K : Int), (alpha, ()))))
-        (A.view, ((AnyBuf.ofTensor x).view, ())) [(J + T.tn - 1) / T.tn, (I + T.tm - 1) / T.tm] (I * J))
+        (A.view, ((AnyBuf.ofTensor x).view, ())) [(Gemm.rowBlocks ((I + T.tm - 1) / T.tm) mb).1, (J + T.tn - 1) / T.tn, (Gemm.rowBlocks ((I + T.tm - 1) / T.tm) mb).2] (I * J))
       (h2 : (gemmTileCP T.tm T.tn).Independent ((I : Int), ((J : Int), ((K : Int), (alpha, ()))))
-        (A.view, ((AnyBuf.ofTensor y).view, ())) [(J + T.tn - 1) / T.tn, (I + T.tm - 1) / T.tm] (I * J)),
+        (A.view, ((AnyBuf.ofTensor y).view, ())) [(Gemm.rowBlocks ((I + T.tm - 1) / T.tm) mb).1, (J + T.tn - 1) / T.tn, (Gemm.rowBlocks ((I + T.tm - 1) / T.tm) mb).2] (I * J)),
       (gemmTileCP T.tm T.tn).run ((I : Int), ((J : Int), ((K : Int), (alpha, ())))) (A, (AnyBuf.ofTensor x, ()))
-          [(J + T.tn - 1) / T.tn, (I + T.tm - 1) / T.tm] Z h1
+          [(Gemm.rowBlocks ((I + T.tm - 1) / T.tm) mb).1, (J + T.tn - 1) / T.tn, (Gemm.rowBlocks ((I + T.tm - 1) / T.tm) mb).2] Z h1
         = (gemmTileCP T.tm T.tn).run ((I : Int), ((J : Int), ((K : Int), (alpha, ())))) (A, (AnyBuf.ofTensor y, ()))
-          [(J + T.tn - 1) / T.tn, (I + T.tm - 1) / T.tm] Z h2 := by
+          [(Gemm.rowBlocks ((I + T.tm - 1) / T.tm) mb).1, (J + T.tn - 1) / T.tn, (Gemm.rowBlocks ((I + T.tm - 1) / T.tm) mb).2] Z h2 := by
     intro x y hxy Z h1 h2
     subst hxy
     rfl
@@ -97,7 +97,7 @@ theorem getElem_tiledAuto (L : TileCodes R) (T : Tile R) (I J K : Nat) (hI : T.t
   unfold tiledAuto
   split
   · rw [tiledCP_eq]
-    exact Gemm.Lemmas.getElem_tiledCP T.tm T.tn _ _ _ T.tm_pos T.tn_pos hI hJ alpha _ _ i j
+    exact Gemm.Lemmas.getElem_tiledCP T.tm T.tn _ _ _ _ T.tm_pos T.tn_pos hI hJ alpha _ _ i j
   · rw [tiledC_eq]
     exact Gemm.Lemmas.getElem_tiledC T.tm T.tn _ _ _ T.tm_pos T.tn_pos hI hJ alpha _ _ i j
 

@@ -21,7 +21,8 @@ still chosen by the CPU):
   rectangular matrices, `1 x n`, `n x 1`, sizes below a tile, sizes that are not multiples of the tile, empty
   ones, groups of axes of ranks 1 and 2, a batch; the operands through row-major layouts (not gathered) and
   through column-major layouts (transposed storage, strided: gathered), in the four combinations; with `B`
-  packed into panels and without (`Host.TileCodes.packFrom` `0` and `Host.Tuning.never`);
+  packed into panels and without (`Host.TileCodes.packFrom` `0` and `Host.Tuning.never`), packed with the rows of
+  tiles in one block and in blocks of `1` and `3` (`Host.TileCodes.rowBlock`);
 * **`Host.gemmTile` against `Ops.gemmRef`** (the product into a destination layout, row-major and column-major,
   with and without `beta`), every scalar bit for bit;
 * **`Host.gemmNewTile` against NumLean's generic `tensorGemmNew`** on data on which the arithmetic is exact
@@ -52,10 +53,14 @@ def tileLaunches (T : Tally) (X : PrecOps R) (Tl : Host.Tile R) (I J K : Nat) : 
     (expect := some .i32In)
   -- the same tiles on the panels of `B` (the panels by the compiled `gemmPackB`, checked through the products)
   let P := Host.Ops.packB Tl J K (AnyBuf.ofTensor B)
-  check T X s!"gemmTileCP, tiles {Tl.tm} x {Tl.tn} of ({I} x {K}) ({K} x {J})" Tl.pcode
-    ((I : Int), ((J : Int), ((K : Int), (X.ofFloat 0.731, ()))))
-    (AnyBuf.ofTensor A, (AnyBuf.ofTensor P, ())) [(J + Tl.tn - 1) / Tl.tn, (I + Tl.tm - 1) / Tl.tm] init true
-    (expect := some .i32In)
+  -- the rows of tiles in blocks: one block, one row of tiles per block, and blocks of 3 (a last block that runs
+  -- tiles beyond the last row)
+  for mb in [0, 1, 3] do
+    let (YB, MB) := Gemm.rowBlocks ((I + Tl.tm - 1) / Tl.tm) mb
+    check T X s!"gemmTileCP, tiles {Tl.tm} x {Tl.tn} of ({I} x {K}) ({K} x {J}), blocks of {MB}" Tl.pcode
+      ((I : Int), ((J : Int), ((K : Int), (X.ofFloat 0.731, ()))))
+      (AnyBuf.ofTensor A, (AnyBuf.ofTensor P, ())) [YB, (J + Tl.tn - 1) / Tl.tn, MB] init true
+      (expect := some .i32In)
 
 /-- `Host.gemmNewTile` over four groups of axes, through row-major and column-major layouts of the operands,
 against `Ops.gemmNewRef` through the interpreter and against NumLean's `tensorGemmNew` on exact data. -/
@@ -72,9 +77,9 @@ def tileProduct (T : Tally) (X : PrecOps R) (L : Host.TileCodes R) {rb ri rj rk 
   let one (amap : Layout (bs.prod (is.prod ks)) h(an)) (bmap : Layout (bs.prod (ks.prod js)) h(bn))
       (lname : String) : IO Unit := do
     for wide in [true, false] do
-      for packFrom in [0, Host.Tuning.never] do
-        let L' : Host.TileCodes R := { L with wide := wide, packFrom := packFrom }
-        let tag := s!"wide = {wide}, packed = {packFrom == 0}"
+      for (packFrom, rowBlock) in [(0, Host.Tuning.never), (0, 1), (0, 3), (Host.Tuning.never, Host.Tuning.never)] do
+        let L' : Host.TileCodes R := { L with wide := wide, packFrom := packFrom, rowBlock := rowBlock }
+        let tag := s!"wide = {wide}, packed = {packFrom == 0}, row block {rowBlock}"
         same X s!"gemmNewTile {name} {lname}, {tag}" (Host.gemmNewTile L' alpha A amap B bmap)
           (Ops.gemmNewRef alpha A amap B bmap)
         same X s!"gemmNewTile {name} {lname}, {tag}, against tensorGemmNew on exact data"
@@ -101,9 +106,9 @@ def tileProductR (T : Tally) (X : PrecOps R) (L : Host.TileCodes R) {rb ri rj rk
   let one (amap : Layout (bs.prod (is.prod ks)) h(an)) (bmap : Layout (bs.prod (ks.prod js)) h(bn))
       (cmap : Layout (bs.prod (is.prod js)) h(cn)) (hc : cmap.Injective) (lname : String) : IO Unit := do
     for beta in [none, some (X.ofFloat (-0.3))] do
-      for packFrom in [0, Host.Tuning.never] do
-        let L' : Host.TileCodes R := { L with packFrom := packFrom }
-        same X s!"gemmTile {name} {lname}, beta given: {beta.isSome}, packed = {packFrom == 0}"
+      for (packFrom, rowBlock) in [(0, Host.Tuning.never), (0, 3), (Host.Tuning.never, Host.Tuning.never)] do
+        let L' : Host.TileCodes R := { L with packFrom := packFrom, rowBlock := rowBlock }
+        same X s!"gemmTile {name} {lname}, beta given: {beta.isSome}, packed = {packFrom == 0}, row block {rowBlock}"
           (Host.gemmTile L' alpha beta A amap B bmap C cmap hc) (Ops.gemmRef alpha beta A amap B bmap C cmap hc)
         T.launches.modify (· + 1)
   let row {q : Rank} (s : Shape q) : Layout s h(s.numel) := Layout.rowMajor s

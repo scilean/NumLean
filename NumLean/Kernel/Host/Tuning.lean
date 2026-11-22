@@ -68,25 +68,28 @@ besides their work. `realScal` and `realAxpy` are read by the table `c64` only: 
 from which the real action on `Complex64` tensors (`Complex64.realScal`, `realAxpy`) runs its compiled kernel
 (`Host/RealAction.lean`; equal to NumLean's loop, so speed only). `gemmPack` is read by the tables `f32` and
 `f64` only: the work (`i * j * k`) from which the tiles of the matrix product read `B` from packed panels
-(`Host.TileCodes.packFrom`, `Gemm.tiledCP`; the same bits, so speed only). -/
+(`Host.TileCodes.packFrom`, `Gemm.tiledCP`; the same bits, so speed only). `gemmRowBlock` is read by the tables
+`f32` and `f64` only, and its floor is not a work: the rows of tiles that the packed product multiplies by every
+panel of `B` before the next block of rows (`Host.TileCodes.rowBlock`, `Gemm.rowBlocks`; `never`: one block of
+every row; the same bits, so speed only). -/
 inductive Op where
   | sum | axpy | axpySelf | scal | dot | mul | gemv | ger | gemm | gemvNew | gemmNew | scatterAdd | copySlice
-  | gemmCols | gemvRows | realScal | realAxpy | gemmPack
+  | gemmCols | gemvRows | realScal | realAxpy | gemmPack | gemmRowBlock
   deriving Repr, DecidableEq, Inhabited
 
 /-- The position of a method in a table. -/
 @[inline] def Op.idx : Op → Nat
   | .sum => 0 | .axpy => 1 | .axpySelf => 2 | .scal => 3 | .dot => 4 | .mul => 5 | .gemv => 6 | .ger => 7
   | .gemm => 8 | .gemvNew => 9 | .gemmNew => 10 | .scatterAdd => 11 | .copySlice => 12 | .gemmCols => 13
-  | .gemvRows => 14 | .realScal => 15 | .realAxpy => 16 | .gemmPack => 17
+  | .gemvRows => 14 | .realScal => 15 | .realAxpy => 16 | .gemmPack => 17 | .gemmRowBlock => 18
 
 /-- The number of methods. -/
-def Op.count : Nat := 18
+def Op.count : Nat := 19
 
 /-- Every method, in the order of `Op.idx`. -/
 def Op.all : List Op :=
   [.sum, .axpy, .axpySelf, .scal, .dot, .mul, .gemv, .ger, .gemm, .gemvNew, .gemmNew, .scatterAdd, .copySlice,
-    .gemmCols, .gemvRows, .realScal, .realAxpy, .gemmPack]
+    .gemmCols, .gemvRows, .realScal, .realAxpy, .gemmPack, .gemmRowBlock]
 
 /-- The name of a method in a tuning file: the name of the method of `TensorRingOps` (or `TensorScatterAddOps`)
 without `tensor`; `copySlice` for the method of `TensorType`; `realScal`, `realAxpy` for the real action. -/
@@ -95,6 +98,7 @@ def Op.name : Op → String
   | .gemv => "gemv" | .ger => "ger" | .gemm => "gemm" | .gemvNew => "gemvNew" | .gemmNew => "gemmNew"
   | .scatterAdd => "scatterAdd" | .copySlice => "copySlice" | .gemmCols => "gemmCols" | .gemvRows => "gemvRows"
   | .realScal => "realScal" | .realAxpy => "realAxpy" | .gemmPack => "gemmPack"
+  | .gemmRowBlock => "gemmRowBlock"
 
 /-- The method of a name. -/
 def Op.ofName? (s : String) : Option Op := Op.all.find? (·.name == s)
@@ -245,6 +249,7 @@ def Table.ofThresholds (one strided many : Op → Nat) : Table :=
     | .scatterAdd => [.from (one .scatterAdd), #[], #[], #[]]
     | .copySlice => [.from (one .copySlice), #[], #[], #[]]
     | .gemmPack => [.from (one .gemmPack), #[], #[], #[]]
+    | .gemmRowBlock => [.from (one .gemmRowBlock), #[], #[], #[]]
     | .gemmCols | .gemvRows | .realScal | .realAxpy => [#[], #[], #[], #[]]
   Table.ofEntries (Op.all.toArray.flatMap fun op => (per op).toArray)
 
@@ -255,7 +260,7 @@ crossover table and how it was read). Measured at `Float32` and at `Float64`, wi
 def thresholdsOne : Op → Nat
   | .sum => 320 | .axpy => 128 | .axpySelf => 128 | .scal => 160 | .dot => 384 | .mul => 256 | .gemv => 10000
   | .ger => 256 | .gemm => 6000 | .gemvNew => 5000 | .gemmNew => 1000 | .scatterAdd => 256 | .copySlice => 512
-  | .gemmPack => 4194304
+  | .gemmPack => 4194304 | .gemmRowBlock => 32
   | _ => 0
 
 /-- **The thresholds of the real scalars for the updates through a strided layout of one axis** (`tensorAxpy`,

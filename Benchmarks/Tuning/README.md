@@ -120,6 +120,16 @@ tuner can fit it to a machine. Add to it when a machine shows something new.
    `288`. *Tunable form:* the entry `gemmPack` (the work from which `B` is packed; the tuner compares the two, on the
    i7-9750H from `256^3` for `f32` and `128^3` for `f64`). Still open: 71 against 102 GFLOP/s, and the tile shape
    chosen by the flag `avx512f`, not by measurement.
+   **Partly closed (2026-11-22): the rows of tiles in blocks** (`gemmTileCP` over the grid `[YB, GX, MB]`,
+   `Gemm.rowBlocks`; the same bits for every size of block). With packed panels the tiles still ran a panel at a
+   time over every row of tiles, so all of `A` came from memory once per panel (250 times at `f64` `2000`). Now a
+   block of `MB` rows of tiles is multiplied by every panel before the next block. i7-9750H, `f64` `2000`: 608 ->
+   476-488 ms (`MB` 16-64), `1000` 63 -> 59 ms; `f32` `2000` 216 -> 199-208 ms. Blocking over `k` as well (the
+   partial sums kept in `C`) measured slower in a C model of the kernel: the tile that starts from `C` loses its
+   registers to the loads of the 48 starts. *Tunable form:* the entry `gemmRowBlock` (its floor is the rows of
+   tiles per block, default `32`; the tuner times `16..64` and one block at `1536^3`; on the i7-9750H it chose
+   `64` for both precisions, 10% (`f32`) and 15% (`f64`) faster than one block). Still open: `f64` 33 GFLOP/s
+   against 50 for OpenBLAS; what is left needs `A` packed into blocks that stay in L2.
 2. **Strided and column-major matrices are gathered.** A matrix operand that is not row-major from position 0 is
    gathered into a fresh buffer first (`Host.Ops.rowMajorBuf`, one launch of `gatherK`). `gemm` on such operands:
    9 GFLOP/s at `n = 64` against 49 contiguous (OpenBLAS 52 on both); `gemv` from `n = 288` on: strided 3.7-6.3

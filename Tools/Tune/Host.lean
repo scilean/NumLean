@@ -13,7 +13,9 @@ the exact dispatches of the scatter-add and of `copySlice` against NumLean's loo
 both precisions, through layouts of the classes of `Host.Tuning.Cls`, at sizes that grow by factors of `1.5` and
 `4/3`, and writes the breakpoints of a tuning file (`Host/Tuning.lean`). The entry `gemmPack` compares two
 compiled variants instead: the matrix product with `B` read in place and with `B` packed into panels first
-(`measurePack`; its "generic" column is the unpacked product).
+(`measurePack`; its "generic" column is the unpacked product). The entry `gemmRowBlock` is the size of the
+blocks of rows of tiles of the packed product, the fastest of `rowBlockSizes` at `rowBlockN` (`rowBlockRows`; its raw
+lines: the size, the time of one block, the time of the size).
 
 **The breakpoint of a method and a class** is the measured work (or none: always the generic loop) of least loss:
 the sum over the measured sizes of the log of the slowdown of the chosen implementation against the faster one
@@ -244,6 +246,43 @@ def measurePack (f32 : Bool) : IO (List Row × List Row) := do
     c := c ++ [q]
   return (g, c)
 
+/-- The rows of tiles per block (`gemmRowBlock`) that the tuner tries, besides one block (`never`). -/
+def rowBlockSizes : List Nat := [8, 16, 32, 64]
+
+/-- The size `n` of the product `n x n x n` at which the blocks of rows are measured: large enough that the rows
+of `A` do not stay in the cache from one panel of `B` to the next (one block: all of `A` read once per panel). -/
+def rowBlockN : Nat := 1536
+
+/-- **The blocks of rows of the packed matrix product** (`gemmRowBlock`): `Host.gemmNewTile` at
+`rowBlockN x rowBlockN x rowBlockN` (row-major operands, `B` packed) with one block of every row of tiles and with
+the blocks of `rowBlockSizes`, one right after the other. The same bits for every size of block
+(`Gemm.Lemmas.getElem_tiledCP`). The rows: work the size of block (`never` for one block), the time of one block,
+the time of the size. -/
+@[specialize] def rowBlockRows {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
+    [HasDefaultFlatRepr R Rs] [ArrayType Rs R] [KernelOps R] (L : Host.TileCodes R) (ofFloat : Float → R)
+    (toFloat : R → Float) : IO (List (Nat × Float)) := do
+  let n := rowBlockN
+  let A : R^[(h(n).prod h(n)).numel] := mk ofFloat _ 3
+  let B : R^[(h(n).prod h(n)).numel] := mk ofFloat _ 4
+  let a : R := ofFloat 0.001
+  let pmap := (Layout.rowMajor (h(n).prod h(n))).unitBatch
+  let mut out : List (Nat × Float) := []
+  for mb in Host.Tuning.never :: rowBlockSizes do
+    let L' : Host.TileCodes R := { L with packFrom := 0, rowBlock := mb }
+    let t ← time (0 : Float) (fun acc => acc + first toFloat (Host.gemmNewTile L' a A pmap B pmap)) id
+    out := out ++ [(mb, t)]
+  return out
+
+/-- **The line of `gemmRowBlock`** from the times of `rowBlockRows`: the fastest size of block, if it is more than
+3% faster than one block (else no line: the default, one block), and the raw lines. -/
+def rowBlockLine (prec : String) (ts : List (Nat × Float)) : String × String :=
+  let t0 := (ts.head?.map (·.2)).getD 0
+  let best := ts.foldl (init := (Host.Tuning.never, t0)) fun (b, tb) (mb, t) => if t < tb then (mb, t) else (b, tb)
+  let line := if best.1 != Host.Tuning.never && best.2 < 0.97 * t0 then
+      s!"{prec} gemmRowBlock fast {best.1}:1\n" else ""
+  let raw := String.join (ts.map fun (mb, t) => s!"{prec} gemmRowBlock fast {mb} {t0} {t}\n")
+  (line, raw)
+
 /-- One implementation's three families of measurements: vectors, matrices, data movement. -/
 structure Impl where
   vec : Nat → IO (List Row)
@@ -341,6 +380,11 @@ def tune (_device : String) : IO String := do
     let (pgen, pcomp) ← measurePack f32
     out := out ++ lines prec Tuning.Cls.all (gen ++ pgen) (comp ++ pcomp)
     raw := raw ++ rawLines prec (gen ++ pgen) (comp ++ pcomp)
+    IO.eprintln s!"numleanTune: host {prec}: the blocks of rows of the packed matrix product"
+    let ts ← if f32 then rowBlockRows Host.tiles32 Float.toFloat32 Float32.toFloat else rowBlockRows Host.tiles64 id id
+    let (l, r) := rowBlockLine prec ts
+    out := out ++ l
+    raw := raw ++ r
   -- the complex scalars choose by size only: the class `fast` (contiguous operands); `gemmCols` and `gemvRows`
   -- are not measured and keep their defaults
   for (prec, is32) in [("c32", true), ("c64", false)] do

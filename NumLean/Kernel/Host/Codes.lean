@@ -148,6 +148,10 @@ structure TileCodes (R : Type) {Rs : Type} {Rt : {r : Rank} → Shape r → Type
   /-- The work (`I J K`) from which the tiles read `B` from packed panels (`Host.Ops.tiledCP`). Any value gives
   the same product; a tuning entry (`gemmPack`, `Host.Tuning`). -/
   packFrom : Nat
+  /-- The rows of tiles per block of the packed product (`Gemm.rowBlocks`, `Host.Ops.tiledCP`): a block is
+  multiplied by every panel of `B` before the next one, so that its rows of `A` stay in the cache. Any value gives
+  the same product; a tuning entry (`gemmRowBlock`, `Host.Tuning`). -/
+  rowBlock : Nat
 
 /-- **The tiles of a matrix of `I x J`**: for 512-bit vectors when the CPU has them (`big`, else `small`), for
 256-bit vectors otherwise (`narrow`); none when the matrix has no room for a tile. -/

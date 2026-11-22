@@ -130,6 +130,7 @@ def tiles32 : TileCodes Float32 where
   entry := gemmEntryA.host32
   lib := codes32
   packFrom := Tuning.current.f32.floor .gemmPack
+  rowBlock := Tuning.current.f32.floor .gemmRowBlock
 
 /-- **The compiled code of the fast matrix product at `Float64`**: tiles of `8 x 24` and `4 x 8` for a CPU with
 AVX-512, of `6 x 8` otherwise; `B` packed into panels from the work of the tuning entry `gemmPack`. -/
@@ -153,6 +154,7 @@ def tiles64 : TileCodes Float64 where
   entry := gemmEntryA.host64
   lib := codes64
   packFrom := Tuning.current.f64.floor .gemmPack
+  rowBlock := Tuning.current.f64.floor .gemmRowBlock
 
 /-- **The codes of `Host.XCodes` at `Float32`.** -/
 def xcodes32 : XCodes Float32 where

@@ -22,18 +22,19 @@ variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTen
 (`Gemm.Lemmas.getElem_tiledC`), bit for bit: for `0 < tm ≤ I` and `0 < tn ≤ J`, the entry `(i, j)`, at
 `i * J + j`, is `alpha` times the fused fold over `k` of the products of the entries of the two row-major operands,
 in the order of `k`. -/
-theorem Gemm.Internal.getElem_tiledCP (tm tn I J K : Nat) (htm : 0 < tm) (htn : 0 < tn) (hI : tm ≤ I) (hJ : tn ≤ J)
+theorem Gemm.Internal.getElem_tiledCP (tm tn mb I J K : Nat) (htm : 0 < tm) (htn : 0 < tn) (hI : tm ≤ I) (hJ : tn ≤ J)
     (alpha : R) (A B : AnyBuf R .real) (i : Fin I) (j : Fin J) :
-    (Gemm.tiledCP tm tn I J K alpha A B)[(⟨i.val * J + j.val,
+    (Gemm.tiledCP tm tn mb I J K alpha A B)[(⟨i.val * J + j.val,
         Nat.mul_add_lt_mul_of_lt_of_lt_right i.isLt j.isLt⟩ : Fin (I * J))]
       = alpha * Update.fmaSum (fun k => A.view.read (((i.val * K + k : Nat) : Int)))
           (fun k => B.view.read (((k * J + j.val : Nat) : Int))) K := by
-  have hs := Gemm.Internal.tileCP_store_mem tm tn I J K htm htn hI hJ alpha A.view
+  obtain ⟨hMB, hcov⟩ := Gemm.Lemmas.rowBlocks_cover ((I + tm - 1) / tm) mb (Nat.div_pos (by omega) htm)
+  have hs := Gemm.Internal.tileCP_store_mem tm tn I J K _ _ htm htn hI hJ hMB hcov alpha A.view
     (AnyBuf.ofTensor (Gemm.packB tn J K B)).view i.val j.val i.isLt j.isLt
   unfold Gemm.tiledCP
   refine (Kernel.Lemmas.getElem_run_of_store (gemmTileCP tm tn)
     ((I : Int), ((J : Int), ((K : Int), (alpha, ())))) (A, (AnyBuf.ofTensor (Gemm.packB tn J K B), ()))
-    [(J + tn - 1) / tn, (I + tm - 1) / tm] _ _ (i.val * J + j.val) _ _ hs).trans ?_
+    _ _ _ (i.val * J + j.val) _ _ hs).trans ?_
   congr 1
   refine Gemm.Internal.fmaSum_congr K fun k hk => ⟨rfl, ?_⟩
   obtain ⟨hc1, hc2, hc3⟩ := Gemm.Internal.tile_of J tn j.val htn hJ j.isLt

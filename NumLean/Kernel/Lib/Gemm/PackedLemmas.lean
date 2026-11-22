@@ -20,12 +20,12 @@ variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTen
   [ArrayType Rs R] [KernelOps R]
 
 /-- **The entries of the product on the panels of `B`, in every model**: those of `Gemm.tiledC`, bit for bit. -/
-theorem Gemm.Lemmas.getElem_tiledCP (tm tn I J K : Nat) (htm : 0 < tm) (htn : 0 < tn) (hI : tm ≤ I) (hJ : tn ≤ J)
+theorem Gemm.Lemmas.getElem_tiledCP (tm tn mb I J K : Nat) (htm : 0 < tm) (htn : 0 < tn) (hI : tm ≤ I) (hJ : tn ≤ J)
     (alpha : R) (A B : AnyBuf R .real) (i : Fin I) (j : Fin J) :
-    (Gemm.tiledCP tm tn I J K alpha A B)[(⟨i.val * J + j.val,
+    (Gemm.tiledCP tm tn mb I J K alpha A B)[(⟨i.val * J + j.val,
         Nat.mul_add_lt_mul_of_lt_of_lt_right i.isLt j.isLt⟩ : Fin (I * J))]
       = alpha * Update.fmaSum (fun k => A.view.read (((i.val * K + k : Nat) : Int)))
           (fun k => B.view.read (((k * J + j.val : Nat) : Int))) K :=
-  Gemm.Internal.getElem_tiledCP tm tn I J K htm htn hI hJ alpha A B i j
+  Gemm.Internal.getElem_tiledCP tm tn mb I J K htm htn hI hJ alpha A B i j
 
 end NumLean.KernelLang

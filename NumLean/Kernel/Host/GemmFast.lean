@@ -74,18 +74,21 @@ def packB (T : Tile R) (J K : Nat) (B : AnyBuf R .real) : Tensor R (Fin ((J + T.
   T.pack.run ((J : Int), ((K : Int), ())) (B, ()) [K, (J + T.tn - 1) / T.tn] Host.Compiled.zeroT
     (Gemm.Lemmas.packB_independent T.tn J K _ B.view _)
 
-/-- `Gemm.tiledCP` with the compiled launches: **`tiledC` on the panels of `B`**, the same tensor
-(`Gemm.Lemmas.getElem_tiledCP`); two launches. -/
-def tiledCP (T : Tile R) (I J K : Nat) (alpha : R) (A B : AnyBuf R .real) : Tensor R (Fin (I * J)) :=
+/-- `Gemm.tiledCP` with the compiled launches: **`tiledC` on the panels of `B`**, the rows of tiles in blocks of
+about `mb` (`Gemm.rowBlocks`), the same tensor (`Gemm.Lemmas.getElem_tiledCP`); two launches. -/
+def tiledCP (T : Tile R) (mb I J K : Nat) (alpha : R) (A B : AnyBuf R .real) : Tensor R (Fin (I * J)) :=
   T.pcode.run ((I : Int), ((J : Int), ((K : Int), (alpha, ())))) (A, (AnyBuf.ofTensor (packB T J K B), ()))
-    [(J + T.tn - 1) / T.tn, (I + T.tm - 1) / T.tm] Host.Compiled.zeroT
-    (Gemm.Lemmas.tileCP_independent T.tm T.tn I J K _ _ alpha A.view (AnyBuf.ofTensor (packB T J K B)).view (I * J))
+    [(Gemm.rowBlocks ((I + T.tm - 1) / T.tm) mb).1, (J + T.tn - 1) / T.tn,
+      (Gemm.rowBlocks ((I + T.tm - 1) / T.tm) mb).2] Host.Compiled.zeroT
+    (Gemm.Lemmas.tileCP_independent T.tm T.tn I J K _ _ _ alpha A.view (AnyBuf.ofTensor (packB T J K B)).view
+      (I * J))
 
 /-- **The tiles of a product of `I J K` multiply-adds**: on packed panels of `B` from the work `L.packFrom` on
-(`tiledCP`), else reading `B` itself (`tiledC`). The same tensor either way. -/
+(`tiledCP`, the rows of tiles in blocks of about `L.rowBlock`), else reading `B` itself (`tiledC`). The same tensor
+either way. -/
 def tiledAuto (L : TileCodes R) (T : Tile R) (I J K : Nat) (alpha : R) (A B : AnyBuf R .real) :
     Tensor R (Fin (I * J)) :=
-  if L.packFrom ≤ I * J * K then tiledCP T I J K alpha A B else tiledC T I J K alpha A B
+  if L.packFrom ≤ I * J * K then tiledCP T L.rowBlock I J K alpha A B else tiledC T I J K alpha A B
 
 /-- `Gemm.entries` with the compiled launch: **`alpha` times the product of two row-major matrices, entry by
 entry**. -/
