@@ -7,13 +7,13 @@ of the dispatch itself, which no table removes), **total** is `auto / best`. Geo
 
 | precision | layout | rows | default: wrong | default: choice loss | default: dispatch | default: total | tuned: wrong | tuned: choice loss | tuned: dispatch | tuned: total |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| f32 | colmajor | 90 | 8 | 1.01 | 1.08 | 1.10 | 4 | 1.01 | 1.10 | 1.11 |
-| f32 | contig | 90 | 4 | 1.02 | 1.09 | 1.11 | 2 | 1.01 | 1.07 | 1.07 |
-| f32 | strided | 90 | 16 | 1.07 | 1.08 | 1.16 | 7 | 1.03 | 1.03 | 1.07 |
-| f64 | colmajor | 90 | 7 | 1.01 | 1.10 | 1.12 | 3 | 1.01 | 1.11 | 1.12 |
-| f64 | contig | 90 | 4 | 1.01 | 1.09 | 1.11 | 2 | 1.00 | 1.07 | 1.08 |
-| f64 | strided | 90 | 17 | 1.08 | 1.09 | 1.17 | 12 | 1.04 | 1.04 | 1.08 |
-| all | all | 540 | 56 | 1.04 | 1.09 | 1.13 | 30 | 1.02 | 1.07 | 1.09 |
+| f32 | colmajor | 90 | 6 | 1.01 | 1.07 | 1.08 | 7 | 1.02 | 1.07 | 1.09 |
+| f32 | contig | 90 | 6 | 1.03 | 1.10 | 1.13 | 5 | 1.03 | 1.09 | 1.13 |
+| f32 | strided | 90 | 15 | 1.07 | 1.07 | 1.15 | 12 | 1.03 | 1.12 | 1.16 |
+| f64 | colmajor | 90 | 8 | 1.02 | 1.08 | 1.10 | 6 | 1.02 | 1.09 | 1.11 |
+| f64 | contig | 90 | 5 | 1.02 | 1.09 | 1.11 | 5 | 1.01 | 1.10 | 1.11 |
+| f64 | strided | 90 | 16 | 1.07 | 1.10 | 1.18 | 12 | 1.04 | 1.12 | 1.16 |
+| all | all | 540 | 56 | 1.04 | 1.08 | 1.12 | 47 | 1.03 | 1.10 | 1.13 |
 
 ### Wrong choices (the chosen implementation more than 10% slower than the other)
 
@@ -22,77 +22,87 @@ of the dispatch itself, which no table removes), **total** is `auto / best`. Geo
 
 | op | layout | prec | n | work | generic | compiled | default | tuned | default chose | tuned chose |
 |---|---|---|---:|---:|---:|---:|---:|---:|---|---|
-| sum | contig | f32 | 256 | 256 | 105 ns | 51.4 ns | 110 ns | 69.3 ns | **generic** (2.05x) | compiled |
-| dot | contig | f32 | 256 | 256 | 144 ns | 84.2 ns | 148 ns | 70.6 ns | **generic** (1.71x) | compiled |
-| axpy | contig | f32 | 64 | 64 | 46.7 ns | 39.4 ns | 40.5 ns | 48.0 ns | compiled | **generic** (1.19x) |
-| axpySelf | contig | f32 | 64 | 64 | 47.1 ns | 36.4 ns | 51.0 ns | 51.2 ns | **generic** (1.29x) | **generic** (1.29x) |
-| gemvNew | contig | f32 | 64 | 4096 | 1.47 us | 1.17 us | 1.53 us | 1.26 us | **generic** (1.26x) | compiled |
-| sum | strided | f32 | 1000 | 1000 | 503 ns | 276 ns | 510 ns | 290 ns | **generic** (1.82x) | compiled |
-| sum | strided | f32 | 10000 | 10000 | 5.17 us | 2.36 us | 5.26 us | 2.50 us | **generic** (2.19x) | compiled |
-| sum | strided | f32 | 100000 | 100000 | 52.5 us | 23.0 us | 52.9 us | 24.5 us | **generic** (2.28x) | compiled |
-| sum | strided | f32 | 1000000 | 1000000 | 543 us | 246 us | 629 us | 255 us | **generic** (2.21x) | compiled |
-| sum | strided | f32 | 10000000 | 10000000 | 7.41 ms | 4.16 ms | 7.64 ms | 3.51 ms | **generic** (1.78x) | compiled |
-| dot | strided | f32 | 256 | 256 | 119 ns | 175 ns | 122 ns | 162 ns | generic | **compiled** (1.47x) |
-| dot | strided | f32 | 100000 | 100000 | 71.9 us | 63.2 us | 72.0 us | 50.5 us | **generic** (1.14x) | compiled |
-| dot | strided | f32 | 10000000 | 10000000 | 7.50 ms | 6.50 ms | 7.41 ms | 6.24 ms | **generic** (1.15x) | compiled |
-| axpy | strided | f32 | 256 | 256 | 172 ns | 135 ns | 177 ns | 182 ns | **generic** (1.28x) | **generic** (1.28x) |
-| axpy | strided | f32 | 1000 | 1000 | 602 ns | 383 ns | 392 ns | 500 ns | compiled | **generic** (1.57x) |
-| scal | strided | f32 | 16 | 16 | 9.30 ns | 27.0 ns | 14.2 ns | 17.8 ns | generic | **compiled** (2.90x) |
-| scal | strided | f32 | 64 | 64 | 27.7 ns | 39.4 ns | 40.8 ns | 61.3 ns | **compiled** (1.42x) | **compiled** (1.42x) |
-| scal | strided | f32 | 256 | 256 | 137 ns | 101 ns | 157 ns | 96.1 ns | **generic** (1.35x) | compiled |
-| mul | strided | f32 | 256 | 256 | 173 ns | 141 ns | 170 ns | 147 ns | **generic** (1.23x) | compiled |
-| mul | strided | f32 | 1000 | 1000 | 584 ns | 368 ns | 576 ns | 381 ns | **generic** (1.59x) | compiled |
-| mul | strided | f32 | 10000 | 10000 | 5.65 us | 4.12 us | 5.76 us | 4.15 us | **generic** (1.37x) | compiled |
-| mul | strided | f32 | 100000 | 100000 | 61.2 us | 47.9 us | 61.6 us | 47.2 us | **generic** (1.28x) | compiled |
-| mul | strided | f32 | 1000000 | 1000000 | 649 us | 562 us | 771 us | 531 us | **generic** (1.15x) | compiled |
-| mul | strided | f32 | 10000000 | 10000000 | 9.94 ms | 8.73 ms | 9.91 ms | 8.31 ms | **generic** (1.14x) | compiled |
-| gemv | strided | f32 | 2000 | 4000000 | 2.45 ms | 2.10 ms | 2.09 ms | 2.65 ms | compiled | **generic** (1.16x) |
-| gemvNew | strided | f32 | 2000 | 4000000 | 2.68 ms | 2.17 ms | 2.10 ms | 2.47 ms | compiled | **generic** (1.24x) |
-| axpySelf | colmajor | f32 | 100000 | 100000 | 110 us | 98.6 us | 110 us | 99.7 us | **generic** (1.11x) | compiled |
-| axpySelf | colmajor | f32 | 1000000 | 1000000 | 1.17 ms | 1.03 ms | 1.16 ms | 1.02 ms | **generic** (1.14x) | compiled |
-| scal | colmajor | f32 | 10000 | 10000 | 6.97 us | 7.75 us | 7.76 us | 8.14 us | **compiled** (1.11x) | **compiled** (1.11x) |
-| scal | colmajor | f32 | 100000 | 100000 | 87.0 us | 78.2 us | 88.2 us | 75.6 us | **generic** (1.11x) | compiled |
-| scal | colmajor | f32 | 1000000 | 1000000 | 869 us | 711 us | 796 us | 788 us | **generic** (1.22x) | **generic** (1.22x) |
-| scal | colmajor | f32 | 10000000 | 10000000 | 7.31 ms | 6.43 ms | 7.57 ms | 8.09 ms | **generic** (1.14x) | **generic** (1.14x) |
-| gemv | colmajor | f32 | 1000 | 1000000 | 825 us | 1.02 ms | 951 us | 701 us | **compiled** (1.24x) | generic |
-| gemvNew | colmajor | f32 | 1000 | 1000000 | 777 us | 927 us | 931 us | 858 us | **compiled** (1.19x) | **compiled** (1.19x) |
-| sum | contig | f64 | 256 | 256 | 105 ns | 59.2 ns | 117 ns | 78.9 ns | **generic** (1.78x) | compiled |
-| dot | contig | f64 | 256 | 256 | 145 ns | 99.5 ns | 162 ns | 81.8 ns | **generic** (1.46x) | compiled |
-| scal | contig | f64 | 64 | 64 | 28.6 ns | 25.1 ns | 31.5 ns | 37.0 ns | **generic** (1.14x) | **generic** (1.14x) |
-| mul | contig | f64 | 64 | 64 | 36.6 ns | 42.5 ns | 46.4 ns | 65.2 ns | **compiled** (1.16x) | **compiled** (1.16x) |
-| sum | strided | f64 | 1000 | 1000 | 487 ns | 235 ns | 499 ns | 253 ns | **generic** (2.08x) | compiled |
-| sum | strided | f64 | 10000 | 10000 | 5.22 us | 2.05 us | 5.41 us | 2.17 us | **generic** (2.54x) | compiled |
-| sum | strided | f64 | 100000 | 100000 | 52.2 us | 21.6 us | 56.2 us | 23.4 us | **generic** (2.42x) | compiled |
-| sum | strided | f64 | 1000000 | 1000000 | 678 us | 316 us | 721 us | 281 us | **generic** (2.14x) | compiled |
-| sum | strided | f64 | 10000000 | 10000000 | 8.39 ms | 7.20 ms | 8.13 ms | 6.49 ms | **generic** (1.17x) | compiled |
-| dot | strided | f64 | 256 | 256 | 121 ns | 153 ns | 122 ns | 151 ns | generic | **compiled** (1.27x) |
-| dot | strided | f64 | 1000 | 1000 | 538 ns | 442 ns | 561 ns | 566 ns | **generic** (1.22x) | **generic** (1.22x) |
-| dot | strided | f64 | 10000 | 10000 | 6.92 us | 5.40 us | 7.18 us | 4.31 us | **generic** (1.28x) | compiled |
-| dot | strided | f64 | 100000 | 100000 | 76.2 us | 67.2 us | 80.0 us | 50.6 us | **generic** (1.13x) | compiled |
-| axpy | strided | f64 | 256 | 256 | 164 ns | 137 ns | 171 ns | 195 ns | **generic** (1.20x) | **generic** (1.20x) |
-| axpy | strided | f64 | 1000 | 1000 | 584 ns | 369 ns | 382 ns | 512 ns | compiled | **generic** (1.58x) |
-| axpy | strided | f64 | 10000 | 10000 | 6.95 us | 4.41 us | 4.47 us | 5.56 us | compiled | **generic** (1.58x) |
-| axpySelf | strided | f64 | 100000 | 100000 | 87.5 us | 99.5 us | 104 us | 106 us | **compiled** (1.14x) | **compiled** (1.14x) |
-| scal | strided | f64 | 64 | 64 | 27.2 ns | 39.3 ns | 37.6 ns | 50.4 ns | **compiled** (1.44x) | **compiled** (1.44x) |
-| scal | strided | f64 | 256 | 256 | 147 ns | 99.9 ns | 158 ns | 92.5 ns | **generic** (1.47x) | compiled |
-| mul | strided | f64 | 256 | 256 | 157 ns | 131 ns | 166 ns | 144 ns | **generic** (1.20x) | **generic** (1.20x) |
-| mul | strided | f64 | 1000 | 1000 | 568 ns | 357 ns | 576 ns | 370 ns | **generic** (1.59x) | compiled |
-| mul | strided | f64 | 10000 | 10000 | 6.15 us | 4.14 us | 6.23 us | 4.09 us | **generic** (1.49x) | compiled |
-| gemv | strided | f64 | 288 | 82944 | 51.7 us | 45.8 us | 56.7 us | 44.8 us | **generic** (1.13x) | compiled |
-| gemv | strided | f64 | 1000 | 1000000 | 607 us | 439 us | 454 us | 521 us | compiled | **generic** (1.38x) |
-| gemv | strided | f64 | 2000 | 4000000 | 2.64 ms | 2.09 ms | 2.11 ms | 2.55 ms | compiled | **generic** (1.26x) |
-| gemvNew | strided | f64 | 288 | 82944 | 52.6 us | 43.1 us | 54.0 us | 34.9 us | **generic** (1.22x) | compiled |
-| gemvNew | strided | f64 | 2000 | 4000000 | 2.65 ms | 2.06 ms | 2.11 ms | 2.43 ms | compiled | **generic** (1.29x) |
-| ger | strided | f64 | 16 | 256 | 225 ns | 190 ns | 202 ns | 214 ns | compiled | **generic** (1.19x) |
-| axpySelf | colmajor | f64 | 10000 | 10000 | 11.6 us | 9.90 us | 10.8 us | 10.1 us | **generic** (1.17x) | compiled |
-| axpySelf | colmajor | f64 | 100000 | 100000 | 113 us | 95.4 us | 112 us | 93.6 us | **generic** (1.19x) | compiled |
-| axpySelf | colmajor | f64 | 1000000 | 1000000 | 1.14 ms | 982 us | 1.17 ms | 937 us | **generic** (1.16x) | compiled |
-| axpySelf | colmajor | f64 | 10000000 | 10000000 | 14.8 ms | 12.1 ms | 15.4 ms | 9.23 ms | **generic** (1.23x) | compiled |
-| scal | colmajor | f64 | 1000 | 1000 | 645 ns | 1.31 us | 752 ns | 1.00 us | generic | **compiled** (2.03x) |
-| scal | colmajor | f64 | 100000 | 100000 | 92.5 us | 79.7 us | 96.2 us | 80.9 us | **generic** (1.16x) | compiled |
-| scal | colmajor | f64 | 1000000 | 1000000 | 787 us | 692 us | 789 us | 840 us | **generic** (1.14x) | **generic** (1.14x) |
-| mul | colmajor | f64 | 10000000 | 10000000 | 10.9 ms | 12.7 ms | 13.1 ms | 10.1 ms | **compiled** (1.17x) | generic |
-| gemvNew | colmajor | f64 | 288 | 82944 | 62.8 us | 76.6 us | 68.3 us | 76.8 us | generic | **compiled** (1.22x) |
+| sum | contig | f32 | 256 | 256 | 91.1 ns | 44.5 ns | 94.5 ns | 69.1 ns | **generic** (2.05x) | **generic** (2.05x) |
+| dot | contig | f32 | 256 | 256 | 156 ns | 78.8 ns | 158 ns | 70.4 ns | **generic** (1.98x) | compiled |
+| axpy | contig | f32 | 64 | 64 | 60.3 ns | 49.4 ns | 61.1 ns | 57.4 ns | **generic** (1.22x) | **generic** (1.22x) |
+| axpySelf | contig | f32 | 64 | 64 | 45.8 ns | 35.8 ns | 49.8 ns | 62.2 ns | **generic** (1.28x) | **generic** (1.28x) |
+| scal | contig | f32 | 16 | 16 | 8.81 ns | 24.0 ns | 14.4 ns | 16.9 ns | generic | **compiled** (2.72x) |
+| scal | contig | f32 | 64 | 64 | 41.7 ns | 23.3 ns | 42.9 ns | 37.0 ns | **generic** (1.79x) | **generic** (1.79x) |
+| gemvNew | contig | f32 | 64 | 4096 | 1.83 us | 1.39 us | 1.91 us | 1.16 us | **generic** (1.32x) | compiled |
+| sum | strided | f32 | 1000 | 1000 | 557 ns | 289 ns | 512 ns | 283 ns | **generic** (1.93x) | compiled |
+| sum | strided | f32 | 10000 | 10000 | 5.15 us | 2.42 us | 5.26 us | 2.50 us | **generic** (2.12x) | compiled |
+| sum | strided | f32 | 100000 | 100000 | 51.5 us | 22.6 us | 51.5 us | 24.8 us | **generic** (2.28x) | compiled |
+| sum | strided | f32 | 1000000 | 1000000 | 543 us | 238 us | 543 us | 252 us | **generic** (2.28x) | compiled |
+| sum | strided | f32 | 10000000 | 10000000 | 7.65 ms | 4.48 ms | 7.65 ms | 4.43 ms | **generic** (1.71x) | compiled |
+| dot | strided | f32 | 100000 | 100000 | 55.9 us | 49.0 us | 55.9 us | 50.6 us | **generic** (1.14x) | compiled |
+| dot | strided | f32 | 1000000 | 1000000 | 627 us | 542 us | 607 us | 518 us | **generic** (1.16x) | compiled |
+| axpy | strided | f32 | 256 | 256 | 172 ns | 148 ns | 197 ns | 163 ns | **generic** (1.16x) | **generic** (1.16x) |
+| axpy | strided | f32 | 100000 | 100000 | 64.0 us | 47.1 us | 47.1 us | 61.3 us | compiled | **generic** (1.36x) |
+| axpy | strided | f32 | 1000000 | 1000000 | 648 us | 506 us | 507 us | 658 us | compiled | **generic** (1.28x) |
+| axpySelf | strided | f32 | 1000 | 1000 | 585 ns | 463 ns | 477 ns | 588 ns | compiled | **generic** (1.26x) |
+| axpySelf | strided | f32 | 1000000 | 1000000 | 690 us | 531 us | 515 us | 625 us | compiled | **generic** (1.30x) |
+| scal | strided | f32 | 64 | 64 | 34.4 ns | 45.3 ns | 32.9 ns | 48.7 ns | generic | **compiled** (1.32x) |
+| scal | strided | f32 | 256 | 256 | 117 ns | 82.5 ns | 124 ns | 102 ns | **generic** (1.42x) | **generic** (1.42x) |
+| mul | strided | f32 | 256 | 256 | 203 ns | 173 ns | 198 ns | 150 ns | **generic** (1.17x) | compiled |
+| mul | strided | f32 | 1000 | 1000 | 583 ns | 371 ns | 594 ns | 382 ns | **generic** (1.57x) | compiled |
+| mul | strided | f32 | 10000 | 10000 | 5.59 us | 3.62 us | 5.61 us | 4.30 us | **generic** (1.54x) | compiled |
+| mul | strided | f32 | 100000 | 100000 | 60.1 us | 42.3 us | 60.1 us | 48.1 us | **generic** (1.42x) | compiled |
+| mul | strided | f32 | 1000000 | 1000000 | 643 us | 474 us | 656 us | 509 us | **generic** (1.36x) | compiled |
+| mul | strided | f32 | 10000000 | 10000000 | 9.99 ms | 8.71 ms | 9.95 ms | 8.04 ms | **generic** (1.15x) | compiled |
+| gemv | strided | f32 | 1000 | 1000000 | 649 us | 543 us | 537 us | 630 us | compiled | **generic** (1.20x) |
+| gemv | strided | f32 | 2000 | 4000000 | 2.49 ms | 2.11 ms | 2.11 ms | 2.49 ms | compiled | **generic** (1.18x) |
+| gemvNew | strided | f32 | 1000 | 1000000 | 628 us | 535 us | 519 us | 653 us | compiled | **generic** (1.17x) |
+| gemvNew | strided | f32 | 2000 | 4000000 | 2.47 ms | 2.11 ms | 2.05 ms | 2.65 ms | compiled | **generic** (1.17x) |
+| ger | strided | f32 | 16 | 256 | 222 ns | 197 ns | 200 ns | 271 ns | compiled | **generic** (1.13x) |
+| axpySelf | colmajor | f32 | 100000 | 100000 | 109 us | 97.7 us | 105 us | 122 us | **generic** (1.12x) | **generic** (1.12x) |
+| axpySelf | colmajor | f32 | 1000000 | 1000000 | 1.13 ms | 1.02 ms | 1.10 ms | 1.25 ms | **generic** (1.11x) | **generic** (1.11x) |
+| axpySelf | colmajor | f32 | 10000000 | 10000000 | 11.9 ms | 10.5 ms | 11.1 ms | 12.5 ms | compiled | **generic** (1.14x) |
+| scal | colmajor | f32 | 100000 | 100000 | 72.2 us | 60.8 us | 73.2 us | 62.0 us | **generic** (1.19x) | compiled |
+| scal | colmajor | f32 | 1000000 | 1000000 | 738 us | 636 us | 708 us | 649 us | **generic** (1.16x) | compiled |
+| mul | colmajor | f32 | 10000 | 10000 | 8.19 us | 10.3 us | 8.25 us | 10.7 us | generic | **compiled** (1.25x) |
+| mul | colmajor | f32 | 100000 | 100000 | 76.1 us | 93.4 us | 76.9 us | 93.6 us | generic | **compiled** (1.23x) |
+| gemv | colmajor | f32 | 1000 | 1000000 | 649 us | 799 us | 801 us | 777 us | **compiled** (1.23x) | **compiled** (1.23x) |
+| gemvNew | colmajor | f32 | 1000 | 1000000 | 629 us | 774 us | 775 us | 704 us | **compiled** (1.23x) | **compiled** (1.23x) |
+| sum | contig | f64 | 256 | 256 | 87.9 ns | 49.6 ns | 93.3 ns | 78.8 ns | **generic** (1.77x) | **generic** (1.77x) |
+| dot | contig | f64 | 256 | 256 | 139 ns | 80.5 ns | 129 ns | 81.6 ns | **generic** (1.73x) | compiled |
+| axpy | contig | f64 | 64 | 64 | 47.7 ns | 55.4 ns | 63.2 ns | 57.2 ns | **compiled** (1.16x) | **compiled** (1.16x) |
+| axpySelf | contig | f64 | 64 | 64 | 45.2 ns | 40.8 ns | 51.9 ns | 70.0 ns | **generic** (1.11x) | **generic** (1.11x) |
+| mul | contig | f64 | 64 | 64 | 50.3 ns | 45.1 ns | 50.3 ns | 53.2 ns | **generic** (1.12x) | **generic** (1.12x) |
+| mul | contig | f64 | 10000000 | 10000000 | 8.50 ms | 6.67 ms | 6.75 ms | 8.10 ms | compiled | **generic** (1.27x) |
+| sum | strided | f64 | 1000 | 1000 | 487 ns | 234 ns | 496 ns | 255 ns | **generic** (2.08x) | compiled |
+| sum | strided | f64 | 10000 | 10000 | 5.25 us | 2.04 us | 5.26 us | 2.16 us | **generic** (2.58x) | compiled |
+| sum | strided | f64 | 100000 | 100000 | 51.5 us | 21.6 us | 55.3 us | 26.1 us | **generic** (2.38x) | compiled |
+| sum | strided | f64 | 1000000 | 1000000 | 560 us | 299 us | 646 us | 305 us | **generic** (1.87x) | compiled |
+| sum | strided | f64 | 10000000 | 10000000 | 8.92 ms | 7.57 ms | 9.40 ms | 7.53 ms | **generic** (1.18x) | compiled |
+| dot | strided | f64 | 1000 | 1000 | 644 ns | 544 ns | 666 ns | 452 ns | **generic** (1.18x) | compiled |
+| dot | strided | f64 | 10000 | 10000 | 5.58 us | 4.34 us | 5.58 us | 4.23 us | **generic** (1.29x) | compiled |
+| dot | strided | f64 | 100000 | 100000 | 56.5 us | 49.7 us | 59.9 us | 51.6 us | **generic** (1.14x) | compiled |
+| axpy | strided | f64 | 64 | 64 | 46.7 ns | 60.5 ns | 49.0 ns | 71.4 ns | generic | **compiled** (1.30x) |
+| axpy | strided | f64 | 256 | 256 | 190 ns | 167 ns | 209 ns | 189 ns | **generic** (1.14x) | **generic** (1.14x) |
+| axpy | strided | f64 | 1000000 | 1000000 | 1.32 ms | 1.14 ms | 1.18 ms | 1.29 ms | compiled | **generic** (1.16x) |
+| axpySelf | strided | f64 | 64 | 64 | 45.1 ns | 61.1 ns | 49.0 ns | 54.7 ns | generic | **compiled** (1.35x) |
+| axpySelf | strided | f64 | 1000 | 1000 | 638 ns | 538 ns | 571 ns | 596 ns | compiled | **generic** (1.18x) |
+| axpySelf | strided | f64 | 1000000 | 1000000 | 1.32 ms | 1.18 ms | 1.18 ms | 1.32 ms | compiled | **generic** (1.12x) |
+| scal | strided | f64 | 64 | 64 | 29.4 ns | 40.5 ns | 42.8 ns | 48.9 ns | **compiled** (1.38x) | **compiled** (1.38x) |
+| scal | strided | f64 | 256 | 256 | 115 ns | 77.4 ns | 130 ns | 110 ns | **generic** (1.48x) | **generic** (1.48x) |
+| scal | strided | f64 | 10000 | 10000 | 4.57 us | 2.77 us | 2.83 us | 3.72 us | compiled | **generic** (1.65x) |
+| mul | strided | f64 | 256 | 256 | 180 ns | 140 ns | 172 ns | 144 ns | **generic** (1.29x) | compiled |
+| mul | strided | f64 | 1000 | 1000 | 585 ns | 364 ns | 577 ns | 378 ns | **generic** (1.61x) | compiled |
+| mul | strided | f64 | 10000 | 10000 | 6.18 us | 4.16 us | 6.20 us | 4.12 us | **generic** (1.49x) | compiled |
+| gemv | strided | f64 | 288 | 82944 | 52.5 us | 47.4 us | 51.5 us | 45.8 us | **generic** (1.11x) | compiled |
+| gemv | strided | f64 | 1000 | 1000000 | 594 us | 432 us | 447 us | 550 us | compiled | **generic** (1.38x) |
+| gemvNew | strided | f64 | 1000 | 1000000 | 581 us | 432 us | 432 us | 565 us | compiled | **generic** (1.35x) |
+| ger | strided | f64 | 16 | 256 | 222 ns | 189 ns | 217 ns | 266 ns | **generic** (1.18x) | **generic** (1.18x) |
+| axpy | colmajor | f64 | 10000000 | 10000000 | 15.0 ms | 13.5 ms | 15.0 ms | 11.5 ms | **generic** (1.11x) | compiled |
+| axpySelf | colmajor | f64 | 10000 | 10000 | 12.5 us | 10.5 us | 11.5 us | 11.8 us | **generic** (1.19x) | **generic** (1.19x) |
+| axpySelf | colmajor | f64 | 100000 | 100000 | 110 us | 93.3 us | 114 us | 115 us | **generic** (1.18x) | **generic** (1.18x) |
+| axpySelf | colmajor | f64 | 1000000 | 1000000 | 1.13 ms | 960 us | 1.15 ms | 1.19 ms | **generic** (1.17x) | **generic** (1.17x) |
+| axpySelf | colmajor | f64 | 10000000 | 10000000 | 13.3 ms | 11.1 ms | 15.1 ms | 11.5 ms | **generic** (1.20x) | compiled |
+| scal | colmajor | f64 | 100000 | 100000 | 73.1 us | 63.2 us | 73.0 us | 63.2 us | **generic** (1.16x) | compiled |
+| scal | colmajor | f64 | 10000000 | 10000000 | 10.0 ms | 8.71 ms | 10.5 ms | 6.87 ms | **generic** (1.15x) | compiled |
+| mul | colmajor | f64 | 1000 | 1000 | 776 ns | 1.88 us | 728 ns | 1.30 us | generic | **compiled** (2.42x) |
+| mul | colmajor | f64 | 10000 | 10000 | 9.18 us | 10.2 us | 8.20 us | 9.97 us | generic | **compiled** (1.11x) |
+| mul | colmajor | f64 | 100000 | 100000 | 85.3 us | 105 us | 102 us | 101 us | **compiled** (1.23x) | **compiled** (1.23x) |
 
 ## Against OpenBLAS (one thread)
 
@@ -101,162 +111,162 @@ OpenBLAS is faster. The largest two sizes of every operation, and `gemm` at ever
 
 | op | layout | prec | n | ours | openblas | ours / blas |
 |---|---|---|---:|---:|---:|---:|
-| dot | contig | f32 | 1000000 | 133 us | 147 us | 0.90 |
-| dot | contig | f32 | 10000000 | 3.02 ms | 2.74 ms | 1.10 |
-| axpy | contig | f32 | 1000000 | 218 us | 226 us | 0.96 |
-| axpy | contig | f32 | 10000000 | 2.94 ms | 3.18 ms | 0.92 |
-| axpySelf | contig | f32 | 1000000 | 207 us | 219 us | 0.95 |
-| axpySelf | contig | f32 | 10000000 | 2.92 ms | 3.22 ms | 0.91 |
-| scal | contig | f32 | 1000000 | 205 us | 161 us | 1.28 |
-| scal | contig | f32 | 10000000 | 1.87 ms | 1.77 ms | 1.06 |
-| gemv | contig | f32 | 1000 | 91.6 us | 67.0 us | 1.37 |
-| gemv | contig | f32 | 2000 | 355 us | 383 us | 0.93 |
-| gemvNew | contig | f32 | 1000 | 92.9 us | 68.8 us | 1.35 |
-| gemvNew | contig | f32 | 2000 | 353 us | 384 us | 0.92 |
-| ger | contig | f32 | 1000 | 170 us | 178 us | 0.95 |
-| ger | contig | f32 | 2000 | 665 us | 850 us | 0.78 |
-| gemm | contig | f32 | 4 | 116 ns | 98.0 ns | 1.18 |
-| gemm | contig | f32 | 16 | 2.33 us | 242 ns | 9.60 |
-| gemm | contig | f32 | 64 | 10.9 us | 6.78 us | 1.60 |
-| gemm | contig | f32 | 288 | 546 us | 492 us | 1.11 |
-| gemm | contig | f32 | 1000 | 21.7 ms | 19.4 ms | 1.12 |
-| gemm | contig | f32 | 2000 | 176 ms | 167 ms | 1.05 |
-| gemmNew | contig | f32 | 4 | 308 ns | 62.2 ns | 4.95 |
-| gemmNew | contig | f32 | 16 | 1.20 us | 223 ns | 5.37 |
-| gemmNew | contig | f32 | 64 | 7.70 us | 6.40 us | 1.20 |
-| gemmNew | contig | f32 | 288 | 495 us | 483 us | 1.02 |
-| gemmNew | contig | f32 | 1000 | 21.3 ms | 19.9 ms | 1.07 |
-| gemmNew | contig | f32 | 2000 | 208 ms | 164 ms | 1.27 |
-| dot | strided | f32 | 1000000 | 519 us | 535 us | 0.97 |
-| dot | strided | f32 | 10000000 | 6.24 ms | 7.67 ms | 0.81 |
-| axpy | strided | f32 | 1000000 | 508 us | 584 us | 0.87 |
-| axpy | strided | f32 | 10000000 | 7.47 ms | 7.92 ms | 0.94 |
-| axpySelf | strided | f32 | 1000000 | 583 us | 587 us | 0.99 |
-| axpySelf | strided | f32 | 10000000 | 8.97 ms | 7.82 ms | 1.15 |
-| scal | strided | f32 | 1000000 | 319 us | 397 us | 0.80 |
-| scal | strided | f32 | 10000000 | 4.85 ms | 5.39 ms | 0.90 |
-| gemv | strided | f32 | 1000 | 633 us | 93.0 us | 6.81 |
-| gemv | strided | f32 | 2000 | 2.65 ms | 379 us | 6.99 |
-| gemvNew | strided | f32 | 1000 | 526 us | 95.7 us | 5.49 |
-| gemvNew | strided | f32 | 2000 | 2.47 ms | 366 us | 6.75 |
-| ger | strided | f32 | 1000 | 350 us | 241 us | 1.45 |
-| ger | strided | f32 | 2000 | 1.41 ms | 877 us | 1.61 |
-| gemm | strided | f32 | 4 | 106 ns | 83.8 ns | 1.26 |
-| gemm | strided | f32 | 16 | 2.31 us | 233 ns | 9.90 |
-| gemm | strided | f32 | 64 | 42.1 us | 6.25 us | 6.75 |
-| gemm | strided | f32 | 288 | 1.09 ms | 503 us | 2.17 |
-| gemm | strided | f32 | 1000 | 27.8 ms | 24.5 ms | 1.14 |
-| gemm | strided | f32 | 2000 | 207 ms | 163 ms | 1.27 |
-| gemmNew | strided | f32 | 4 | 319 ns | 70.3 ns | 4.54 |
-| gemmNew | strided | f32 | 16 | 2.53 us | 203 ns | 12.49 |
-| gemmNew | strided | f32 | 64 | 39.8 us | 6.12 us | 6.51 |
-| gemmNew | strided | f32 | 288 | 1.23 ms | 512 us | 2.41 |
-| gemmNew | strided | f32 | 1000 | 34.4 ms | 25.3 ms | 1.36 |
-| gemmNew | strided | f32 | 2000 | 209 ms | 161 ms | 1.30 |
-| dot | colmajor | f32 | 1000000 | 1.26 ms | 132 us | 9.55 |
-| dot | colmajor | f32 | 10000000 | 13.2 ms | 2.81 ms | 4.69 |
-| axpy | colmajor | f32 | 1000000 | 1.17 ms | 219 us | 5.36 |
-| axpy | colmajor | f32 | 10000000 | 12.8 ms | 3.20 ms | 4.02 |
-| axpySelf | colmajor | f32 | 1000000 | 1.02 ms | 214 us | 4.76 |
-| axpySelf | colmajor | f32 | 10000000 | 9.70 ms | 3.21 ms | 3.02 |
-| scal | colmajor | f32 | 1000000 | 788 us | 164 us | 4.79 |
-| scal | colmajor | f32 | 10000000 | 8.09 ms | 1.79 ms | 4.53 |
-| gemv | colmajor | f32 | 1000 | 701 us | 84.4 us | 8.31 |
-| gemv | colmajor | f32 | 2000 | 2.33 ms | 310 us | 7.52 |
-| gemvNew | colmajor | f32 | 1000 | 858 us | 84.9 us | 10.10 |
-| gemvNew | colmajor | f32 | 2000 | 2.56 ms | 321 us | 7.98 |
-| ger | colmajor | f32 | 1000 | 216 us | 207 us | 1.04 |
-| ger | colmajor | f32 | 2000 | 874 us | 754 us | 1.16 |
-| gemm | colmajor | f32 | 4 | 95.6 ns | 91.3 ns | 1.05 |
-| gemm | colmajor | f32 | 16 | 2.20 us | 218 ns | 10.09 |
-| gemm | colmajor | f32 | 64 | 41.0 us | 6.13 us | 6.69 |
-| gemm | colmajor | f32 | 288 | 1.18 ms | 490 us | 2.40 |
-| gemm | colmajor | f32 | 1000 | 36.8 ms | 24.4 ms | 1.51 |
-| gemm | colmajor | f32 | 2000 | 223 ms | 163 ms | 1.36 |
-| gemmNew | colmajor | f32 | 4 | 370 ns | 77.5 ns | 4.77 |
-| gemmNew | colmajor | f32 | 16 | 3.09 us | 238 ns | 13.03 |
-| gemmNew | colmajor | f32 | 64 | 51.7 us | 6.61 us | 7.83 |
-| gemmNew | colmajor | f32 | 288 | 1.42 ms | 485 us | 2.93 |
-| gemmNew | colmajor | f32 | 1000 | 32.5 ms | 24.4 ms | 1.33 |
-| gemmNew | colmajor | f32 | 2000 | 213 ms | 158 ms | 1.35 |
-| dot | contig | f64 | 1000000 | 269 us | 272 us | 0.99 |
-| dot | contig | f64 | 10000000 | 6.36 ms | 5.78 ms | 1.10 |
-| axpy | contig | f64 | 1000000 | 449 us | 460 us | 0.98 |
-| axpy | contig | f64 | 10000000 | 6.52 ms | 6.66 ms | 0.98 |
-| axpySelf | contig | f64 | 1000000 | 425 us | 459 us | 0.93 |
-| axpySelf | contig | f64 | 10000000 | 6.19 ms | 6.67 ms | 0.93 |
-| scal | contig | f64 | 1000000 | 412 us | 328 us | 1.26 |
-| scal | contig | f64 | 10000000 | 4.35 ms | 4.27 ms | 1.02 |
-| gemv | contig | f64 | 1000 | 164 us | 139 us | 1.18 |
-| gemv | contig | f64 | 2000 | 1.05 ms | 929 us | 1.13 |
-| gemvNew | contig | f64 | 1000 | 162 us | 154 us | 1.06 |
-| gemvNew | contig | f64 | 2000 | 1.05 ms | 959 us | 1.09 |
-| ger | contig | f64 | 1000 | 334 us | 421 us | 0.79 |
-| ger | contig | f64 | 2000 | 1.29 ms | 1.35 ms | 0.96 |
-| gemm | contig | f64 | 4 | 98.9 ns | 104 ns | 0.95 |
-| gemm | contig | f64 | 16 | 2.98 us | 389 ns | 7.66 |
-| gemm | contig | f64 | 64 | 17.1 us | 13.8 us | 1.25 |
-| gemm | contig | f64 | 288 | 1.22 ms | 1.01 ms | 1.21 |
-| gemm | contig | f64 | 1000 | 49.4 ms | 50.1 ms | 0.99 |
-| gemm | contig | f64 | 2000 | 483 ms | 349 ms | 1.38 |
-| gemmNew | contig | f64 | 4 | 279 ns | 71.2 ns | 3.93 |
-| gemmNew | contig | f64 | 16 | 1.48 us | 369 ns | 4.00 |
-| gemmNew | contig | f64 | 64 | 13.7 us | 13.4 us | 1.02 |
-| gemmNew | contig | f64 | 288 | 1.10 ms | 1.00 ms | 1.10 |
-| gemmNew | contig | f64 | 1000 | 48.5 ms | 52.2 ms | 0.93 |
-| gemmNew | contig | f64 | 2000 | 479 ms | 344 ms | 1.39 |
-| dot | strided | f64 | 1000000 | 909 us | 1.10 ms | 0.83 |
-| dot | strided | f64 | 10000000 | 12.3 ms | 12.4 ms | 0.99 |
-| axpy | strided | f64 | 1000000 | 1.17 ms | 1.24 ms | 0.94 |
-| axpy | strided | f64 | 10000000 | 14.1 ms | 14.2 ms | 1.00 |
-| axpySelf | strided | f64 | 1000000 | 1.37 ms | 1.45 ms | 0.95 |
-| axpySelf | strided | f64 | 10000000 | 14.2 ms | 13.8 ms | 1.03 |
-| scal | strided | f64 | 1000000 | 682 us | 899 us | 0.76 |
-| scal | strided | f64 | 10000000 | 8.64 ms | 9.32 ms | 0.93 |
-| gemv | strided | f64 | 1000 | 521 us | 182 us | 2.86 |
-| gemv | strided | f64 | 2000 | 2.55 ms | 975 us | 2.62 |
-| gemvNew | strided | f64 | 1000 | 468 us | 182 us | 2.58 |
-| gemvNew | strided | f64 | 2000 | 2.43 ms | 995 us | 2.44 |
-| ger | strided | f64 | 1000 | 395 us | 445 us | 0.89 |
-| ger | strided | f64 | 2000 | 2.30 ms | 1.48 ms | 1.56 |
-| gemm | strided | f64 | 4 | 85.3 ns | 88.3 ns | 0.97 |
-| gemm | strided | f64 | 16 | 2.19 us | 305 ns | 7.18 |
-| gemm | strided | f64 | 64 | 47.0 us | 13.4 us | 3.50 |
-| gemm | strided | f64 | 288 | 1.67 ms | 1.10 ms | 1.52 |
-| gemm | strided | f64 | 1000 | 55.9 ms | 52.2 ms | 1.07 |
-| gemm | strided | f64 | 2000 | 521 ms | 377 ms | 1.38 |
-| gemmNew | strided | f64 | 4 | 290 ns | 73.6 ns | 3.94 |
-| gemmNew | strided | f64 | 16 | 2.38 us | 288 ns | 8.27 |
-| gemmNew | strided | f64 | 64 | 46.9 us | 13.2 us | 3.55 |
-| gemmNew | strided | f64 | 288 | 1.95 ms | 1.07 ms | 1.82 |
-| gemmNew | strided | f64 | 1000 | 68.2 ms | 51.5 ms | 1.32 |
-| gemmNew | strided | f64 | 2000 | 511 ms | 333 ms | 1.53 |
-| dot | colmajor | f64 | 1000000 | 1.26 ms | 281 us | 4.48 |
-| dot | colmajor | f64 | 10000000 | 12.9 ms | 5.81 ms | 2.22 |
-| axpy | colmajor | f64 | 1000000 | 1.23 ms | 461 us | 2.67 |
-| axpy | colmajor | f64 | 10000000 | 13.2 ms | 6.89 ms | 1.92 |
-| axpySelf | colmajor | f64 | 1000000 | 937 us | 451 us | 2.08 |
-| axpySelf | colmajor | f64 | 10000000 | 9.23 ms | 6.74 ms | 1.37 |
-| scal | colmajor | f64 | 1000000 | 840 us | 341 us | 2.47 |
-| scal | colmajor | f64 | 10000000 | 8.60 ms | 4.55 ms | 1.89 |
-| gemv | colmajor | f64 | 1000 | 663 us | 174 us | 3.80 |
-| gemv | colmajor | f64 | 2000 | 5.13 ms | 984 us | 5.21 |
-| gemvNew | colmajor | f64 | 1000 | 753 us | 176 us | 4.27 |
-| gemvNew | colmajor | f64 | 2000 | 5.32 ms | 1.01 ms | 5.24 |
-| ger | colmajor | f64 | 1000 | 415 us | 423 us | 0.98 |
-| ger | colmajor | f64 | 2000 | 1.55 ms | 1.36 ms | 1.14 |
-| gemm | colmajor | f64 | 4 | 79.7 ns | 91.8 ns | 0.87 |
-| gemm | colmajor | f64 | 16 | 2.07 us | 313 ns | 6.62 |
-| gemm | colmajor | f64 | 64 | 45.6 us | 13.4 us | 3.39 |
-| gemm | colmajor | f64 | 288 | 2.05 ms | 1.18 ms | 1.74 |
-| gemm | colmajor | f64 | 1000 | 71.9 ms | 52.2 ms | 1.38 |
-| gemm | colmajor | f64 | 2000 | 524 ms | 371 ms | 1.41 |
-| gemmNew | colmajor | f64 | 4 | 341 ns | 74.1 ns | 4.59 |
-| gemmNew | colmajor | f64 | 16 | 2.98 us | 308 ns | 9.66 |
-| gemmNew | colmajor | f64 | 64 | 59.2 us | 13.5 us | 4.40 |
-| gemmNew | colmajor | f64 | 288 | 2.20 ms | 1.19 ms | 1.84 |
-| gemmNew | colmajor | f64 | 1000 | 59.3 ms | 45.7 ms | 1.30 |
-| gemmNew | colmajor | f64 | 2000 | 517 ms | 344 ms | 1.50 |
+| dot | contig | f32 | 1000000 | 141 us | 134 us | 1.05 |
+| dot | contig | f32 | 10000000 | 3.27 ms | 3.13 ms | 1.04 |
+| axpy | contig | f32 | 1000000 | 215 us | 213 us | 1.01 |
+| axpy | contig | f32 | 10000000 | 3.21 ms | 3.65 ms | 0.88 |
+| axpySelf | contig | f32 | 1000000 | 214 us | 212 us | 1.01 |
+| axpySelf | contig | f32 | 10000000 | 3.26 ms | 3.71 ms | 0.88 |
+| scal | contig | f32 | 1000000 | 167 us | 161 us | 1.04 |
+| scal | contig | f32 | 10000000 | 1.76 ms | 2.06 ms | 0.85 |
+| gemv | contig | f32 | 1000 | 91.0 us | 75.3 us | 1.21 |
+| gemv | contig | f32 | 2000 | 416 us | 297 us | 1.40 |
+| gemvNew | contig | f32 | 1000 | 89.7 us | 72.7 us | 1.23 |
+| gemvNew | contig | f32 | 2000 | 429 us | 294 us | 1.46 |
+| ger | contig | f32 | 1000 | 198 us | 186 us | 1.06 |
+| ger | contig | f32 | 2000 | 769 us | 745 us | 1.03 |
+| gemm | contig | f32 | 4 | 84.1 ns | 83.1 ns | 1.01 |
+| gemm | contig | f32 | 16 | 2.16 us | 193 ns | 11.17 |
+| gemm | contig | f32 | 64 | 11.5 us | 6.23 us | 1.85 |
+| gemm | contig | f32 | 288 | 510 us | 581 us | 0.88 |
+| gemm | contig | f32 | 1000 | 21.4 ms | 20.6 ms | 1.04 |
+| gemm | contig | f32 | 2000 | 201 ms | 160 ms | 1.26 |
+| gemmNew | contig | f32 | 4 | 341 ns | 68.0 ns | 5.01 |
+| gemmNew | contig | f32 | 16 | 1.27 us | 183 ns | 6.93 |
+| gemmNew | contig | f32 | 64 | 9.19 us | 6.04 us | 1.52 |
+| gemmNew | contig | f32 | 288 | 604 us | 587 us | 1.03 |
+| gemmNew | contig | f32 | 1000 | 26.4 ms | 19.9 ms | 1.33 |
+| gemmNew | contig | f32 | 2000 | 170 ms | 164 ms | 1.04 |
+| dot | strided | f32 | 1000000 | 518 us | 443 us | 1.17 |
+| dot | strided | f32 | 10000000 | 6.83 ms | 7.80 ms | 0.88 |
+| axpy | strided | f32 | 1000000 | 658 us | 497 us | 1.32 |
+| axpy | strided | f32 | 10000000 | 7.73 ms | 8.47 ms | 0.91 |
+| axpySelf | strided | f32 | 1000000 | 625 us | 499 us | 1.25 |
+| axpySelf | strided | f32 | 10000000 | 7.97 ms | 8.49 ms | 0.94 |
+| scal | strided | f32 | 1000000 | 428 us | 331 us | 1.29 |
+| scal | strided | f32 | 10000000 | 6.12 ms | 5.98 ms | 1.02 |
+| gemv | strided | f32 | 1000 | 630 us | 84.0 us | 7.50 |
+| gemv | strided | f32 | 2000 | 2.49 ms | 338 us | 7.36 |
+| gemvNew | strided | f32 | 1000 | 653 us | 82.8 us | 7.88 |
+| gemvNew | strided | f32 | 2000 | 2.65 ms | 338 us | 7.85 |
+| ger | strided | f32 | 1000 | 421 us | 209 us | 2.02 |
+| ger | strided | f32 | 2000 | 1.63 ms | 871 us | 1.87 |
+| gemm | strided | f32 | 4 | 88.2 ns | 74.4 ns | 1.18 |
+| gemm | strided | f32 | 16 | 2.38 us | 187 ns | 12.72 |
+| gemm | strided | f32 | 64 | 50.9 us | 6.72 us | 7.57 |
+| gemm | strided | f32 | 288 | 1.41 ms | 637 us | 2.21 |
+| gemm | strided | f32 | 1000 | 36.4 ms | 20.0 ms | 1.82 |
+| gemm | strided | f32 | 2000 | 204 ms | 163 ms | 1.25 |
+| gemmNew | strided | f32 | 4 | 370 ns | 60.9 ns | 6.07 |
+| gemmNew | strided | f32 | 16 | 3.10 us | 179 ns | 17.37 |
+| gemmNew | strided | f32 | 64 | 52.1 us | 7.08 us | 7.35 |
+| gemmNew | strided | f32 | 288 | 1.24 ms | 605 us | 2.05 |
+| gemmNew | strided | f32 | 1000 | 29.1 ms | 19.8 ms | 1.47 |
+| gemmNew | strided | f32 | 2000 | 203 ms | 202 ms | 1.00 |
+| dot | colmajor | f32 | 1000000 | 1.07 ms | 157 us | 6.80 |
+| dot | colmajor | f32 | 10000000 | 10.8 ms | 3.35 ms | 3.22 |
+| axpy | colmajor | f32 | 1000000 | 1.23 ms | 273 us | 4.49 |
+| axpy | colmajor | f32 | 10000000 | 12.6 ms | 3.67 ms | 3.42 |
+| axpySelf | colmajor | f32 | 1000000 | 1.25 ms | 263 us | 4.75 |
+| axpySelf | colmajor | f32 | 10000000 | 12.5 ms | 3.46 ms | 3.62 |
+| scal | colmajor | f32 | 1000000 | 649 us | 195 us | 3.33 |
+| scal | colmajor | f32 | 10000000 | 6.25 ms | 1.89 ms | 3.30 |
+| gemv | colmajor | f32 | 1000 | 777 us | 66.5 us | 11.68 |
+| gemv | colmajor | f32 | 2000 | 3.12 ms | 287 us | 10.88 |
+| gemvNew | colmajor | f32 | 1000 | 704 us | 68.6 us | 10.26 |
+| gemvNew | colmajor | f32 | 2000 | 2.75 ms | 315 us | 8.72 |
+| ger | colmajor | f32 | 1000 | 182 us | 174 us | 1.05 |
+| ger | colmajor | f32 | 2000 | 790 us | 763 us | 1.03 |
+| gemm | colmajor | f32 | 4 | 85.4 ns | 74.0 ns | 1.15 |
+| gemm | colmajor | f32 | 16 | 2.09 us | 218 ns | 9.59 |
+| gemm | colmajor | f32 | 64 | 42.3 us | 8.21 us | 5.16 |
+| gemm | colmajor | f32 | 288 | 1.11 ms | 544 us | 2.04 |
+| gemm | colmajor | f32 | 1000 | 29.5 ms | 20.7 ms | 1.43 |
+| gemm | colmajor | f32 | 2000 | 217 ms | 206 ms | 1.05 |
+| gemmNew | colmajor | f32 | 4 | 305 ns | 63.3 ns | 4.81 |
+| gemmNew | colmajor | f32 | 16 | 2.43 us | 248 ns | 9.77 |
+| gemmNew | colmajor | f32 | 64 | 39.4 us | 8.75 us | 4.51 |
+| gemmNew | colmajor | f32 | 288 | 1.07 ms | 534 us | 2.01 |
+| gemmNew | colmajor | f32 | 1000 | 28.2 ms | 20.6 ms | 1.36 |
+| gemmNew | colmajor | f32 | 2000 | 258 ms | 175 ms | 1.47 |
+| dot | contig | f64 | 1000000 | 276 us | 268 us | 1.03 |
+| dot | contig | f64 | 10000000 | 6.69 ms | 6.90 ms | 0.97 |
+| axpy | contig | f64 | 1000000 | 435 us | 446 us | 0.97 |
+| axpy | contig | f64 | 10000000 | 6.70 ms | 7.88 ms | 0.85 |
+| axpySelf | contig | f64 | 1000000 | 448 us | 451 us | 0.99 |
+| axpySelf | contig | f64 | 10000000 | 6.77 ms | 7.86 ms | 0.86 |
+| scal | contig | f64 | 1000000 | 337 us | 348 us | 0.97 |
+| scal | contig | f64 | 10000000 | 4.19 ms | 4.82 ms | 0.87 |
+| gemv | contig | f64 | 1000 | 165 us | 141 us | 1.17 |
+| gemv | contig | f64 | 2000 | 1.18 ms | 1.17 ms | 1.01 |
+| gemvNew | contig | f64 | 1000 | 164 us | 141 us | 1.16 |
+| gemvNew | contig | f64 | 2000 | 1.20 ms | 1.17 ms | 1.02 |
+| ger | contig | f64 | 1000 | 378 us | 366 us | 1.03 |
+| ger | contig | f64 | 2000 | 1.65 ms | 1.63 ms | 1.02 |
+| gemm | contig | f64 | 4 | 91.4 ns | 72.0 ns | 1.27 |
+| gemm | contig | f64 | 16 | 1.87 us | 316 ns | 5.92 |
+| gemm | contig | f64 | 64 | 15.1 us | 15.6 us | 0.97 |
+| gemm | contig | f64 | 288 | 1.09 ms | 1.25 ms | 0.87 |
+| gemm | contig | f64 | 1000 | 45.3 ms | 42.7 ms | 1.06 |
+| gemm | contig | f64 | 2000 | 433 ms | 344 ms | 1.26 |
+| gemmNew | contig | f64 | 4 | 309 ns | 59.6 ns | 5.19 |
+| gemmNew | contig | f64 | 16 | 1.81 us | 300 ns | 6.03 |
+| gemmNew | contig | f64 | 64 | 16.6 us | 15.7 us | 1.05 |
+| gemmNew | contig | f64 | 288 | 1.29 ms | 1.19 ms | 1.09 |
+| gemmNew | contig | f64 | 1000 | 49.5 ms | 41.9 ms | 1.18 |
+| gemmNew | contig | f64 | 2000 | 425 ms | 335 ms | 1.27 |
+| dot | strided | f64 | 1000000 | 951 us | 983 us | 0.97 |
+| dot | strided | f64 | 10000000 | 12.1 ms | 14.1 ms | 0.86 |
+| axpy | strided | f64 | 1000000 | 1.29 ms | 1.10 ms | 1.17 |
+| axpy | strided | f64 | 10000000 | 13.5 ms | 15.7 ms | 0.86 |
+| axpySelf | strided | f64 | 1000000 | 1.32 ms | 1.14 ms | 1.16 |
+| axpySelf | strided | f64 | 10000000 | 13.7 ms | 15.9 ms | 0.86 |
+| scal | strided | f64 | 1000000 | 782 us | 722 us | 1.08 |
+| scal | strided | f64 | 10000000 | 9.81 ms | 10.1 ms | 0.97 |
+| gemv | strided | f64 | 1000 | 550 us | 141 us | 3.89 |
+| gemv | strided | f64 | 2000 | 2.35 ms | 1.21 ms | 1.94 |
+| gemvNew | strided | f64 | 1000 | 565 us | 141 us | 4.01 |
+| gemvNew | strided | f64 | 2000 | 2.39 ms | 1.30 ms | 1.83 |
+| ger | strided | f64 | 1000 | 499 us | 381 us | 1.31 |
+| ger | strided | f64 | 2000 | 2.55 ms | 1.77 ms | 1.44 |
+| gemm | strided | f64 | 4 | 92.4 ns | 71.5 ns | 1.29 |
+| gemm | strided | f64 | 16 | 2.58 us | 314 ns | 8.23 |
+| gemm | strided | f64 | 64 | 58.2 us | 17.0 us | 3.41 |
+| gemm | strided | f64 | 288 | 2.10 ms | 1.16 ms | 1.81 |
+| gemm | strided | f64 | 1000 | 65.7 ms | 42.2 ms | 1.56 |
+| gemm | strided | f64 | 2000 | 459 ms | 387 ms | 1.18 |
+| gemmNew | strided | f64 | 4 | 330 ns | 59.6 ns | 5.54 |
+| gemmNew | strided | f64 | 16 | 3.18 us | 297 ns | 10.72 |
+| gemmNew | strided | f64 | 64 | 53.9 us | 16.7 us | 3.22 |
+| gemmNew | strided | f64 | 288 | 1.82 ms | 1.08 ms | 1.69 |
+| gemmNew | strided | f64 | 1000 | 52.6 ms | 42.0 ms | 1.25 |
+| gemmNew | strided | f64 | 2000 | 461 ms | 420 ms | 1.10 |
+| dot | colmajor | f64 | 1000000 | 1.08 ms | 351 us | 3.07 |
+| dot | colmajor | f64 | 10000000 | 10.7 ms | 6.11 ms | 1.75 |
+| axpy | colmajor | f64 | 1000000 | 1.24 ms | 572 us | 2.17 |
+| axpy | colmajor | f64 | 10000000 | 11.5 ms | 6.86 ms | 1.67 |
+| axpySelf | colmajor | f64 | 1000000 | 1.19 ms | 561 us | 2.12 |
+| axpySelf | colmajor | f64 | 10000000 | 11.5 ms | 6.88 ms | 1.67 |
+| scal | colmajor | f64 | 1000000 | 655 us | 394 us | 1.66 |
+| scal | colmajor | f64 | 10000000 | 6.87 ms | 4.43 ms | 1.55 |
+| gemv | colmajor | f64 | 1000 | 696 us | 139 us | 5.03 |
+| gemv | colmajor | f64 | 2000 | 8.71 ms | 1.01 ms | 8.63 |
+| gemvNew | colmajor | f64 | 1000 | 688 us | 145 us | 4.74 |
+| gemvNew | colmajor | f64 | 2000 | 10.0 ms | 1.05 ms | 9.60 |
+| ger | colmajor | f64 | 1000 | 370 us | 355 us | 1.04 |
+| ger | colmajor | f64 | 2000 | 1.56 ms | 1.39 ms | 1.12 |
+| gemm | colmajor | f64 | 4 | 86.8 ns | 72.0 ns | 1.20 |
+| gemm | colmajor | f64 | 16 | 2.12 us | 432 ns | 4.90 |
+| gemm | colmajor | f64 | 64 | 46.9 us | 17.8 us | 2.64 |
+| gemm | colmajor | f64 | 288 | 1.75 ms | 1.14 ms | 1.55 |
+| gemm | colmajor | f64 | 1000 | 57.6 ms | 47.9 ms | 1.20 |
+| gemm | colmajor | f64 | 2000 | 505 ms | 389 ms | 1.30 |
+| gemmNew | colmajor | f64 | 4 | 272 ns | 59.9 ns | 4.55 |
+| gemmNew | colmajor | f64 | 16 | 2.40 us | 447 ns | 5.38 |
+| gemmNew | colmajor | f64 | 64 | 44.8 us | 16.6 us | 2.70 |
+| gemmNew | colmajor | f64 | 288 | 1.60 ms | 1.13 ms | 1.42 |
+| gemmNew | colmajor | f64 | 1000 | 53.1 ms | 47.8 ms | 1.11 |
+| gemmNew | colmajor | f64 | 2000 | 459 ms | 395 ms | 1.16 |
 
 ## Kernel problems (what no table fixes)
 
@@ -270,97 +280,89 @@ read column-major is the same entries in another order): the gap is what reading
 
 | op | layout | prec | n | ours | openblas | ours / blas |
 |---|---|---|---:|---:|---:|---:|
-| scal | contig | f32 | 10000 | 570 ns | 289 ns | 1.97 |
-| gemv | contig | f32 | 288 | 11.0 us | 4.39 us | 2.52 |
-| gemv | contig | f32 | 1000 | 105 us | 67.0 us | 1.57 |
-| gemvNew | contig | f32 | 288 | 8.88 us | 4.26 us | 2.09 |
-| gemvNew | contig | f32 | 1000 | 114 us | 68.8 us | 1.66 |
-| gemm | contig | f32 | 2000 | 254 ms | 167 ms | 1.52 |
-| gemv | strided | f32 | 288 | 50.7 us | 4.15 us | 12.23 |
-| gemv | strided | f32 | 1000 | 585 us | 93.0 us | 6.29 |
-| gemv | strided | f32 | 2000 | 2.10 ms | 379 us | 5.55 |
-| gemvNew | strided | f32 | 288 | 45.8 us | 4.01 us | 11.43 |
-| gemvNew | strided | f32 | 1000 | 650 us | 95.7 us | 6.79 |
-| gemvNew | strided | f32 | 2000 | 2.17 ms | 366 us | 5.93 |
-| ger | strided | f32 | 288 | 29.8 us | 5.89 us | 5.06 |
-| ger | strided | f32 | 1000 | 433 us | 241 us | 1.79 |
-| ger | strided | f32 | 2000 | 1.87 ms | 877 us | 2.13 |
-| gemm | strided | f32 | 64 | 51.6 us | 6.25 us | 8.25 |
-| gemm | strided | f32 | 288 | 1.32 ms | 503 us | 2.63 |
-| gemm | strided | f32 | 1000 | 42.8 ms | 24.5 ms | 1.75 |
-| gemm | strided | f32 | 2000 | 275 ms | 163 ms | 1.69 |
-| gemmNew | strided | f32 | 64 | 37.6 us | 6.12 us | 6.15 |
-| gemmNew | strided | f32 | 288 | 1.06 ms | 512 us | 2.08 |
-| dot | colmajor (BLAS: contiguous) | f32 | 10000 | 9.52 us | 970 ns | 9.81 |
-| dot | colmajor (BLAS: contiguous) | f32 | 100000 | 95.1 us | 9.39 us | 10.14 |
-| dot | colmajor (BLAS: contiguous) | f32 | 1000000 | 1.26 ms | 132 us | 9.54 |
-| dot | colmajor (BLAS: contiguous) | f32 | 10000000 | 12.7 ms | 2.81 ms | 4.52 |
-| axpy | colmajor (BLAS: contiguous) | f32 | 10000 | 10.3 us | 1.22 us | 8.46 |
-| axpy | colmajor (BLAS: contiguous) | f32 | 100000 | 103 us | 12.1 us | 8.55 |
-| axpy | colmajor (BLAS: contiguous) | f32 | 1000000 | 1.30 ms | 219 us | 5.94 |
-| axpy | colmajor (BLAS: contiguous) | f32 | 10000000 | 12.9 ms | 3.20 ms | 4.03 |
-| axpySelf | colmajor (BLAS: contiguous) | f32 | 10000 | 11.8 us | 1.01 us | 11.70 |
-| axpySelf | colmajor (BLAS: contiguous) | f32 | 100000 | 98.6 us | 10.1 us | 9.78 |
-| axpySelf | colmajor (BLAS: contiguous) | f32 | 1000000 | 1.03 ms | 214 us | 4.78 |
-| axpySelf | colmajor (BLAS: contiguous) | f32 | 10000000 | 13.0 ms | 3.21 ms | 4.05 |
-| scal | colmajor (BLAS: contiguous) | f32 | 10000 | 6.97 us | 308 ns | 22.61 |
-| scal | colmajor (BLAS: contiguous) | f32 | 100000 | 78.2 us | 7.41 us | 10.55 |
-| scal | colmajor (BLAS: contiguous) | f32 | 1000000 | 711 us | 164 us | 4.32 |
-| scal | colmajor (BLAS: contiguous) | f32 | 10000000 | 6.43 ms | 1.79 ms | 3.60 |
-| gemv | colmajor | f32 | 288 | 52.6 us | 2.84 us | 18.53 |
-| gemv | colmajor | f32 | 1000 | 825 us | 84.4 us | 9.78 |
-| gemv | colmajor | f32 | 2000 | 2.47 ms | 310 us | 7.94 |
-| gemvNew | colmajor | f32 | 288 | 42.3 us | 2.83 us | 14.92 |
-| gemvNew | colmajor | f32 | 1000 | 777 us | 84.9 us | 9.15 |
-| gemvNew | colmajor | f32 | 2000 | 2.88 ms | 321 us | 8.98 |
-| gemm | colmajor | f32 | 64 | 53.5 us | 6.13 us | 8.74 |
-| gemm | colmajor | f32 | 288 | 1.23 ms | 490 us | 2.51 |
-| gemm | colmajor | f32 | 1000 | 44.1 ms | 24.4 ms | 1.81 |
-| gemm | colmajor | f32 | 2000 | 259 ms | 163 ms | 1.59 |
-| gemmNew | colmajor | f32 | 64 | 48.0 us | 6.61 us | 7.27 |
-| gemmNew | colmajor | f32 | 288 | 1.24 ms | 485 us | 2.55 |
-| gemv | contig | f64 | 288 | 17.8 us | 8.48 us | 2.10 |
-| gemvNew | contig | f64 | 288 | 15.5 us | 8.73 us | 1.78 |
-| gemm | contig | f64 | 2000 | 527 ms | 349 ms | 1.51 |
-| gemv | strided | f64 | 288 | 45.8 us | 6.71 us | 6.83 |
-| gemv | strided | f64 | 1000 | 439 us | 182 us | 2.41 |
-| gemv | strided | f64 | 2000 | 2.09 ms | 975 us | 2.14 |
-| gemvNew | strided | f64 | 288 | 43.1 us | 6.69 us | 6.43 |
-| gemvNew | strided | f64 | 1000 | 521 us | 182 us | 2.87 |
-| gemvNew | strided | f64 | 2000 | 2.06 ms | 995 us | 2.07 |
-| ger | strided | f64 | 288 | 34.9 us | 13.5 us | 2.59 |
-| ger | strided | f64 | 2000 | 2.77 ms | 1.48 ms | 1.87 |
-| gemm | strided | f64 | 64 | 62.9 us | 13.4 us | 4.69 |
-| gemm | strided | f64 | 288 | 1.99 ms | 1.10 ms | 1.81 |
-| gemm | strided | f64 | 2000 | 694 ms | 377 ms | 1.84 |
-| gemmNew | strided | f64 | 64 | 43.2 us | 13.2 us | 3.27 |
-| gemmNew | strided | f64 | 288 | 1.79 ms | 1.07 ms | 1.68 |
-| dot | colmajor (BLAS: contiguous) | f64 | 10000 | 9.55 us | 1.93 us | 4.95 |
-| dot | colmajor (BLAS: contiguous) | f64 | 100000 | 114 us | 23.3 us | 4.89 |
-| dot | colmajor (BLAS: contiguous) | f64 | 1000000 | 1.26 ms | 281 us | 4.49 |
-| dot | colmajor (BLAS: contiguous) | f64 | 10000000 | 10.9 ms | 5.81 ms | 1.87 |
-| axpy | colmajor (BLAS: contiguous) | f64 | 10000 | 10.6 us | 2.47 us | 4.28 |
-| axpy | colmajor (BLAS: contiguous) | f64 | 100000 | 110 us | 39.8 us | 2.76 |
-| axpy | colmajor (BLAS: contiguous) | f64 | 1000000 | 1.29 ms | 461 us | 2.80 |
-| axpy | colmajor (BLAS: contiguous) | f64 | 10000000 | 12.7 ms | 6.89 ms | 1.85 |
-| axpySelf | colmajor (BLAS: contiguous) | f64 | 10000 | 9.90 us | 2.10 us | 4.72 |
-| axpySelf | colmajor (BLAS: contiguous) | f64 | 100000 | 95.4 us | 37.8 us | 2.52 |
-| axpySelf | colmajor (BLAS: contiguous) | f64 | 1000000 | 982 us | 451 us | 2.18 |
-| axpySelf | colmajor (BLAS: contiguous) | f64 | 10000000 | 12.1 ms | 6.74 ms | 1.79 |
-| scal | colmajor (BLAS: contiguous) | f64 | 10000 | 8.83 us | 1.78 us | 4.96 |
-| scal | colmajor (BLAS: contiguous) | f64 | 100000 | 79.7 us | 16.3 us | 4.89 |
-| scal | colmajor (BLAS: contiguous) | f64 | 1000000 | 692 us | 341 us | 2.03 |
-| scal | colmajor (BLAS: contiguous) | f64 | 10000000 | 7.09 ms | 4.55 ms | 1.56 |
-| gemv | colmajor | f64 | 288 | 69.6 us | 6.20 us | 11.23 |
-| gemv | colmajor | f64 | 1000 | 779 us | 174 us | 4.47 |
-| gemv | colmajor | f64 | 2000 | 5.09 ms | 984 us | 5.17 |
-| gemvNew | colmajor | f64 | 288 | 62.8 us | 6.49 us | 9.67 |
-| gemvNew | colmajor | f64 | 1000 | 842 us | 176 us | 4.78 |
-| gemvNew | colmajor | f64 | 2000 | 5.19 ms | 1.01 ms | 5.11 |
-| gemm | colmajor | f64 | 64 | 54.6 us | 13.4 us | 4.07 |
-| gemm | colmajor | f64 | 288 | 2.07 ms | 1.18 ms | 1.76 |
-| gemm | colmajor | f64 | 1000 | 84.9 ms | 52.2 ms | 1.63 |
-| gemmNew | colmajor | f64 | 64 | 54.9 us | 13.5 us | 4.07 |
+| scal | contig | f32 | 10000 | 774 ns | 255 ns | 3.03 |
+| gemv | contig | f32 | 288 | 10.1 us | 5.35 us | 1.89 |
+| gemvNew | contig | f32 | 288 | 9.34 us | 5.19 us | 1.80 |
+| gemm | contig | f32 | 64 | 11.3 us | 6.23 us | 1.82 |
+| gemmNew | contig | f32 | 64 | 9.47 us | 6.04 us | 1.57 |
+| dot | strided | f32 | 10000 | 5.38 us | 3.58 us | 1.51 |
+| gemv | strided | f32 | 288 | 52.2 us | 5.22 us | 9.99 |
+| gemv | strided | f32 | 1000 | 543 us | 84.0 us | 6.46 |
+| gemv | strided | f32 | 2000 | 2.11 ms | 338 us | 6.25 |
+| gemvNew | strided | f32 | 288 | 52.7 us | 5.05 us | 10.43 |
+| gemvNew | strided | f32 | 1000 | 535 us | 82.8 us | 6.46 |
+| gemvNew | strided | f32 | 2000 | 2.11 ms | 338 us | 6.24 |
+| ger | strided | f32 | 288 | 38.7 us | 7.46 us | 5.19 |
+| ger | strided | f32 | 1000 | 447 us | 209 us | 2.14 |
+| ger | strided | f32 | 2000 | 1.50 ms | 871 us | 1.72 |
+| gemm | strided | f32 | 64 | 52.8 us | 6.72 us | 7.85 |
+| gemm | strided | f32 | 288 | 1.17 ms | 637 us | 1.84 |
+| gemm | strided | f32 | 1000 | 30.0 ms | 20.0 ms | 1.50 |
+| gemm | strided | f32 | 2000 | 253 ms | 163 ms | 1.55 |
+| gemmNew | strided | f32 | 64 | 38.9 us | 7.08 us | 5.50 |
+| gemmNew | strided | f32 | 288 | 1.12 ms | 605 us | 1.86 |
+| dot | colmajor (BLAS: contiguous) | f32 | 10000 | 9.48 us | 753 ns | 12.58 |
+| dot | colmajor (BLAS: contiguous) | f32 | 100000 | 95.2 us | 7.79 us | 12.22 |
+| dot | colmajor (BLAS: contiguous) | f32 | 1000000 | 952 us | 157 us | 6.06 |
+| dot | colmajor (BLAS: contiguous) | f32 | 10000000 | 13.1 ms | 3.35 ms | 3.93 |
+| axpy | colmajor (BLAS: contiguous) | f32 | 10000 | 10.4 us | 1.06 us | 9.78 |
+| axpy | colmajor (BLAS: contiguous) | f32 | 100000 | 97.8 us | 12.4 us | 7.91 |
+| axpy | colmajor (BLAS: contiguous) | f32 | 1000000 | 1.02 ms | 273 us | 3.73 |
+| axpy | colmajor (BLAS: contiguous) | f32 | 10000000 | 10.3 ms | 3.67 ms | 2.80 |
+| axpySelf | colmajor (BLAS: contiguous) | f32 | 10000 | 12.6 us | 833 ns | 15.07 |
+| axpySelf | colmajor (BLAS: contiguous) | f32 | 100000 | 97.7 us | 10.0 us | 9.73 |
+| axpySelf | colmajor (BLAS: contiguous) | f32 | 1000000 | 1.02 ms | 263 us | 3.89 |
+| axpySelf | colmajor (BLAS: contiguous) | f32 | 10000000 | 10.5 ms | 3.46 ms | 3.02 |
+| scal | colmajor (BLAS: contiguous) | f32 | 10000 | 6.75 us | 322 ns | 20.96 |
+| scal | colmajor (BLAS: contiguous) | f32 | 100000 | 60.8 us | 6.81 us | 8.94 |
+| scal | colmajor (BLAS: contiguous) | f32 | 1000000 | 636 us | 195 us | 3.26 |
+| scal | colmajor (BLAS: contiguous) | f32 | 10000000 | 8.08 ms | 1.89 ms | 4.27 |
+| gemv | colmajor | f32 | 288 | 52.7 us | 3.69 us | 14.28 |
+| gemv | colmajor | f32 | 1000 | 649 us | 66.5 us | 9.76 |
+| gemv | colmajor | f32 | 2000 | 7.17 ms | 287 us | 25.04 |
+| gemvNew | colmajor | f32 | 288 | 51.4 us | 3.58 us | 14.36 |
+| gemvNew | colmajor | f32 | 1000 | 629 us | 68.6 us | 9.17 |
+| gemvNew | colmajor | f32 | 2000 | 7.64 ms | 315 us | 24.25 |
+| gemm | colmajor | f32 | 64 | 60.2 us | 8.21 us | 7.33 |
+| gemm | colmajor | f32 | 288 | 1.75 ms | 544 us | 3.21 |
+| gemm | colmajor | f32 | 1000 | 37.0 ms | 20.7 ms | 1.79 |
+| gemmNew | colmajor | f32 | 64 | 37.8 us | 8.75 us | 4.32 |
+| gemmNew | colmajor | f32 | 288 | 1.26 ms | 534 us | 2.36 |
+| gemv | strided | f64 | 288 | 47.4 us | 8.12 us | 5.84 |
+| gemv | strided | f64 | 1000 | 432 us | 141 us | 3.06 |
+| gemv | strided | f64 | 2000 | 2.20 ms | 1.21 ms | 1.81 |
+| gemvNew | strided | f64 | 288 | 45.3 us | 7.70 us | 5.88 |
+| gemvNew | strided | f64 | 1000 | 432 us | 141 us | 3.07 |
+| gemvNew | strided | f64 | 2000 | 2.13 ms | 1.30 ms | 1.64 |
+| ger | strided | f64 | 288 | 41.2 us | 13.7 us | 3.01 |
+| gemm | strided | f64 | 64 | 52.3 us | 17.0 us | 3.07 |
+| gemmNew | strided | f64 | 64 | 42.8 us | 16.7 us | 2.56 |
+| dot | colmajor (BLAS: contiguous) | f64 | 10000 | 9.47 us | 1.49 us | 6.37 |
+| dot | colmajor (BLAS: contiguous) | f64 | 100000 | 95.5 us | 23.6 us | 4.04 |
+| dot | colmajor (BLAS: contiguous) | f64 | 1000000 | 965 us | 351 us | 2.75 |
+| dot | colmajor (BLAS: contiguous) | f64 | 10000000 | 12.0 ms | 6.11 ms | 1.97 |
+| axpy | colmajor (BLAS: contiguous) | f64 | 10000 | 10.3 us | 2.10 us | 4.88 |
+| axpy | colmajor (BLAS: contiguous) | f64 | 100000 | 101 us | 42.5 us | 2.37 |
+| axpy | colmajor (BLAS: contiguous) | f64 | 1000000 | 1.04 ms | 572 us | 1.81 |
+| axpy | colmajor (BLAS: contiguous) | f64 | 10000000 | 13.5 ms | 6.86 ms | 1.97 |
+| axpySelf | colmajor (BLAS: contiguous) | f64 | 10000 | 10.5 us | 1.64 us | 6.38 |
+| axpySelf | colmajor (BLAS: contiguous) | f64 | 100000 | 93.3 us | 41.0 us | 2.28 |
+| axpySelf | colmajor (BLAS: contiguous) | f64 | 1000000 | 960 us | 561 us | 1.71 |
+| axpySelf | colmajor (BLAS: contiguous) | f64 | 10000000 | 11.1 ms | 6.88 ms | 1.61 |
+| scal | colmajor (BLAS: contiguous) | f64 | 10000 | 6.70 us | 1.37 us | 4.90 |
+| scal | colmajor (BLAS: contiguous) | f64 | 100000 | 63.2 us | 18.7 us | 3.39 |
+| scal | colmajor (BLAS: contiguous) | f64 | 1000000 | 756 us | 394 us | 1.92 |
+| scal | colmajor (BLAS: contiguous) | f64 | 10000000 | 8.71 ms | 4.43 ms | 1.97 |
+| gemv | colmajor | f64 | 288 | 64.5 us | 8.36 us | 7.71 |
+| gemv | colmajor | f64 | 1000 | 730 us | 139 us | 5.27 |
+| gemv | colmajor | f64 | 2000 | 8.82 ms | 1.01 ms | 8.74 |
+| gemvNew | colmajor | f64 | 288 | 63.9 us | 8.40 us | 7.61 |
+| gemvNew | colmajor | f64 | 1000 | 710 us | 145 us | 4.89 |
+| gemvNew | colmajor | f64 | 2000 | 8.67 ms | 1.05 ms | 8.29 |
+| gemm | colmajor | f64 | 64 | 73.5 us | 17.8 us | 4.14 |
+| gemm | colmajor | f64 | 288 | 2.34 ms | 1.14 ms | 2.06 |
+| gemmNew | colmajor | f64 | 64 | 43.1 us | 16.6 us | 2.60 |
+| gemmNew | colmajor | f64 | 288 | 1.92 ms | 1.13 ms | 1.70 |
 
 ### Matrix products: GFLOP/s by size (a drop at the large sizes: no blocking for the caches)
 
@@ -368,30 +370,30 @@ read column-major is the same entries in another order): the gap is what reading
 
 | op | layout | prec | n=4 | n=16 | n=64 | n=288 | n=1000 | n=2000 |
 |---|---|---|---:|---:|---:|---:|---:|---:|
-| gemm | contig | f32 | 1.4 | 4.3 | 58.7 | 83.8 | 70.3 | 63.0 |
-| gemm (openblas) | contig | f32 | 1.3 | 33.8 | 77.3 | 97.1 | 103.1 | 95.7 |
-| gemm | contig | f64 | 1.6 | 4.1 | 31.8 | 32.8 | 36.0 | 30.3 |
-| gemm (openblas) | contig | f64 | 1.2 | 21.1 | 38.1 | 47.5 | 39.9 | 45.8 |
-| gemm | strided | f32 | 1.5 | 3.7 | 10.2 | 36.1 | 46.7 | 58.1 |
-| gemm (openblas) | strided | f32 | 1.5 | 35.1 | 83.9 | 94.9 | 81.7 | 98.4 |
-| gemm | strided | f64 | 1.7 | 3.4 | 8.3 | 24.1 | 31.9 | 23.1 |
-| gemm (openblas) | strided | f64 | 1.4 | 26.9 | 39.1 | 43.5 | 38.3 | 42.4 |
-| gemm | colmajor | f32 | 1.6 | 3.3 | 9.8 | 38.8 | 45.3 | 61.7 |
-| gemm (openblas) | colmajor | f32 | 1.4 | 37.6 | 85.6 | 97.4 | 82.0 | 97.9 |
-| gemm | colmajor | f64 | 1.5 | 3.3 | 9.6 | 23.1 | 23.6 | 29.8 |
-| gemm (openblas) | colmajor | f64 | 1.4 | 26.2 | 39.0 | 40.6 | 38.3 | 43.1 |
-| gemmNew | contig | f32 | 0.4 | 6.6 | 72.5 | 99.3 | 100.4 | 88.1 |
-| gemmNew (openblas) | contig | f32 | 2.1 | 36.7 | 82.0 | 98.8 | 100.5 | 97.6 |
-| gemmNew | contig | f64 | 0.4 | 5.6 | 40.8 | 43.9 | 43.3 | 33.1 |
-| gemmNew (openblas) | contig | f64 | 1.8 | 22.2 | 39.0 | 47.6 | 38.3 | 46.5 |
-| gemmNew | strided | f32 | 0.4 | 3.6 | 14.0 | 45.0 | 70.4 | 79.6 |
-| gemmNew (openblas) | strided | f32 | 1.8 | 40.4 | 85.7 | 93.4 | 79.1 | 99.6 |
-| gemmNew | strided | f64 | 0.5 | 3.8 | 12.1 | 26.6 | 35.2 | 32.2 |
-| gemmNew (openblas) | strided | f64 | 1.7 | 28.5 | 39.7 | 44.6 | 38.8 | 48.0 |
-| gemmNew | colmajor | f32 | 0.4 | 3.5 | 10.9 | 38.7 | 54.9 | 71.1 |
-| gemmNew (openblas) | colmajor | f32 | 1.7 | 34.5 | 79.4 | 98.4 | 81.9 | 101.0 |
-| gemmNew | colmajor | f64 | 0.5 | 3.1 | 9.5 | 26.8 | 30.1 | 31.1 |
-| gemmNew (openblas) | colmajor | f64 | 1.7 | 26.6 | 38.9 | 40.1 | 43.7 | 46.5 |
+| gemm | contig | f32 | 1.6 | 3.4 | 46.4 | 73.0 | 67.7 | 91.7 |
+| gemm (openblas) | contig | f32 | 1.5 | 42.5 | 84.2 | 82.2 | 97.1 | 100.2 |
+| gemm | contig | f64 | 1.4 | 3.3 | 24.3 | 37.2 | 35.2 | 37.0 |
+| gemm (openblas) | contig | f64 | 1.8 | 26.0 | 33.7 | 38.2 | 46.8 | 46.6 |
+| gemm | strided | f32 | 1.6 | 3.2 | 9.9 | 40.9 | 66.6 | 63.3 |
+| gemm (openblas) | strided | f32 | 1.7 | 43.7 | 78.0 | 75.0 | 100.0 | 97.9 |
+| gemm | strided | f64 | 1.4 | 3.3 | 10.0 | 28.4 | 37.1 | 31.6 |
+| gemm (openblas) | strided | f64 | 1.8 | 26.1 | 30.8 | 41.0 | 47.4 | 41.3 |
+| gemm | colmajor | f32 | 1.5 | 4.0 | 8.7 | 27.4 | 54.1 | 74.1 |
+| gemm (openblas) | colmajor | f32 | 1.7 | 37.5 | 63.9 | 87.8 | 96.8 | 77.5 |
+| gemm | colmajor | f64 | 1.6 | 4.0 | 7.1 | 20.4 | 33.8 | 32.9 |
+| gemm (openblas) | colmajor | f64 | 1.8 | 18.9 | 29.5 | 42.1 | 41.8 | 41.1 |
+| gemmNew | contig | f32 | 0.4 | 6.7 | 55.4 | 77.0 | 88.0 | 97.4 |
+| gemmNew (openblas) | contig | f32 | 1.9 | 44.7 | 86.8 | 81.5 | 100.5 | 97.5 |
+| gemmNew | contig | f64 | 0.4 | 4.4 | 30.6 | 41.1 | 43.6 | 32.4 |
+| gemmNew (openblas) | contig | f64 | 2.1 | 27.3 | 33.3 | 40.3 | 47.7 | 47.7 |
+| gemmNew | strided | f32 | 0.4 | 2.9 | 13.5 | 42.5 | 72.0 | 71.1 |
+| gemmNew (openblas) | strided | f32 | 2.1 | 45.8 | 74.1 | 79.0 | 100.9 | 79.1 |
+| gemmNew | strided | f64 | 0.4 | 3.0 | 12.2 | 30.2 | 38.2 | 35.0 |
+| gemmNew (openblas) | strided | f64 | 2.1 | 27.6 | 31.3 | 44.2 | 47.6 | 38.1 |
+| gemmNew | colmajor | f32 | 0.4 | 3.8 | 13.9 | 37.9 | 71.3 | 65.6 |
+| gemmNew (openblas) | colmajor | f32 | 2.0 | 33.0 | 60.0 | 89.5 | 96.9 | 91.3 |
+| gemmNew | colmajor | f64 | 0.5 | 3.8 | 12.2 | 24.9 | 38.9 | 34.7 |
+| gemmNew (openblas) | colmajor | f64 | 2.1 | 18.3 | 31.6 | 42.3 | 41.8 | 40.5 |
 
 ### The compiled kernel slower than the generic loop at a large size
 
@@ -400,36 +402,32 @@ launch (a gather, a walk by strides), not of a threshold.
 
 | op | layout | prec | n | generic | compiled | compiled / generic |
 |---|---|---|---:|---:|---:|---:|
-| sum | colmajor | f32 | 10000 | 11.7 us | 37.8 us | 3.24 |
-| sum | colmajor | f32 | 100000 | 97.7 us | 327 us | 3.35 |
-| sum | colmajor | f32 | 1000000 | 926 us | 3.20 ms | 3.46 |
-| sum | colmajor | f32 | 10000000 | 9.53 ms | 33.4 ms | 3.50 |
-| dot | colmajor | f32 | 10000 | 9.52 us | 36.9 us | 3.87 |
-| dot | colmajor | f32 | 100000 | 95.1 us | 379 us | 3.99 |
-| dot | colmajor | f32 | 1000000 | 1.26 ms | 4.55 ms | 3.62 |
-| dot | colmajor | f32 | 10000000 | 12.7 ms | 40.8 ms | 3.21 |
-| scal | colmajor | f32 | 10000 | 6.97 us | 7.75 us | 1.11 |
-| mul | colmajor | f32 | 10000 | 8.70 us | 11.3 us | 1.30 |
-| mul | colmajor | f32 | 100000 | 78.0 us | 96.1 us | 1.23 |
-| mul | colmajor | f32 | 1000000 | 894 us | 1.01 ms | 1.13 |
-| mul | colmajor | f32 | 10000000 | 8.87 ms | 10.3 ms | 1.17 |
-| gemv | colmajor | f32 | 1000 | 825 us | 1.02 ms | 1.24 |
-| gemvNew | colmajor | f32 | 1000 | 777 us | 927 us | 1.19 |
-| axpySelf | strided | f64 | 100000 | 87.5 us | 99.5 us | 1.14 |
-| sum | colmajor | f64 | 10000 | 9.77 us | 33.7 us | 3.45 |
-| sum | colmajor | f64 | 100000 | 93.0 us | 319 us | 3.43 |
-| sum | colmajor | f64 | 1000000 | 928 us | 3.22 ms | 3.47 |
-| sum | colmajor | f64 | 10000000 | 9.86 ms | 33.0 ms | 3.35 |
-| dot | colmajor | f64 | 10000 | 9.55 us | 37.0 us | 3.87 |
-| dot | colmajor | f64 | 100000 | 114 us | 454 us | 3.99 |
-| dot | colmajor | f64 | 1000000 | 1.26 ms | 4.71 ms | 3.74 |
-| dot | colmajor | f64 | 10000000 | 10.9 ms | 39.0 ms | 3.60 |
-| mul | colmajor | f64 | 10000 | 8.71 us | 10.7 us | 1.23 |
-| mul | colmajor | f64 | 100000 | 89.9 us | 99.3 us | 1.10 |
-| mul | colmajor | f64 | 1000000 | 909 us | 1.01 ms | 1.11 |
-| mul | colmajor | f64 | 10000000 | 10.9 ms | 12.7 ms | 1.17 |
-| gemv | colmajor | f64 | 288 | 69.6 us | 83.3 us | 1.20 |
-| gemvNew | colmajor | f64 | 288 | 62.8 us | 76.6 us | 1.22 |
+| sum | colmajor | f32 | 10000 | 11.7 us | 40.2 us | 3.43 |
+| sum | colmajor | f32 | 100000 | 92.4 us | 319 us | 3.45 |
+| sum | colmajor | f32 | 1000000 | 925 us | 3.20 ms | 3.46 |
+| sum | colmajor | f32 | 10000000 | 9.51 ms | 33.0 ms | 3.47 |
+| dot | colmajor | f32 | 10000 | 9.48 us | 35.9 us | 3.79 |
+| dot | colmajor | f32 | 100000 | 95.2 us | 346 us | 3.63 |
+| dot | colmajor | f32 | 1000000 | 952 us | 3.56 ms | 3.74 |
+| dot | colmajor | f32 | 10000000 | 13.1 ms | 47.9 ms | 3.65 |
+| mul | colmajor | f32 | 10000 | 8.19 us | 10.3 us | 1.25 |
+| mul | colmajor | f32 | 100000 | 76.1 us | 93.4 us | 1.23 |
+| mul | colmajor | f32 | 1000000 | 1.04 ms | 1.18 ms | 1.13 |
+| mul | colmajor | f32 | 10000000 | 11.6 ms | 13.5 ms | 1.17 |
+| gemv | colmajor | f32 | 1000 | 649 us | 799 us | 1.23 |
+| gemvNew | colmajor | f32 | 1000 | 629 us | 774 us | 1.23 |
+| sum | colmajor | f64 | 10000 | 10.0 us | 34.1 us | 3.40 |
+| sum | colmajor | f64 | 100000 | 92.5 us | 327 us | 3.54 |
+| sum | colmajor | f64 | 1000000 | 926 us | 3.20 ms | 3.46 |
+| sum | colmajor | f64 | 10000000 | 9.78 ms | 34.1 ms | 3.49 |
+| dot | colmajor | f64 | 10000 | 9.47 us | 36.9 us | 3.90 |
+| dot | colmajor | f64 | 100000 | 95.5 us | 355 us | 3.72 |
+| dot | colmajor | f64 | 1000000 | 965 us | 4.04 ms | 4.19 |
+| dot | colmajor | f64 | 10000000 | 12.0 ms | 38.5 ms | 3.20 |
+| mul | colmajor | f64 | 10000 | 9.18 us | 10.2 us | 1.11 |
+| mul | colmajor | f64 | 100000 | 85.3 us | 105 us | 1.23 |
+| mul | colmajor | f64 | 1000000 | 1.14 ms | 1.30 ms | 1.14 |
+| gemv | colmajor | f64 | 288 | 64.5 us | 72.1 us | 1.12 |
 
 ### Dispatch overhead at a large size
 
@@ -440,551 +438,556 @@ are not findings. Tuned table where measured.
 
 | op | layout | prec | n | chosen | auto | auto / chosen |
 |---|---|---|---:|---|---:|---:|
-| dot | colmajor | f32 | 10000 | generic | 11.9 us | 1.25 |
-| dot | colmajor | f32 | 100000 | generic | 123 us | 1.30 |
-| dot | colmajor | f64 | 10000 | generic | 12.2 us | 1.28 |
+| axpySelf | contig | f32 | 100000 | compiled | 12.4 us | 1.26 |
+| scal | strided | f32 | 10000 | compiled | 3.14 us | 1.34 |
+| scal | strided | f32 | 100000 | compiled | 31.3 us | 1.27 |
+| gemmNew | strided | f32 | 64 | compiled | 52.1 us | 1.34 |
+| dot | colmajor | f32 | 10000 | generic | 12.3 us | 1.29 |
+| gemm | strided | f64 | 288 | compiled | 2.10 ms | 1.25 |
+| gemmNew | strided | f64 | 64 | compiled | 53.9 us | 1.26 |
+| dot | colmajor | f64 | 10000 | generic | 12.6 us | 1.33 |
 
 ## Every row
 
 | op | layout | prec | n | generic | compiled | auto (default) | auto (tuned) | openblas |
 |---|---|---|---:|---:|---:|---:|---:|---:|
-| sum | contig | f32 | 1 | 2.87 ns | 520 ns | 4.07 ns | 3.64 ns | - |
-| sum | contig | f32 | 4 | 2.64 ns | 44.5 ns | 4.14 ns | 4.65 ns | - |
-| sum | contig | f32 | 16 | 4.29 ns | 43.8 ns | 5.81 ns | 6.78 ns | - |
-| sum | contig | f32 | 64 | 14.9 ns | 42.8 ns | 16.0 ns | 19.8 ns | - |
-| sum | contig | f32 | 256 | 105 ns | 51.4 ns | 110 ns | 69.3 ns | - |
-| sum | contig | f32 | 1000 | 686 ns | 105 ns | 127 ns | 102 ns | - |
-| sum | contig | f32 | 10000 | 7.63 us | 516 ns | 510 ns | 515 ns | - |
-| sum | contig | f32 | 100000 | 71.7 us | 5.21 us | 4.93 us | 5.26 us | - |
-| sum | contig | f32 | 1000000 | 543 us | 66.8 us | 68.7 us | 75.5 us | - |
-| sum | contig | f32 | 10000000 | 5.66 ms | 1.37 ms | 1.36 ms | 1.40 ms | - |
-| dot | contig | f32 | 1 | 2.17 ns | 595 ns | 3.35 ns | 3.57 ns | 4.87 ns |
-| dot | contig | f32 | 4 | 3.17 ns | 52.5 ns | 4.62 ns | 4.65 ns | 6.33 ns |
-| dot | contig | f32 | 16 | 6.40 ns | 50.8 ns | 8.35 ns | 8.41 ns | 16.3 ns |
-| dot | contig | f32 | 64 | 23.1 ns | 53.0 ns | 24.0 ns | 24.1 ns | 9.01 ns |
-| dot | contig | f32 | 256 | 144 ns | 84.2 ns | 148 ns | 70.6 ns | 13.4 ns |
-| dot | contig | f32 | 1000 | 684 ns | 157 ns | 170 ns | 126 ns | 43.7 ns |
-| dot | contig | f32 | 10000 | 5.89 us | 965 ns | 973 ns | 946 ns | 776 ns |
-| dot | contig | f32 | 100000 | 55.8 us | 8.70 us | 8.70 us | 8.96 us | 11.2 us |
-| dot | contig | f32 | 1000000 | 574 us | 128 us | 136 us | 133 us | 147 us |
-| dot | contig | f32 | 10000000 | 6.26 ms | 2.82 ms | 2.78 ms | 3.02 ms | 2.74 ms |
-| axpy | contig | f32 | 1 | 2.68 ns | 659 ns | 4.11 ns | 4.65 ns | 10.8 ns |
-| axpy | contig | f32 | 4 | 3.85 ns | 37.1 ns | 5.64 ns | 6.19 ns | 6.45 ns |
-| axpy | contig | f32 | 16 | 13.7 ns | 37.6 ns | 12.3 ns | 12.9 ns | 14.0 ns |
-| axpy | contig | f32 | 64 | 46.7 ns | 39.4 ns | 40.5 ns | 48.0 ns | 9.50 ns |
-| axpy | contig | f32 | 256 | 157 ns | 58.0 ns | 66.8 ns | 58.9 ns | 14.9 ns |
-| axpy | contig | f32 | 1000 | 723 ns | 133 ns | 142 ns | 95.2 ns | 65.8 ns |
-| axpy | contig | f32 | 10000 | 7.43 us | 1.45 us | 1.47 us | 1.08 us | 1.00 us |
-| axpy | contig | f32 | 100000 | 63.1 us | 12.2 us | 11.9 us | 10.6 us | 12.9 us |
-| axpy | contig | f32 | 1000000 | 642 us | 218 us | 223 us | 218 us | 226 us |
-| axpy | contig | f32 | 10000000 | 6.60 ms | 3.12 ms | 3.15 ms | 2.94 ms | 3.18 ms |
-| axpySelf | contig | f32 | 1 | 3.87 ns | 729 ns | 6.04 ns | 6.25 ns | 5.73 ns |
-| axpySelf | contig | f32 | 4 | 5.79 ns | 44.1 ns | 7.38 ns | 8.10 ns | 6.63 ns |
-| axpySelf | contig | f32 | 16 | 13.0 ns | 37.1 ns | 15.5 ns | 17.4 ns | 14.0 ns |
-| axpySelf | contig | f32 | 64 | 47.1 ns | 36.4 ns | 51.0 ns | 51.2 ns | 9.18 ns |
-| axpySelf | contig | f32 | 256 | 160 ns | 49.9 ns | 61.1 ns | 63.1 ns | 15.0 ns |
-| axpySelf | contig | f32 | 1000 | 603 ns | 100 ns | 94.3 ns | 92.1 ns | 41.5 ns |
-| axpySelf | contig | f32 | 10000 | 7.21 us | 1.32 us | 1.35 us | 1.04 us | 926 ns |
-| axpySelf | contig | f32 | 100000 | 74.6 us | 13.0 us | 13.3 us | 9.87 us | 13.0 us |
-| axpySelf | contig | f32 | 1000000 | 686 us | 233 us | 233 us | 207 us | 219 us |
-| axpySelf | contig | f32 | 10000000 | 6.47 ms | 3.20 ms | 3.18 ms | 2.92 ms | 3.22 ms |
-| scal | contig | f32 | 1 | 2.72 ns | 477 ns | 3.57 ns | 3.59 ns | 6.72 ns |
-| scal | contig | f32 | 4 | 3.43 ns | 28.7 ns | 5.26 ns | 4.52 ns | 9.58 ns |
-| scal | contig | f32 | 16 | 10.9 ns | 29.2 ns | 12.4 ns | 10.1 ns | 11.1 ns |
-| scal | contig | f32 | 64 | 44.1 ns | 24.6 ns | 31.8 ns | 32.6 ns | 9.85 ns |
-| scal | contig | f32 | 256 | 126 ns | 31.3 ns | 40.0 ns | 40.4 ns | 11.7 ns |
-| scal | contig | f32 | 1000 | 460 ns | 60.3 ns | 65.0 ns | 67.0 ns | 32.5 ns |
-| scal | contig | f32 | 10000 | 4.22 us | 570 ns | 581 ns | 592 ns | 289 ns |
-| scal | contig | f32 | 100000 | 46.1 us | 8.44 us | 9.15 us | 8.66 us | 8.86 us |
-| scal | contig | f32 | 1000000 | 632 us | 201 us | 197 us | 205 us | 161 us |
-| scal | contig | f32 | 10000000 | 5.67 ms | 1.83 ms | 1.77 ms | 1.87 ms | 1.77 ms |
-| mul | contig | f32 | 1 | 3.48 ns | 805 ns | 4.14 ns | 4.26 ns | - |
-| mul | contig | f32 | 4 | 3.45 ns | 37.8 ns | 5.10 ns | 6.43 ns | - |
-| mul | contig | f32 | 16 | 10.3 ns | 38.4 ns | 14.9 ns | 18.9 ns | - |
-| mul | contig | f32 | 64 | 37.6 ns | 37.7 ns | 47.9 ns | 62.9 ns | - |
-| mul | contig | f32 | 256 | 153 ns | 55.0 ns | 61.7 ns | 82.1 ns | - |
-| mul | contig | f32 | 1000 | 584 ns | 114 ns | 130 ns | 135 ns | - |
-| mul | contig | f32 | 10000 | 7.19 us | 1.45 us | 1.46 us | 1.28 us | - |
-| mul | contig | f32 | 100000 | 73.5 us | 13.1 us | 12.3 us | 11.6 us | - |
-| mul | contig | f32 | 1000000 | 597 us | 223 us | 217 us | 216 us | - |
-| mul | contig | f32 | 10000000 | 6.42 ms | 3.13 ms | 3.14 ms | 3.00 ms | - |
-| gemv | contig | f32 | 4 | 20.6 ns | 1.36 us | 21.6 ns | 21.1 ns | 31.9 ns |
-| gemv | contig | f32 | 16 | 129 ns | 1.40 us | 127 ns | 124 ns | 56.9 ns |
-| gemv | contig | f32 | 64 | 1.82 us | 2.21 us | 1.89 us | 1.52 us | 251 ns |
-| gemv | contig | f32 | 288 | 50.1 us | 11.0 us | 11.1 us | 8.00 us | 4.39 us |
-| gemv | contig | f32 | 1000 | 647 us | 105 us | 105 us | 91.6 us | 67.0 us |
-| gemv | contig | f32 | 2000 | 2.40 ms | 357 us | 369 us | 355 us | 383 us |
-| gemvNew | contig | f32 | 4 | 48.6 ns | 759 ns | 53.0 ns | 55.1 ns | 30.5 ns |
-| gemvNew | contig | f32 | 16 | 160 ns | 811 ns | 163 ns | 173 ns | 56.8 ns |
-| gemvNew | contig | f32 | 64 | 1.47 us | 1.17 us | 1.53 us | 1.26 us | 234 ns |
-| gemvNew | contig | f32 | 288 | 49.3 us | 8.88 us | 9.26 us | 7.62 us | 4.26 us |
-| gemvNew | contig | f32 | 1000 | 718 us | 114 us | 118 us | 92.9 us | 68.8 us |
-| gemvNew | contig | f32 | 2000 | 2.40 ms | 352 us | 353 us | 353 us | 384 us |
-| ger | contig | f32 | 4 | 29.7 ns | 72.2 ns | 30.6 ns | 33.0 ns | 26.4 ns |
-| ger | contig | f32 | 16 | 216 ns | 121 ns | 125 ns | 142 ns | 197 ns |
-| ger | contig | f32 | 64 | 2.96 us | 383 ns | 392 ns | 349 ns | 429 ns |
-| ger | contig | f32 | 288 | 50.5 us | 7.95 us | 8.18 us | 6.81 us | 7.45 us |
-| ger | contig | f32 | 1000 | 734 us | 202 us | 212 us | 170 us | 178 us |
-| ger | contig | f32 | 2000 | 3.15 ms | 843 us | 850 us | 665 us | 850 us |
-| gemm | contig | f32 | 4 | 91.0 ns | 1.48 us | 95.3 ns | 116 ns | 98.0 ns |
-| gemm | contig | f32 | 16 | 2.03 us | 1.88 us | 2.02 us | 2.33 us | 242 ns |
-| gemm | contig | f32 | 64 | 95.8 us | 8.94 us | 9.19 us | 10.9 us | 6.78 us |
-| gemm | contig | f32 | 288 | 11.6 ms | 570 us | 570 us | 546 us | 492 us |
-| gemm | contig | f32 | 1000 | 608 ms | 28.5 ms | 28.9 ms | 21.7 ms | 19.4 ms |
-| gemm | contig | f32 | 2000 | 5.64 s | 254 ms | 229 ms | 176 ms | 167 ms |
-| gemmNew | contig | f32 | 4 | 363 ns | 662 ns | 344 ns | 308 ns | 62.2 ns |
-| gemmNew | contig | f32 | 16 | 2.94 us | 1.24 us | 939 ns | 1.20 us | 223 ns |
-| gemmNew | contig | f32 | 64 | 99.4 us | 7.23 us | 7.30 us | 7.70 us | 6.40 us |
-| gemmNew | contig | f32 | 288 | 12.0 ms | 481 us | 494 us | 495 us | 483 us |
-| gemmNew | contig | f32 | 1000 | 604 ms | 19.9 ms | 20.2 ms | 21.3 ms | 19.9 ms |
-| gemmNew | contig | f32 | 2000 | 5.70 s | 182 ms | 225 ms | 208 ms | 164 ms |
-| sum | strided | f32 | 1 | 2.43 ns | 469 ns | 3.70 ns | 3.83 ns | - |
-| sum | strided | f32 | 4 | 2.50 ns | 44.4 ns | 4.04 ns | 4.16 ns | - |
-| sum | strided | f32 | 16 | 4.87 ns | 54.3 ns | 7.11 ns | 5.91 ns | - |
-| sum | strided | f32 | 64 | 18.5 ns | 67.5 ns | 20.6 ns | 16.5 ns | - |
-| sum | strided | f32 | 256 | 113 ns | 112 ns | 105 ns | 109 ns | - |
-| sum | strided | f32 | 1000 | 503 ns | 276 ns | 510 ns | 290 ns | - |
-| sum | strided | f32 | 10000 | 5.17 us | 2.36 us | 5.26 us | 2.50 us | - |
-| sum | strided | f32 | 100000 | 52.5 us | 23.0 us | 52.9 us | 24.5 us | - |
-| sum | strided | f32 | 1000000 | 543 us | 246 us | 629 us | 255 us | - |
-| sum | strided | f32 | 10000000 | 7.41 ms | 4.16 ms | 7.64 ms | 3.51 ms | - |
-| dot | strided | f32 | 1 | 3.09 ns | 836 ns | 4.47 ns | 4.53 ns | 6.81 ns |
-| dot | strided | f32 | 4 | 3.90 ns | 66.2 ns | 5.78 ns | 6.00 ns | 7.00 ns |
-| dot | strided | f32 | 16 | 7.55 ns | 62.4 ns | 9.63 ns | 11.8 ns | 13.2 ns |
-| dot | strided | f32 | 64 | 24.4 ns | 81.1 ns | 25.5 ns | 32.1 ns | 31.3 ns |
-| dot | strided | f32 | 256 | 119 ns | 175 ns | 122 ns | 162 ns | 93.7 ns |
-| dot | strided | f32 | 1000 | 554 ns | 544 ns | 566 ns | 601 ns | 372 ns |
-| dot | strided | f32 | 10000 | 5.90 us | 5.56 us | 6.70 us | 5.09 us | 3.71 us |
-| dot | strided | f32 | 100000 | 71.9 us | 63.2 us | 72.0 us | 50.5 us | 48.0 us |
-| dot | strided | f32 | 1000000 | 745 us | 607 us | 650 us | 519 us | 535 us |
-| dot | strided | f32 | 10000000 | 7.50 ms | 6.50 ms | 7.41 ms | 6.24 ms | 7.67 ms |
-| axpy | strided | f32 | 1 | 2.68 ns | 701 ns | 4.36 ns | 4.32 ns | 6.86 ns |
-| axpy | strided | f32 | 4 | 4.51 ns | 50.7 ns | 7.22 ns | 6.81 ns | 7.62 ns |
-| axpy | strided | f32 | 16 | 15.4 ns | 57.4 ns | 16.6 ns | 16.0 ns | 13.8 ns |
-| axpy | strided | f32 | 64 | 59.9 ns | 77.0 ns | 45.5 ns | 60.2 ns | 29.0 ns |
-| axpy | strided | f32 | 256 | 172 ns | 135 ns | 177 ns | 182 ns | 84.4 ns |
-| axpy | strided | f32 | 1000 | 602 ns | 383 ns | 392 ns | 500 ns | 320 ns |
-| axpy | strided | f32 | 10000 | 5.96 us | 4.39 us | 4.50 us | 5.04 us | 4.56 us |
-| axpy | strided | f32 | 100000 | 67.5 us | 55.0 us | 58.2 us | 60.7 us | 58.6 us |
-| axpy | strided | f32 | 1000000 | 900 us | 662 us | 661 us | 508 us | 584 us |
-| axpy | strided | f32 | 10000000 | 10.4 ms | 8.33 ms | 7.86 ms | 7.47 ms | 7.92 ms |
-| axpySelf | strided | f32 | 1 | 3.33 ns | 603 ns | 5.08 ns | 4.95 ns | 6.88 ns |
-| axpySelf | strided | f32 | 4 | 4.75 ns | 36.1 ns | 6.51 ns | 6.38 ns | 7.62 ns |
-| axpySelf | strided | f32 | 16 | 15.8 ns | 53.0 ns | 19.0 ns | 14.7 ns | 13.8 ns |
-| axpySelf | strided | f32 | 64 | 59.3 ns | 78.3 ns | 63.6 ns | 58.2 ns | 28.0 ns |
-| axpySelf | strided | f32 | 256 | 179 ns | 171 ns | 183 ns | 168 ns | 85.9 ns |
-| axpySelf | strided | f32 | 1000 | 733 ns | 618 ns | 655 ns | 589 ns | 312 ns |
-| axpySelf | strided | f32 | 10000 | 7.72 us | 5.89 us | 6.24 us | 5.48 us | 4.86 us |
-| axpySelf | strided | f32 | 100000 | 68.3 us | 49.3 us | 50.4 us | 56.5 us | 58.5 us |
-| axpySelf | strided | f32 | 1000000 | 860 us | 705 us | 736 us | 583 us | 587 us |
-| axpySelf | strided | f32 | 10000000 | 11.4 ms | 9.46 ms | 8.78 ms | 8.97 ms | 7.82 ms |
-| scal | strided | f32 | 1 | 3.01 ns | 515 ns | 3.57 ns | 4.43 ns | 6.91 ns |
-| scal | strided | f32 | 4 | 3.14 ns | 25.1 ns | 4.68 ns | 5.93 ns | 10.6 ns |
-| scal | strided | f32 | 16 | 9.30 ns | 27.0 ns | 14.2 ns | 17.8 ns | 13.7 ns |
-| scal | strided | f32 | 64 | 27.7 ns | 39.4 ns | 40.8 ns | 61.3 ns | 19.9 ns |
-| scal | strided | f32 | 256 | 137 ns | 101 ns | 157 ns | 96.1 ns | 61.8 ns |
-| scal | strided | f32 | 1000 | 532 ns | 314 ns | 329 ns | 266 ns | 248 ns |
-| scal | strided | f32 | 10000 | 4.91 us | 2.58 us | 2.51 us | 2.37 us | 3.09 us |
-| scal | strided | f32 | 100000 | 44.5 us | 23.4 us | 23.4 us | 23.4 us | 32.4 us |
-| scal | strided | f32 | 1000000 | 455 us | 330 us | 329 us | 319 us | 397 us |
-| scal | strided | f32 | 10000000 | 6.37 ms | 5.07 ms | 5.08 ms | 4.85 ms | 5.39 ms |
-| mul | strided | f32 | 1 | 3.02 ns | 659 ns | 3.35 ns | 3.56 ns | - |
-| mul | strided | f32 | 4 | 3.25 ns | 38.1 ns | 4.95 ns | 5.26 ns | - |
-| mul | strided | f32 | 16 | 11.7 ns | 50.6 ns | 14.3 ns | 11.9 ns | - |
-| mul | strided | f32 | 64 | 47.0 ns | 76.8 ns | 49.3 ns | 41.1 ns | - |
-| mul | strided | f32 | 256 | 173 ns | 141 ns | 170 ns | 147 ns | - |
-| mul | strided | f32 | 1000 | 584 ns | 368 ns | 576 ns | 381 ns | - |
-| mul | strided | f32 | 10000 | 5.65 us | 4.12 us | 5.76 us | 4.15 us | - |
-| mul | strided | f32 | 100000 | 61.2 us | 47.9 us | 61.6 us | 47.2 us | - |
-| mul | strided | f32 | 1000000 | 649 us | 562 us | 771 us | 531 us | - |
-| mul | strided | f32 | 10000000 | 9.94 ms | 8.73 ms | 9.91 ms | 8.31 ms | - |
-| gemv | strided | f32 | 4 | 27.0 ns | 1.40 us | 26.5 ns | 26.3 ns | 40.4 ns |
-| gemv | strided | f32 | 16 | 141 ns | 1.50 us | 132 ns | 135 ns | 77.7 ns |
-| gemv | strided | f32 | 64 | 1.63 us | 3.78 us | 1.79 us | 1.81 us | 237 ns |
-| gemv | strided | f32 | 288 | 50.7 us | 54.9 us | 50.7 us | 50.0 us | 4.15 us |
-| gemv | strided | f32 | 1000 | 696 us | 585 us | 552 us | 633 us | 93.0 us |
-| gemv | strided | f32 | 2000 | 2.45 ms | 2.10 ms | 2.09 ms | 2.65 ms | 379 us |
-| gemvNew | strided | f32 | 4 | 63.7 ns | 781 ns | 61.4 ns | 63.4 ns | 46.1 ns |
-| gemvNew | strided | f32 | 16 | 170 ns | 889 ns | 171 ns | 175 ns | 78.6 ns |
-| gemvNew | strided | f32 | 64 | 1.54 us | 2.80 us | 1.50 us | 1.55 us | 206 ns |
-| gemvNew | strided | f32 | 288 | 45.8 us | 49.0 us | 48.9 us | 41.4 us | 4.01 us |
-| gemvNew | strided | f32 | 1000 | 692 us | 650 us | 657 us | 526 us | 95.7 us |
-| gemvNew | strided | f32 | 2000 | 2.68 ms | 2.17 ms | 2.10 ms | 2.47 ms | 366 us |
-| ger | strided | f32 | 4 | 42.5 ns | 96.3 ns | 37.5 ns | 31.2 ns | 35.5 ns |
-| ger | strided | f32 | 16 | 239 ns | 208 ns | 208 ns | 217 ns | 207 ns |
-| ger | strided | f32 | 64 | 2.89 us | 1.58 us | 1.84 us | 1.68 us | 390 ns |
-| ger | strided | f32 | 288 | 52.1 us | 29.8 us | 29.8 us | 28.7 us | 5.89 us |
-| ger | strided | f32 | 1000 | 703 us | 433 us | 458 us | 350 us | 241 us |
-| ger | strided | f32 | 2000 | 3.21 ms | 1.87 ms | 1.89 ms | 1.41 ms | 877 us |
-| gemm | strided | f32 | 4 | 85.1 ns | 3.80 us | 89.9 ns | 106 ns | 83.8 ns |
-| gemm | strided | f32 | 16 | 2.19 us | 6.52 us | 2.36 us | 2.31 us | 233 ns |
-| gemm | strided | f32 | 64 | 123 us | 51.6 us | 51.6 us | 42.1 us | 6.25 us |
-| gemm | strided | f32 | 288 | 17.9 ms | 1.32 ms | 1.28 ms | 1.09 ms | 503 us |
-| gemm | strided | f32 | 1000 | 623 ms | 42.8 ms | 38.1 ms | 27.8 ms | 24.5 ms |
-| gemm | strided | f32 | 2000 | 6.80 s | 275 ms | 251 ms | 207 ms | 163 ms |
-| gemmNew | strided | f32 | 4 | 339 ns | 3.03 us | 290 ns | 319 ns | 70.3 ns |
-| gemmNew | strided | f32 | 16 | 2.26 us | 4.50 us | 2.24 us | 2.53 us | 203 ns |
-| gemmNew | strided | f32 | 64 | 92.7 us | 37.6 us | 36.6 us | 39.8 us | 6.12 us |
-| gemmNew | strided | f32 | 288 | 15.0 ms | 1.06 ms | 1.06 ms | 1.23 ms | 512 us |
-| gemmNew | strided | f32 | 1000 | 615 ms | 28.4 ms | 28.6 ms | 34.4 ms | 25.3 ms |
-| gemmNew | strided | f32 | 2000 | 6.52 s | 201 ms | 237 ms | 209 ms | 161 ms |
-| sum | colmajor | f32 | 1 | 5.15 ns | 595 ns | 6.75 ns | 7.42 ns | - |
-| sum | colmajor | f32 | 4 | 4.90 ns | 762 ns | 6.99 ns | 8.13 ns | - |
-| sum | colmajor | f32 | 16 | 13.6 ns | 1.13 us | 15.7 ns | 19.7 ns | - |
-| sum | colmajor | f32 | 64 | 49.8 ns | 1.28 us | 49.2 ns | 64.8 ns | - |
-| sum | colmajor | f32 | 256 | 235 ns | 2.14 us | 273 ns | 314 ns | - |
-| sum | colmajor | f32 | 1000 | 1.15 us | 5.36 us | 1.17 us | 1.21 us | - |
-| sum | colmajor | f32 | 10000 | 11.7 us | 37.8 us | 10.0 us | 11.1 us | - |
-| sum | colmajor | f32 | 100000 | 97.7 us | 327 us | 92.9 us | 101 us | - |
-| sum | colmajor | f32 | 1000000 | 926 us | 3.20 ms | 926 us | 951 us | - |
-| sum | colmajor | f32 | 10000000 | 9.53 ms | 33.4 ms | 9.79 ms | 9.27 ms | - |
-| dot | colmajor | f32 | 1 | 6.05 ns | 800 ns | 8.02 ns | 8.30 ns | 4.95 ns |
-| dot | colmajor | f32 | 4 | 8.00 ns | 1.41 us | 10.6 ns | 8.99 ns | 7.92 ns |
-| dot | colmajor | f32 | 16 | 20.5 ns | 2.13 us | 23.2 ns | 18.5 ns | 16.3 ns |
-| dot | colmajor | f32 | 64 | 70.7 ns | 2.06 us | 65.4 ns | 63.6 ns | 7.68 ns |
-| dot | colmajor | f32 | 256 | 249 ns | 2.56 us | 245 ns | 282 ns | 13.0 ns |
-| dot | colmajor | f32 | 1000 | 996 ns | 5.21 us | 983 ns | 1.18 us | 42.3 ns |
-| dot | colmajor | f32 | 10000 | 9.52 us | 36.9 us | 9.53 us | 11.9 us | 970 ns |
-| dot | colmajor | f32 | 100000 | 95.1 us | 379 us | 110 us | 123 us | 9.39 us |
-| dot | colmajor | f32 | 1000000 | 1.26 ms | 4.55 ms | 1.23 ms | 1.26 ms | 132 us |
-| dot | colmajor | f32 | 10000000 | 12.7 ms | 40.8 ms | 10.6 ms | 13.2 ms | 2.81 ms |
-| axpy | colmajor | f32 | 1 | 4.87 ns | 633 ns | 6.92 ns | 6.91 ns | 5.80 ns |
-| axpy | colmajor | f32 | 4 | 6.32 ns | 756 ns | 11.7 ns | 10.8 ns | 8.37 ns |
-| axpy | colmajor | f32 | 16 | 30.1 ns | 1.32 us | 34.2 ns | 26.9 ns | 13.9 ns |
-| axpy | colmajor | f32 | 64 | 103 ns | 1.36 us | 105 ns | 93.9 ns | 8.41 ns |
-| axpy | colmajor | f32 | 256 | 290 ns | 1.32 us | 287 ns | 268 ns | 14.5 ns |
-| axpy | colmajor | f32 | 1000 | 1.06 us | 2.07 us | 1.05 us | 1.02 us | 65.6 ns |
-| axpy | colmajor | f32 | 10000 | 10.3 us | 10.8 us | 10.2 us | 9.90 us | 1.22 us |
-| axpy | colmajor | f32 | 100000 | 103 us | 103 us | 102 us | 103 us | 12.1 us |
-| axpy | colmajor | f32 | 1000000 | 1.32 ms | 1.30 ms | 1.31 ms | 1.17 ms | 219 us |
-| axpy | colmajor | f32 | 10000000 | 13.3 ms | 12.9 ms | 13.1 ms | 12.8 ms | 3.20 ms |
-| axpySelf | colmajor | f32 | 1 | 5.81 ns | 545 ns | 8.83 ns | 10.1 ns | 5.62 ns |
-| axpySelf | colmajor | f32 | 4 | 7.19 ns | 651 ns | 12.0 ns | 12.4 ns | 8.33 ns |
-| axpySelf | colmajor | f32 | 16 | 22.4 ns | 938 ns | 25.6 ns | 26.1 ns | 13.1 ns |
-| axpySelf | colmajor | f32 | 64 | 108 ns | 1.37 us | 136 ns | 98.0 ns | 8.36 ns |
-| axpySelf | colmajor | f32 | 256 | 363 ns | 1.53 us | 401 ns | 301 ns | 14.6 ns |
-| axpySelf | colmajor | f32 | 1000 | 1.32 us | 2.21 us | 1.25 us | 1.09 us | 41.4 ns |
-| axpySelf | colmajor | f32 | 10000 | 12.8 us | 11.8 us | 11.8 us | 11.0 us | 1.01 us |
-| axpySelf | colmajor | f32 | 100000 | 110 us | 98.6 us | 110 us | 99.7 us | 10.1 us |
-| axpySelf | colmajor | f32 | 1000000 | 1.17 ms | 1.03 ms | 1.16 ms | 1.02 ms | 214 us |
-| axpySelf | colmajor | f32 | 10000000 | 13.1 ms | 13.0 ms | 15.0 ms | 9.70 ms | 3.21 ms |
-| scal | colmajor | f32 | 1 | 5.21 ns | 524 ns | 7.54 ns | 6.39 ns | 6.95 ns |
-| scal | colmajor | f32 | 4 | 6.83 ns | 644 ns | 14.8 ns | 11.4 ns | 12.4 ns |
-| scal | colmajor | f32 | 16 | 23.0 ns | 740 ns | 24.7 ns | 24.6 ns | 9.18 ns |
-| scal | colmajor | f32 | 64 | 59.0 ns | 720 ns | 61.5 ns | 87.9 ns | 8.97 ns |
-| scal | colmajor | f32 | 256 | 180 ns | 849 ns | 195 ns | 202 ns | 11.5 ns |
-| scal | colmajor | f32 | 1000 | 648 ns | 1.29 us | 663 ns | 836 ns | 33.6 ns |
-| scal | colmajor | f32 | 10000 | 6.97 us | 7.75 us | 7.76 us | 8.14 us | 308 ns |
-| scal | colmajor | f32 | 100000 | 87.0 us | 78.2 us | 88.2 us | 75.6 us | 7.41 us |
-| scal | colmajor | f32 | 1000000 | 869 us | 711 us | 796 us | 788 us | 164 us |
-| scal | colmajor | f32 | 10000000 | 7.31 ms | 6.43 ms | 7.57 ms | 8.09 ms | 1.79 ms |
-| mul | colmajor | f32 | 1 | 4.71 ns | 641 ns | 6.40 ns | 8.28 ns | - |
-| mul | colmajor | f32 | 4 | 5.49 ns | 722 ns | 10.4 ns | 14.1 ns | - |
-| mul | colmajor | f32 | 16 | 19.2 ns | 986 ns | 25.3 ns | 32.7 ns | - |
-| mul | colmajor | f32 | 64 | 62.4 ns | 1.01 us | 75.9 ns | 88.1 ns | - |
-| mul | colmajor | f32 | 256 | 252 ns | 1.53 us | 281 ns | 372 ns | - |
-| mul | colmajor | f32 | 1000 | 964 ns | 2.51 us | 953 ns | 775 ns | - |
-| mul | colmajor | f32 | 10000 | 8.70 us | 11.3 us | 8.87 us | 7.78 us | - |
-| mul | colmajor | f32 | 100000 | 78.0 us | 96.1 us | 81.1 us | 81.2 us | - |
-| mul | colmajor | f32 | 1000000 | 894 us | 1.01 ms | 904 us | 894 us | - |
-| mul | colmajor | f32 | 10000000 | 8.87 ms | 10.3 ms | 9.25 ms | 8.55 ms | - |
-| gemv | colmajor | f32 | 4 | 20.4 ns | 1.34 us | 21.6 ns | 27.6 ns | 34.3 ns |
-| gemv | colmajor | f32 | 16 | 129 ns | 1.46 us | 129 ns | 167 ns | 42.5 ns |
-| gemv | colmajor | f32 | 64 | 1.57 us | 3.58 us | 1.71 us | 1.72 us | 146 ns |
-| gemv | colmajor | f32 | 288 | 52.6 us | 55.2 us | 50.6 us | 41.0 us | 2.84 us |
-| gemv | colmajor | f32 | 1000 | 825 us | 1.02 ms | 951 us | 701 us | 84.4 us |
-| gemv | colmajor | f32 | 2000 | 2.76 ms | 2.47 ms | 2.46 ms | 2.33 ms | 310 us |
-| gemvNew | colmajor | f32 | 4 | 51.5 ns | 766 ns | 53.0 ns | 71.4 ns | 33.5 ns |
-| gemvNew | colmajor | f32 | 16 | 159 ns | 869 ns | 160 ns | 219 ns | 43.6 ns |
-| gemvNew | colmajor | f32 | 64 | 1.49 us | 2.70 us | 1.49 us | 1.98 us | 141 ns |
-| gemvNew | colmajor | f32 | 288 | 42.3 us | 46.4 us | 50.3 us | 54.4 us | 2.83 us |
-| gemvNew | colmajor | f32 | 1000 | 777 us | 927 us | 931 us | 858 us | 84.9 us |
-| gemvNew | colmajor | f32 | 2000 | 3.41 ms | 2.88 ms | 2.67 ms | 2.56 ms | 321 us |
-| ger | colmajor | f32 | 4 | 33.3 ns | 79.0 ns | 32.2 ns | 27.6 ns | 32.2 ns |
-| ger | colmajor | f32 | 16 | 215 ns | 121 ns | 133 ns | 158 ns | 199 ns |
-| ger | colmajor | f32 | 64 | 2.97 us | 439 ns | 445 ns | 433 ns | 376 ns |
-| ger | colmajor | f32 | 288 | 54.6 us | 8.60 us | 8.61 us | 8.15 us | 5.83 us |
-| ger | colmajor | f32 | 1000 | 1.55 ms | 189 us | 211 us | 216 us | 207 us |
-| ger | colmajor | f32 | 2000 | 6.51 ms | 842 us | 820 us | 874 us | 754 us |
-| gemm | colmajor | f32 | 4 | 81.4 ns | 3.82 us | 96.5 ns | 95.6 ns | 91.3 ns |
-| gemm | colmajor | f32 | 16 | 2.45 us | 7.04 us | 2.53 us | 2.20 us | 218 ns |
-| gemm | colmajor | f32 | 64 | 124 us | 53.5 us | 53.6 us | 41.0 us | 6.13 us |
-| gemm | colmajor | f32 | 288 | 12.1 ms | 1.23 ms | 1.23 ms | 1.18 ms | 490 us |
-| gemm | colmajor | f32 | 1000 | 589 ms | 44.1 ms | 42.0 ms | 36.8 ms | 24.4 ms |
-| gemm | colmajor | f32 | 2000 | 5.68 s | 259 ms | 275 ms | 223 ms | 163 ms |
-| gemmNew | colmajor | f32 | 4 | 303 ns | 2.84 us | 273 ns | 370 ns | 77.5 ns |
-| gemmNew | colmajor | f32 | 16 | 2.31 us | 5.06 us | 2.60 us | 3.09 us | 238 ns |
-| gemmNew | colmajor | f32 | 64 | 120 us | 48.0 us | 48.0 us | 51.7 us | 6.61 us |
-| gemmNew | colmajor | f32 | 288 | 14.6 ms | 1.24 ms | 1.16 ms | 1.42 ms | 485 us |
-| gemmNew | colmajor | f32 | 1000 | 592 ms | 36.5 ms | 39.1 ms | 32.5 ms | 24.4 ms |
-| gemmNew | colmajor | f32 | 2000 | 5.21 s | 225 ms | 213 ms | 213 ms | 158 ms |
-| sum | contig | f64 | 1 | 2.51 ns | 463 ns | 3.75 ns | 3.74 ns | - |
-| sum | contig | f64 | 4 | 2.58 ns | 44.1 ns | 4.16 ns | 4.77 ns | - |
-| sum | contig | f64 | 16 | 4.31 ns | 43.9 ns | 5.78 ns | 6.99 ns | - |
-| sum | contig | f64 | 64 | 14.3 ns | 43.5 ns | 15.9 ns | 19.3 ns | - |
-| sum | contig | f64 | 256 | 105 ns | 59.2 ns | 117 ns | 78.9 ns | - |
-| sum | contig | f64 | 1000 | 804 ns | 128 ns | 137 ns | 122 ns | - |
-| sum | contig | f64 | 10000 | 7.13 us | 1.19 us | 1.20 us | 1.25 us | - |
-| sum | contig | f64 | 100000 | 57.8 us | 8.95 us | 8.96 us | 10.0 us | - |
-| sum | contig | f64 | 1000000 | 558 us | 133 us | 138 us | 151 us | - |
-| sum | contig | f64 | 10000000 | 6.03 ms | 3.08 ms | 3.14 ms | 3.09 ms | - |
-| dot | contig | f64 | 1 | 2.23 ns | 592 ns | 3.30 ns | 3.43 ns | 6.36 ns |
-| dot | contig | f64 | 4 | 3.03 ns | 51.4 ns | 4.40 ns | 4.49 ns | 7.65 ns |
-| dot | contig | f64 | 16 | 6.38 ns | 52.5 ns | 8.14 ns | 8.19 ns | 9.91 ns |
-| dot | contig | f64 | 64 | 24.0 ns | 68.9 ns | 29.1 ns | 23.4 ns | 10.7 ns |
-| dot | contig | f64 | 256 | 145 ns | 99.5 ns | 162 ns | 81.8 ns | 23.2 ns |
-| dot | contig | f64 | 1000 | 636 ns | 187 ns | 188 ns | 151 ns | 82.1 ns |
-| dot | contig | f64 | 10000 | 5.57 us | 1.66 us | 1.66 us | 1.70 us | 1.86 us |
-| dot | contig | f64 | 100000 | 55.9 us | 21.4 us | 22.2 us | 22.2 us | 27.8 us |
-| dot | contig | f64 | 1000000 | 609 us | 247 us | 254 us | 269 us | 272 us |
-| dot | contig | f64 | 10000000 | 7.97 ms | 6.26 ms | 6.56 ms | 6.36 ms | 5.78 ms |
-| axpy | contig | f64 | 1 | 2.43 ns | 642 ns | 4.03 ns | 4.42 ns | 5.18 ns |
-| axpy | contig | f64 | 4 | 3.80 ns | 37.1 ns | 5.70 ns | 6.06 ns | 7.63 ns |
-| axpy | contig | f64 | 16 | 13.0 ns | 37.2 ns | 15.1 ns | 15.1 ns | 9.01 ns |
-| axpy | contig | f64 | 64 | 45.9 ns | 44.5 ns | 48.4 ns | 47.8 ns | 10.8 ns |
-| axpy | contig | f64 | 256 | 161 ns | 80.9 ns | 93.5 ns | 75.0 ns | 32.3 ns |
-| axpy | contig | f64 | 1000 | 730 ns | 216 ns | 224 ns | 146 ns | 127 ns |
-| axpy | contig | f64 | 10000 | 7.61 us | 2.73 us | 2.60 us | 2.11 us | 2.38 us |
-| axpy | contig | f64 | 100000 | 67.3 us | 44.4 us | 44.4 us | 43.5 us | 48.1 us |
-| axpy | contig | f64 | 1000000 | 676 us | 450 us | 451 us | 449 us | 460 us |
-| axpy | contig | f64 | 10000000 | 9.29 ms | 6.85 ms | 6.87 ms | 6.52 ms | 6.66 ms |
-| axpySelf | contig | f64 | 1 | 3.73 ns | 735 ns | 5.98 ns | 6.06 ns | 5.32 ns |
-| axpySelf | contig | f64 | 4 | 5.22 ns | 37.4 ns | 6.71 ns | 8.08 ns | 8.06 ns |
-| axpySelf | contig | f64 | 16 | 12.2 ns | 37.0 ns | 14.2 ns | 15.1 ns | 9.10 ns |
-| axpySelf | contig | f64 | 64 | 43.4 ns | 41.3 ns | 51.4 ns | 57.5 ns | 10.7 ns |
-| axpySelf | contig | f64 | 256 | 163 ns | 65.9 ns | 83.2 ns | 83.2 ns | 23.5 ns |
-| axpySelf | contig | f64 | 1000 | 656 ns | 158 ns | 180 ns | 150 ns | 73.4 ns |
-| axpySelf | contig | f64 | 10000 | 7.48 us | 2.61 us | 2.62 us | 2.02 us | 2.49 us |
-| axpySelf | contig | f64 | 100000 | 80.6 us | 49.3 us | 46.0 us | 37.8 us | 45.5 us |
-| axpySelf | contig | f64 | 1000000 | 670 us | 452 us | 439 us | 425 us | 459 us |
-| axpySelf | contig | f64 | 10000000 | 8.31 ms | 6.60 ms | 6.63 ms | 6.19 ms | 6.67 ms |
-| scal | contig | f64 | 1 | 3.01 ns | 527 ns | 3.81 ns | 3.35 ns | 5.84 ns |
-| scal | contig | f64 | 4 | 3.33 ns | 28.6 ns | 5.40 ns | 4.37 ns | 9.17 ns |
-| scal | contig | f64 | 16 | 11.3 ns | 27.7 ns | 10.7 ns | 9.81 ns | 11.0 ns |
-| scal | contig | f64 | 64 | 28.6 ns | 25.1 ns | 31.5 ns | 37.0 ns | 10.8 ns |
-| scal | contig | f64 | 256 | 120 ns | 38.5 ns | 49.1 ns | 48.7 ns | 17.9 ns |
-| scal | contig | f64 | 1000 | 455 ns | 118 ns | 138 ns | 129 ns | 54.9 ns |
-| scal | contig | f64 | 10000 | 4.34 us | 1.50 us | 1.51 us | 1.56 us | 1.73 us |
-| scal | contig | f64 | 100000 | 52.5 us | 18.7 us | 19.3 us | 18.6 us | 21.5 us |
-| scal | contig | f64 | 1000000 | 570 us | 407 us | 400 us | 412 us | 328 us |
-| scal | contig | f64 | 10000000 | 6.62 ms | 4.22 ms | 4.17 ms | 4.35 ms | 4.27 ms |
-| mul | contig | f64 | 1 | 3.18 ns | 681 ns | 3.47 ns | 4.28 ns | - |
-| mul | contig | f64 | 4 | 3.16 ns | 36.7 ns | 4.95 ns | 6.42 ns | - |
-| mul | contig | f64 | 16 | 10.2 ns | 36.8 ns | 14.7 ns | 19.1 ns | - |
-| mul | contig | f64 | 64 | 36.6 ns | 42.5 ns | 46.4 ns | 65.2 ns | - |
-| mul | contig | f64 | 256 | 153 ns | 71.0 ns | 77.5 ns | 104 ns | - |
-| mul | contig | f64 | 1000 | 704 ns | 206 ns | 218 ns | 200 ns | - |
-| mul | contig | f64 | 10000 | 7.22 us | 2.95 us | 2.97 us | 2.43 us | - |
-| mul | contig | f64 | 100000 | 64.2 us | 43.9 us | 42.7 us | 42.7 us | - |
-| mul | contig | f64 | 1000000 | 624 us | 445 us | 445 us | 432 us | - |
-| mul | contig | f64 | 10000000 | 8.74 ms | 6.79 ms | 6.80 ms | 6.54 ms | - |
-| gemv | contig | f64 | 4 | 19.6 ns | 1.32 us | 22.2 ns | 22.5 ns | 36.1 ns |
-| gemv | contig | f64 | 16 | 125 ns | 1.44 us | 144 ns | 128 ns | 79.3 ns |
-| gemv | contig | f64 | 64 | 1.92 us | 2.67 us | 1.92 us | 1.53 us | 343 ns |
-| gemv | contig | f64 | 288 | 50.2 us | 17.8 us | 17.0 us | 12.8 us | 8.48 us |
-| gemv | contig | f64 | 1000 | 605 us | 173 us | 177 us | 164 us | 139 us |
-| gemv | contig | f64 | 2000 | 2.54 ms | 1.08 ms | 1.04 ms | 1.05 ms | 929 us |
-| gemvNew | contig | f64 | 4 | 50.2 ns | 741 ns | 53.5 ns | 55.4 ns | 37.7 ns |
-| gemvNew | contig | f64 | 16 | 163 ns | 832 ns | 164 ns | 170 ns | 79.3 ns |
-| gemvNew | contig | f64 | 64 | 1.54 us | 1.56 us | 1.72 us | 1.50 us | 341 ns |
-| gemvNew | contig | f64 | 288 | 53.1 us | 15.5 us | 15.6 us | 12.4 us | 8.73 us |
-| gemvNew | contig | f64 | 1000 | 724 us | 191 us | 181 us | 162 us | 154 us |
-| gemvNew | contig | f64 | 2000 | 2.51 ms | 1.05 ms | 1.08 ms | 1.05 ms | 959 us |
-| ger | contig | f64 | 4 | 28.5 ns | 68.7 ns | 29.5 ns | 32.3 ns | 28.1 ns |
-| ger | contig | f64 | 16 | 223 ns | 112 ns | 112 ns | 112 ns | 99.7 ns |
-| ger | contig | f64 | 64 | 2.97 us | 704 ns | 698 ns | 596 ns | 720 ns |
-| ger | contig | f64 | 288 | 52.1 us | 17.5 us | 18.6 us | 13.3 us | 13.8 us |
-| ger | contig | f64 | 1000 | 773 us | 426 us | 408 us | 334 us | 421 us |
-| ger | contig | f64 | 2000 | 3.47 ms | 1.63 ms | 1.57 ms | 1.29 ms | 1.35 ms |
-| gemm | contig | f64 | 4 | 78.4 ns | 1.33 us | 77.6 ns | 98.9 ns | 104 ns |
-| gemm | contig | f64 | 16 | 2.01 us | 1.98 us | 1.97 us | 2.98 us | 389 ns |
-| gemm | contig | f64 | 64 | 99.3 us | 16.5 us | 17.3 us | 17.1 us | 13.8 us |
-| gemm | contig | f64 | 288 | 15.7 ms | 1.46 ms | 1.46 ms | 1.22 ms | 1.01 ms |
-| gemm | contig | f64 | 1000 | 680 ms | 55.6 ms | 60.1 ms | 49.4 ms | 50.1 ms |
-| gemm | contig | f64 | 2000 | 14.1 s | 527 ms | 546 ms | 483 ms | 349 ms |
-| gemmNew | contig | f64 | 4 | 313 ns | 648 ns | 316 ns | 279 ns | 71.2 ns |
-| gemmNew | contig | f64 | 16 | 2.53 us | 1.47 us | 982 ns | 1.48 us | 369 ns |
-| gemmNew | contig | f64 | 64 | 95.6 us | 12.9 us | 13.0 us | 13.7 us | 13.4 us |
-| gemmNew | contig | f64 | 288 | 16.3 ms | 1.09 ms | 1.10 ms | 1.10 ms | 1.00 ms |
-| gemmNew | contig | f64 | 1000 | 686 ms | 46.2 ms | 48.8 ms | 48.5 ms | 52.2 ms |
-| gemmNew | contig | f64 | 2000 | 14.4 s | 483 ms | 490 ms | 479 ms | 344 ms |
-| sum | strided | f64 | 1 | 2.30 ns | 448 ns | 3.45 ns | 3.65 ns | - |
-| sum | strided | f64 | 4 | 2.58 ns | 44.3 ns | 4.43 ns | 4.05 ns | - |
-| sum | strided | f64 | 16 | 5.24 ns | 57.7 ns | 7.09 ns | 5.78 ns | - |
-| sum | strided | f64 | 64 | 19.2 ns | 70.4 ns | 20.1 ns | 16.0 ns | - |
-| sum | strided | f64 | 256 | 95.4 ns | 89.8 ns | 98.0 ns | 96.6 ns | - |
-| sum | strided | f64 | 1000 | 487 ns | 235 ns | 499 ns | 253 ns | - |
-| sum | strided | f64 | 10000 | 5.22 us | 2.05 us | 5.41 us | 2.17 us | - |
-| sum | strided | f64 | 100000 | 52.2 us | 21.6 us | 56.2 us | 23.4 us | - |
-| sum | strided | f64 | 1000000 | 678 us | 316 us | 721 us | 281 us | - |
-| sum | strided | f64 | 10000000 | 8.39 ms | 7.20 ms | 8.13 ms | 6.49 ms | - |
-| dot | strided | f64 | 1 | 2.98 ns | 786 ns | 4.27 ns | 4.39 ns | 7.59 ns |
-| dot | strided | f64 | 4 | 3.90 ns | 71.1 ns | 5.70 ns | 5.81 ns | 8.76 ns |
-| dot | strided | f64 | 16 | 6.77 ns | 60.2 ns | 8.90 ns | 11.2 ns | 13.4 ns |
-| dot | strided | f64 | 64 | 23.4 ns | 80.0 ns | 24.8 ns | 31.2 ns | 25.7 ns |
-| dot | strided | f64 | 256 | 121 ns | 153 ns | 122 ns | 151 ns | 81.6 ns |
-| dot | strided | f64 | 1000 | 538 ns | 442 ns | 561 ns | 566 ns | 321 ns |
-| dot | strided | f64 | 10000 | 6.92 us | 5.40 us | 7.18 us | 4.31 us | 5.31 us |
-| dot | strided | f64 | 100000 | 76.2 us | 67.2 us | 80.0 us | 50.6 us | 78.4 us |
-| dot | strided | f64 | 1000000 | 1.01 ms | 1.02 ms | 1.03 ms | 909 us | 1.10 ms |
-| dot | strided | f64 | 10000000 | 12.7 ms | 12.3 ms | 12.0 ms | 12.3 ms | 12.4 ms |
-| axpy | strided | f64 | 1 | 2.59 ns | 703 ns | 4.60 ns | 4.62 ns | 6.35 ns |
-| axpy | strided | f64 | 4 | 4.92 ns | 50.3 ns | 7.31 ns | 7.01 ns | 9.02 ns |
-| axpy | strided | f64 | 16 | 16.5 ns | 57.3 ns | 16.7 ns | 16.0 ns | 14.2 ns |
-| axpy | strided | f64 | 64 | 49.7 ns | 65.9 ns | 43.9 ns | 54.1 ns | 26.6 ns |
-| axpy | strided | f64 | 256 | 164 ns | 137 ns | 171 ns | 195 ns | 90.5 ns |
-| axpy | strided | f64 | 1000 | 584 ns | 369 ns | 382 ns | 512 ns | 320 ns |
-| axpy | strided | f64 | 10000 | 6.95 us | 4.41 us | 4.47 us | 5.56 us | 5.96 us |
-| axpy | strided | f64 | 100000 | 108 us | 118 us | 118 us | 105 us | 121 us |
-| axpy | strided | f64 | 1000000 | 1.53 ms | 1.39 ms | 1.48 ms | 1.17 ms | 1.24 ms |
-| axpy | strided | f64 | 10000000 | 15.5 ms | 14.3 ms | 14.2 ms | 14.1 ms | 14.2 ms |
-| axpySelf | strided | f64 | 1 | 3.05 ns | 590 ns | 4.88 ns | 4.98 ns | 6.38 ns |
-| axpySelf | strided | f64 | 4 | 4.63 ns | 38.2 ns | 7.38 ns | 6.33 ns | 9.34 ns |
-| axpySelf | strided | f64 | 16 | 15.5 ns | 53.3 ns | 17.4 ns | 13.3 ns | 14.6 ns |
-| axpySelf | strided | f64 | 64 | 52.3 ns | 79.8 ns | 58.5 ns | 47.2 ns | 26.7 ns |
-| axpySelf | strided | f64 | 256 | 167 ns | 160 ns | 191 ns | 180 ns | 87.7 ns |
-| axpySelf | strided | f64 | 1000 | 789 ns | 641 ns | 643 ns | 589 ns | 320 ns |
-| axpySelf | strided | f64 | 10000 | 8.09 us | 5.45 us | 5.15 us | 5.47 us | 6.17 us |
-| axpySelf | strided | f64 | 100000 | 87.5 us | 99.5 us | 104 us | 106 us | 123 us |
-| axpySelf | strided | f64 | 1000000 | 1.83 ms | 1.70 ms | 1.72 ms | 1.37 ms | 1.45 ms |
-| axpySelf | strided | f64 | 10000000 | 16.2 ms | 13.9 ms | 13.8 ms | 14.2 ms | 13.8 ms |
-| scal | strided | f64 | 1 | 2.82 ns | 473 ns | 3.35 ns | 4.46 ns | 5.83 ns |
-| scal | strided | f64 | 4 | 2.83 ns | 25.1 ns | 4.59 ns | 5.91 ns | 8.92 ns |
-| scal | strided | f64 | 16 | 8.65 ns | 25.2 ns | 9.74 ns | 13.0 ns | 11.2 ns |
-| scal | strided | f64 | 64 | 27.2 ns | 39.3 ns | 37.6 ns | 50.4 ns | 17.5 ns |
-| scal | strided | f64 | 256 | 147 ns | 99.9 ns | 158 ns | 92.5 ns | 51.2 ns |
-| scal | strided | f64 | 1000 | 559 ns | 328 ns | 313 ns | 266 ns | 185 ns |
-| scal | strided | f64 | 10000 | 4.87 us | 2.92 us | 2.95 us | 2.86 us | 3.75 us |
-| scal | strided | f64 | 100000 | 62.3 us | 67.4 us | 67.5 us | 69.4 us | 81.0 us |
-| scal | strided | f64 | 1000000 | 666 us | 687 us | 688 us | 682 us | 899 us |
-| scal | strided | f64 | 10000000 | 11.3 ms | 9.40 ms | 9.84 ms | 8.64 ms | 9.32 ms |
-| mul | strided | f64 | 1 | 2.67 ns | 628 ns | 3.46 ns | 3.51 ns | - |
-| mul | strided | f64 | 4 | 3.16 ns | 39.7 ns | 5.62 ns | 5.11 ns | - |
-| mul | strided | f64 | 16 | 12.6 ns | 52.8 ns | 14.7 ns | 12.1 ns | - |
-| mul | strided | f64 | 64 | 50.3 ns | 74.4 ns | 47.5 ns | 55.3 ns | - |
-| mul | strided | f64 | 256 | 157 ns | 131 ns | 166 ns | 144 ns | - |
-| mul | strided | f64 | 1000 | 568 ns | 357 ns | 576 ns | 370 ns | - |
-| mul | strided | f64 | 10000 | 6.15 us | 4.14 us | 6.23 us | 4.09 us | - |
-| mul | strided | f64 | 100000 | 86.4 us | 91.6 us | 88.6 us | 88.7 us | - |
-| mul | strided | f64 | 1000000 | 1.42 ms | 1.33 ms | 1.46 ms | 1.23 ms | - |
-| mul | strided | f64 | 10000000 | 17.3 ms | 15.1 ms | 15.5 ms | 15.9 ms | - |
-| gemv | strided | f64 | 4 | 26.4 ns | 1.31 us | 27.4 ns | 26.1 ns | 43.0 ns |
-| gemv | strided | f64 | 16 | 129 ns | 1.41 us | 131 ns | 148 ns | 65.8 ns |
-| gemv | strided | f64 | 64 | 1.90 us | 3.94 us | 1.96 us | 1.87 us | 405 ns |
-| gemv | strided | f64 | 288 | 51.7 us | 45.8 us | 56.7 us | 44.8 us | 6.71 us |
-| gemv | strided | f64 | 1000 | 607 us | 439 us | 454 us | 521 us | 182 us |
-| gemv | strided | f64 | 2000 | 2.64 ms | 2.09 ms | 2.11 ms | 2.55 ms | 975 us |
-| gemvNew | strided | f64 | 4 | 61.7 ns | 745 ns | 60.3 ns | 63.4 ns | 49.6 ns |
-| gemvNew | strided | f64 | 16 | 172 ns | 907 ns | 172 ns | 177 ns | 64.3 ns |
-| gemvNew | strided | f64 | 64 | 1.57 us | 2.59 us | 1.62 us | 1.63 us | 375 ns |
-| gemvNew | strided | f64 | 288 | 52.6 us | 43.1 us | 54.0 us | 34.9 us | 6.69 us |
-| gemvNew | strided | f64 | 1000 | 722 us | 521 us | 539 us | 468 us | 182 us |
-| gemvNew | strided | f64 | 2000 | 2.65 ms | 2.06 ms | 2.11 ms | 2.43 ms | 995 us |
-| ger | strided | f64 | 4 | 37.8 ns | 82.0 ns | 36.8 ns | 31.3 ns | 37.5 ns |
-| ger | strided | f64 | 16 | 225 ns | 190 ns | 202 ns | 214 ns | 89.8 ns |
-| ger | strided | f64 | 64 | 2.76 us | 1.74 us | 1.78 us | 1.63 us | 588 ns |
-| ger | strided | f64 | 288 | 51.2 us | 34.9 us | 36.2 us | 31.7 us | 13.5 us |
-| ger | strided | f64 | 1000 | 792 us | 559 us | 564 us | 395 us | 445 us |
-| ger | strided | f64 | 2000 | 3.51 ms | 2.77 ms | 2.61 ms | 2.30 ms | 1.48 ms |
-| gemm | strided | f64 | 4 | 74.8 ns | 3.57 us | 76.0 ns | 85.3 ns | 88.3 ns |
-| gemm | strided | f64 | 16 | 2.44 us | 7.24 us | 2.54 us | 2.19 us | 305 ns |
-| gemm | strided | f64 | 64 | 163 us | 62.9 us | 63.3 us | 47.0 us | 13.4 us |
-| gemm | strided | f64 | 288 | 15.9 ms | 1.99 ms | 2.06 ms | 1.67 ms | 1.10 ms |
-| gemm | strided | f64 | 1000 | 856 ms | 62.7 ms | 67.5 ms | 55.9 ms | 52.2 ms |
-| gemm | strided | f64 | 2000 | 15.3 s | 694 ms | 701 ms | 521 ms | 377 ms |
-| gemmNew | strided | f64 | 4 | 268 ns | 2.66 us | 256 ns | 290 ns | 73.6 ns |
-| gemmNew | strided | f64 | 16 | 2.14 us | 4.57 us | 2.18 us | 2.38 us | 288 ns |
-| gemmNew | strided | f64 | 64 | 109 us | 43.2 us | 44.3 us | 46.9 us | 13.2 us |
-| gemmNew | strided | f64 | 288 | 16.4 ms | 1.79 ms | 1.96 ms | 1.95 ms | 1.07 ms |
-| gemmNew | strided | f64 | 1000 | 1.01 s | 56.9 ms | 57.8 ms | 68.2 ms | 51.5 ms |
-| gemmNew | strided | f64 | 2000 | 15.2 s | 497 ms | 519 ms | 511 ms | 333 ms |
-| sum | colmajor | f64 | 1 | 4.43 ns | 550 ns | 6.32 ns | 7.63 ns | - |
-| sum | colmajor | f64 | 4 | 4.74 ns | 743 ns | 7.37 ns | 9.50 ns | - |
-| sum | colmajor | f64 | 16 | 12.1 ns | 1.17 us | 16.0 ns | 20.1 ns | - |
-| sum | colmajor | f64 | 64 | 49.4 ns | 1.32 us | 51.5 ns | 66.8 ns | - |
-| sum | colmajor | f64 | 256 | 281 ns | 2.42 us | 279 ns | 314 ns | - |
-| sum | colmajor | f64 | 1000 | 1.18 us | 5.54 us | 1.21 us | 1.24 us | - |
-| sum | colmajor | f64 | 10000 | 9.77 us | 33.7 us | 9.51 us | 10.7 us | - |
-| sum | colmajor | f64 | 100000 | 93.0 us | 319 us | 92.6 us | 95.0 us | - |
-| sum | colmajor | f64 | 1000000 | 928 us | 3.22 ms | 952 us | 926 us | - |
-| sum | colmajor | f64 | 10000000 | 9.86 ms | 33.0 ms | 9.85 ms | 9.52 ms | - |
-| dot | colmajor | f64 | 1 | 5.99 ns | 875 ns | 8.91 ns | 8.30 ns | 5.78 ns |
-| dot | colmajor | f64 | 4 | 8.61 ns | 1.47 us | 11.2 ns | 9.35 ns | 8.82 ns |
-| dot | colmajor | f64 | 16 | 21.7 ns | 2.34 us | 23.2 ns | 18.8 ns | 8.13 ns |
-| dot | colmajor | f64 | 64 | 65.1 ns | 1.93 us | 66.7 ns | 66.7 ns | 9.90 ns |
-| dot | colmajor | f64 | 256 | 241 ns | 2.55 us | 251 ns | 298 ns | 22.6 ns |
-| dot | colmajor | f64 | 1000 | 947 ns | 5.12 us | 956 ns | 1.18 us | 91.0 ns |
-| dot | colmajor | f64 | 10000 | 9.55 us | 37.0 us | 9.54 us | 12.2 us | 1.93 us |
-| dot | colmajor | f64 | 100000 | 114 us | 454 us | 123 us | 122 us | 23.3 us |
-| dot | colmajor | f64 | 1000000 | 1.26 ms | 4.71 ms | 1.26 ms | 1.26 ms | 281 us |
-| dot | colmajor | f64 | 10000000 | 10.9 ms | 39.0 ms | 11.0 ms | 12.9 ms | 5.81 ms |
-| axpy | colmajor | f64 | 1 | 4.57 ns | 600 ns | 6.51 ns | 6.70 ns | 5.76 ns |
-| axpy | colmajor | f64 | 4 | 7.25 ns | 931 ns | 12.9 ns | 10.1 ns | 8.20 ns |
-| axpy | colmajor | f64 | 16 | 29.8 ns | 1.34 us | 31.8 ns | 24.2 ns | 7.37 ns |
-| axpy | colmajor | f64 | 64 | 88.5 ns | 1.22 us | 87.0 ns | 90.6 ns | 16.1 ns |
-| axpy | colmajor | f64 | 256 | 272 ns | 1.31 us | 298 ns | 271 ns | 41.0 ns |
-| axpy | colmajor | f64 | 1000 | 1.02 us | 2.05 us | 1.06 us | 991 ns | 149 ns |
-| axpy | colmajor | f64 | 10000 | 10.6 us | 10.9 us | 10.7 us | 10.9 us | 2.47 us |
-| axpy | colmajor | f64 | 100000 | 111 us | 110 us | 125 us | 107 us | 39.8 us |
-| axpy | colmajor | f64 | 1000000 | 1.38 ms | 1.29 ms | 1.40 ms | 1.23 ms | 461 us |
-| axpy | colmajor | f64 | 10000000 | 14.3 ms | 12.7 ms | 13.3 ms | 13.2 ms | 6.89 ms |
-| axpySelf | colmajor | f64 | 1 | 5.52 ns | 509 ns | 9.08 ns | 9.63 ns | 6.22 ns |
-| axpySelf | colmajor | f64 | 4 | 7.31 ns | 656 ns | 13.6 ns | 14.2 ns | 8.40 ns |
-| axpySelf | colmajor | f64 | 16 | 23.9 ns | 1.04 us | 35.6 ns | 31.5 ns | 7.23 ns |
-| axpySelf | colmajor | f64 | 64 | 111 ns | 1.30 us | 116 ns | 102 ns | 10.1 ns |
-| axpySelf | colmajor | f64 | 256 | 443 ns | 1.59 us | 401 ns | 305 ns | 22.7 ns |
-| axpySelf | colmajor | f64 | 1000 | 1.33 us | 2.12 us | 1.37 us | 1.07 us | 86.1 ns |
-| axpySelf | colmajor | f64 | 10000 | 11.6 us | 9.90 us | 10.8 us | 10.1 us | 2.10 us |
-| axpySelf | colmajor | f64 | 100000 | 113 us | 95.4 us | 112 us | 93.6 us | 37.8 us |
-| axpySelf | colmajor | f64 | 1000000 | 1.14 ms | 982 us | 1.17 ms | 937 us | 451 us |
-| axpySelf | colmajor | f64 | 10000000 | 14.8 ms | 12.1 ms | 15.4 ms | 9.23 ms | 6.74 ms |
-| scal | colmajor | f64 | 1 | 5.03 ns | 515 ns | 7.54 ns | 6.21 ns | 7.14 ns |
-| scal | colmajor | f64 | 4 | 6.82 ns | 656 ns | 12.6 ns | 11.8 ns | 9.15 ns |
-| scal | colmajor | f64 | 16 | 25.7 ns | 697 ns | 30.3 ns | 28.8 ns | 8.41 ns |
-| scal | colmajor | f64 | 64 | 60.7 ns | 714 ns | 61.8 ns | 87.6 ns | 16.0 ns |
-| scal | colmajor | f64 | 256 | 184 ns | 849 ns | 212 ns | 193 ns | 17.4 ns |
-| scal | colmajor | f64 | 1000 | 645 ns | 1.31 us | 752 ns | 1.00 us | 67.0 ns |
-| scal | colmajor | f64 | 10000 | 11.0 us | 8.83 us | 9.05 us | 8.34 us | 1.78 us |
-| scal | colmajor | f64 | 100000 | 92.5 us | 79.7 us | 96.2 us | 80.9 us | 16.3 us |
-| scal | colmajor | f64 | 1000000 | 787 us | 692 us | 789 us | 840 us | 341 us |
-| scal | colmajor | f64 | 10000000 | 7.50 ms | 7.09 ms | 8.05 ms | 8.60 ms | 4.55 ms |
-| mul | colmajor | f64 | 1 | 4.18 ns | 579 ns | 6.04 ns | 8.07 ns | - |
-| mul | colmajor | f64 | 4 | 5.59 ns | 733 ns | 12.1 ns | 15.9 ns | - |
-| mul | colmajor | f64 | 16 | 19.3 ns | 1000 ns | 26.5 ns | 34.1 ns | - |
-| mul | colmajor | f64 | 64 | 71.6 ns | 1.23 us | 88.0 ns | 93.9 ns | - |
-| mul | colmajor | f64 | 256 | 260 ns | 1.57 us | 280 ns | 310 ns | - |
-| mul | colmajor | f64 | 1000 | 902 ns | 2.12 us | 849 ns | 775 ns | - |
-| mul | colmajor | f64 | 10000 | 8.71 us | 10.7 us | 8.28 us | 7.86 us | - |
-| mul | colmajor | f64 | 100000 | 89.9 us | 99.3 us | 92.0 us | 90.5 us | - |
-| mul | colmajor | f64 | 1000000 | 909 us | 1.01 ms | 949 us | 892 us | - |
-| mul | colmajor | f64 | 10000000 | 10.9 ms | 12.7 ms | 13.1 ms | 10.1 ms | - |
-| gemv | colmajor | f64 | 4 | 19.7 ns | 1.25 us | 22.5 ns | 29.4 ns | 31.1 ns |
-| gemv | colmajor | f64 | 16 | 127 ns | 1.43 us | 134 ns | 155 ns | 52.1 ns |
-| gemv | colmajor | f64 | 64 | 1.78 us | 3.97 us | 1.91 us | 1.65 us | 265 ns |
-| gemv | colmajor | f64 | 288 | 69.6 us | 83.3 us | 71.8 us | 60.8 us | 6.20 us |
-| gemv | colmajor | f64 | 1000 | 800 us | 779 us | 779 us | 663 us | 174 us |
-| gemv | colmajor | f64 | 2000 | 6.27 ms | 5.09 ms | 5.10 ms | 5.13 ms | 984 us |
-| gemvNew | colmajor | f64 | 4 | 49.8 ns | 743 ns | 53.6 ns | 72.8 ns | 31.5 ns |
-| gemvNew | colmajor | f64 | 16 | 160 ns | 864 ns | 161 ns | 217 ns | 48.0 ns |
-| gemvNew | colmajor | f64 | 64 | 1.49 us | 2.61 us | 1.54 us | 1.97 us | 316 ns |
-| gemvNew | colmajor | f64 | 288 | 62.8 us | 76.6 us | 68.3 us | 76.8 us | 6.49 us |
-| gemvNew | colmajor | f64 | 1000 | 895 us | 842 us | 855 us | 753 us | 176 us |
-| gemvNew | colmajor | f64 | 2000 | 6.58 ms | 5.19 ms | 5.15 ms | 5.32 ms | 1.01 ms |
-| ger | colmajor | f64 | 4 | 29.0 ns | 70.2 ns | 29.4 ns | 30.7 ns | 31.8 ns |
-| ger | colmajor | f64 | 16 | 211 ns | 113 ns | 123 ns | 127 ns | 82.0 ns |
-| ger | colmajor | f64 | 64 | 3.01 us | 775 ns | 770 ns | 765 ns | 527 ns |
-| ger | colmajor | f64 | 288 | 123 us | 17.5 us | 17.0 us | 16.9 us | 14.1 us |
-| ger | colmajor | f64 | 1000 | 1.67 ms | 413 us | 405 us | 415 us | 423 us |
-| ger | colmajor | f64 | 2000 | 10.6 ms | 1.76 ms | 1.83 ms | 1.55 ms | 1.36 ms |
-| gemm | colmajor | f64 | 4 | 85.3 ns | 4.24 us | 88.7 ns | 79.7 ns | 91.8 ns |
-| gemm | colmajor | f64 | 16 | 2.51 us | 7.26 us | 2.62 us | 2.07 us | 313 ns |
-| gemm | colmajor | f64 | 64 | 127 us | 54.6 us | 52.1 us | 45.6 us | 13.4 us |
-| gemm | colmajor | f64 | 288 | 16.0 ms | 2.07 ms | 2.08 ms | 2.05 ms | 1.18 ms |
-| gemm | colmajor | f64 | 1000 | 621 ms | 84.9 ms | 78.1 ms | 71.9 ms | 52.2 ms |
-| gemm | colmajor | f64 | 2000 | 7.79 s | 536 ms | 533 ms | 524 ms | 371 ms |
-| gemmNew | colmajor | f64 | 4 | 253 ns | 2.51 us | 252 ns | 341 ns | 74.1 ns |
-| gemmNew | colmajor | f64 | 16 | 2.62 us | 5.79 us | 2.87 us | 2.98 us | 308 ns |
-| gemmNew | colmajor | f64 | 64 | 117 us | 54.9 us | 55.2 us | 59.2 us | 13.5 us |
-| gemmNew | colmajor | f64 | 288 | 16.4 ms | 1.78 ms | 1.79 ms | 2.20 ms | 1.19 ms |
-| gemmNew | colmajor | f64 | 1000 | 594 ms | 66.5 ms | 73.0 ms | 59.3 ms | 45.7 ms |
-| gemmNew | colmajor | f64 | 2000 | 7.92 s | 514 ms | 529 ms | 517 ms | 344 ms |
+| sum | contig | f32 | 1 | 2.88 ns | 546 ns | 4.60 ns | 3.70 ns | - |
+| sum | contig | f32 | 4 | 3.12 ns | 54.4 ns | 5.01 ns | 4.43 ns | - |
+| sum | contig | f32 | 16 | 4.33 ns | 43.6 ns | 5.75 ns | 6.68 ns | - |
+| sum | contig | f32 | 64 | 14.5 ns | 41.4 ns | 16.1 ns | 19.8 ns | - |
+| sum | contig | f32 | 256 | 91.1 ns | 44.5 ns | 94.5 ns | 69.1 ns | - |
+| sum | contig | f32 | 1000 | 462 ns | 65.8 ns | 75.7 ns | 102 ns | - |
+| sum | contig | f32 | 10000 | 5.97 us | 431 ns | 458 ns | 508 ns | - |
+| sum | contig | f32 | 100000 | 66.9 us | 5.35 us | 5.62 us | 5.43 us | - |
+| sum | contig | f32 | 1000000 | 774 us | 86.3 us | 80.9 us | 73.2 us | - |
+| sum | contig | f32 | 10000000 | 5.78 ms | 1.44 ms | 1.48 ms | 1.51 ms | - |
+| dot | contig | f32 | 1 | 2.19 ns | 587 ns | 3.26 ns | 3.54 ns | 6.19 ns |
+| dot | contig | f32 | 4 | 3.03 ns | 51.5 ns | 4.49 ns | 4.62 ns | 7.90 ns |
+| dot | contig | f32 | 16 | 6.40 ns | 50.9 ns | 8.80 ns | 8.78 ns | 13.0 ns |
+| dot | contig | f32 | 64 | 28.6 ns | 65.9 ns | 30.9 ns | 24.1 ns | 7.68 ns |
+| dot | contig | f32 | 256 | 156 ns | 78.8 ns | 158 ns | 70.4 ns | 13.3 ns |
+| dot | contig | f32 | 1000 | 539 ns | 115 ns | 120 ns | 126 ns | 53.4 ns |
+| dot | contig | f32 | 10000 | 5.39 us | 908 ns | 920 ns | 947 ns | 824 ns |
+| dot | contig | f32 | 100000 | 54.3 us | 8.44 us | 8.64 us | 8.96 us | 9.46 us |
+| dot | contig | f32 | 1000000 | 574 us | 129 us | 129 us | 141 us | 134 us |
+| dot | contig | f32 | 10000000 | 7.88 ms | 3.23 ms | 3.32 ms | 3.27 ms | 3.13 ms |
+| axpy | contig | f32 | 1 | 2.43 ns | 610 ns | 4.08 ns | 5.57 ns | 7.10 ns |
+| axpy | contig | f32 | 4 | 3.75 ns | 36.7 ns | 5.54 ns | 7.42 ns | 7.46 ns |
+| axpy | contig | f32 | 16 | 13.4 ns | 46.6 ns | 17.8 ns | 18.7 ns | 11.1 ns |
+| axpy | contig | f32 | 64 | 60.3 ns | 49.4 ns | 61.1 ns | 57.4 ns | 8.37 ns |
+| axpy | contig | f32 | 256 | 192 ns | 65.9 ns | 69.2 ns | 68.5 ns | 15.8 ns |
+| axpy | contig | f32 | 1000 | 587 ns | 107 ns | 114 ns | 114 ns | 83.0 ns |
+| axpy | contig | f32 | 10000 | 5.62 us | 1.16 us | 1.17 us | 1.16 us | 1.03 us |
+| axpy | contig | f32 | 100000 | 57.7 us | 11.2 us | 11.2 us | 11.2 us | 10.5 us |
+| axpy | contig | f32 | 1000000 | 606 us | 217 us | 236 us | 215 us | 213 us |
+| axpy | contig | f32 | 10000000 | 7.91 ms | 3.84 ms | 3.87 ms | 3.21 ms | 3.65 ms |
+| axpySelf | contig | f32 | 1 | 3.14 ns | 581 ns | 4.82 ns | 6.06 ns | 7.08 ns |
+| axpySelf | contig | f32 | 4 | 4.48 ns | 33.8 ns | 6.17 ns | 8.21 ns | 7.26 ns |
+| axpySelf | contig | f32 | 16 | 11.2 ns | 34.3 ns | 13.2 ns | 17.3 ns | 10.9 ns |
+| axpySelf | contig | f32 | 64 | 45.8 ns | 35.8 ns | 49.8 ns | 62.2 ns | 8.21 ns |
+| axpySelf | contig | f32 | 256 | 168 ns | 55.4 ns | 69.4 ns | 88.0 ns | 17.1 ns |
+| axpySelf | contig | f32 | 1000 | 731 ns | 118 ns | 115 ns | 129 ns | 52.6 ns |
+| axpySelf | contig | f32 | 10000 | 7.13 us | 1.21 us | 1.18 us | 1.26 us | 836 ns |
+| axpySelf | contig | f32 | 100000 | 59.2 us | 9.87 us | 9.87 us | 12.4 us | 10.7 us |
+| axpySelf | contig | f32 | 1000000 | 598 us | 212 us | 212 us | 214 us | 212 us |
+| axpySelf | contig | f32 | 10000000 | 6.65 ms | 3.16 ms | 3.13 ms | 3.26 ms | 3.71 ms |
+| scal | contig | f32 | 1 | 3.06 ns | 496 ns | 3.45 ns | 4.40 ns | 8.39 ns |
+| scal | contig | f32 | 4 | 4.07 ns | 23.7 ns | 4.38 ns | 5.74 ns | 10.00 ns |
+| scal | contig | f32 | 16 | 8.81 ns | 24.0 ns | 14.4 ns | 16.9 ns | 7.91 ns |
+| scal | contig | f32 | 64 | 41.7 ns | 23.3 ns | 42.9 ns | 37.0 ns | 9.72 ns |
+| scal | contig | f32 | 256 | 125 ns | 31.8 ns | 43.6 ns | 43.5 ns | 14.2 ns |
+| scal | contig | f32 | 1000 | 563 ns | 92.9 ns | 100 ns | 82.5 ns | 41.4 ns |
+| scal | contig | f32 | 10000 | 5.60 us | 774 ns | 754 ns | 647 ns | 255 ns |
+| scal | contig | f32 | 100000 | 46.9 us | 10.0 us | 9.98 us | 8.15 us | 8.33 us |
+| scal | contig | f32 | 1000000 | 517 us | 168 us | 173 us | 167 us | 161 us |
+| scal | contig | f32 | 10000000 | 4.96 ms | 1.77 ms | 1.87 ms | 1.76 ms | 2.06 ms |
+| mul | contig | f32 | 1 | 2.93 ns | 683 ns | 3.82 ns | 3.45 ns | - |
+| mul | contig | f32 | 4 | 3.96 ns | 44.9 ns | 6.20 ns | 5.26 ns | - |
+| mul | contig | f32 | 16 | 12.6 ns | 46.5 ns | 15.5 ns | 12.1 ns | - |
+| mul | contig | f32 | 64 | 41.1 ns | 40.1 ns | 41.4 ns | 47.6 ns | - |
+| mul | contig | f32 | 256 | 161 ns | 56.9 ns | 63.6 ns | 65.2 ns | - |
+| mul | contig | f32 | 1000 | 583 ns | 105 ns | 109 ns | 112 ns | - |
+| mul | contig | f32 | 10000 | 5.92 us | 1.18 us | 1.17 us | 1.32 us | - |
+| mul | contig | f32 | 100000 | 66.4 us | 13.1 us | 13.6 us | 14.1 us | - |
+| mul | contig | f32 | 1000000 | 755 us | 274 us | 273 us | 273 us | - |
+| mul | contig | f32 | 10000000 | 6.98 ms | 3.32 ms | 3.29 ms | 3.83 ms | - |
+| gemv | contig | f32 | 4 | 20.2 ns | 1.30 us | 21.6 ns | 20.4 ns | 39.7 ns |
+| gemv | contig | f32 | 16 | 126 ns | 1.27 us | 127 ns | 131 ns | 48.3 ns |
+| gemv | contig | f32 | 64 | 1.86 us | 2.10 us | 1.91 us | 1.52 us | 210 ns |
+| gemv | contig | f32 | 288 | 49.9 us | 10.1 us | 10.1 us | 8.11 us | 5.35 us |
+| gemv | contig | f32 | 1000 | 605 us | 96.4 us | 96.6 us | 91.0 us | 75.3 us |
+| gemv | contig | f32 | 2000 | 2.40 ms | 406 us | 406 us | 416 us | 297 us |
+| gemvNew | contig | f32 | 4 | 54.2 ns | 670 ns | 59.4 ns | 58.9 ns | 39.5 ns |
+| gemvNew | contig | f32 | 16 | 169 ns | 780 ns | 169 ns | 164 ns | 47.0 ns |
+| gemvNew | contig | f32 | 64 | 1.83 us | 1.39 us | 1.91 us | 1.16 us | 209 ns |
+| gemvNew | contig | f32 | 288 | 50.1 us | 9.34 us | 9.79 us | 7.51 us | 5.19 us |
+| gemvNew | contig | f32 | 1000 | 588 us | 92.5 us | 92.5 us | 89.7 us | 72.7 us |
+| gemvNew | contig | f32 | 2000 | 2.35 ms | 394 us | 400 us | 429 us | 294 us |
+| ger | contig | f32 | 4 | 27.6 ns | 70.2 ns | 29.3 ns | 31.2 ns | 32.8 ns |
+| ger | contig | f32 | 16 | 216 ns | 124 ns | 127 ns | 128 ns | 161 ns |
+| ger | contig | f32 | 64 | 3.60 us | 392 ns | 403 ns | 402 ns | 402 ns |
+| ger | contig | f32 | 288 | 64.7 us | 8.29 us | 8.27 us | 8.50 us | 8.79 us |
+| ger | contig | f32 | 1000 | 695 us | 181 us | 180 us | 198 us | 186 us |
+| ger | contig | f32 | 2000 | 2.51 ms | 710 us | 702 us | 769 us | 745 us |
+| gemm | contig | f32 | 4 | 80.6 ns | 1.39 us | 85.1 ns | 84.1 ns | 83.1 ns |
+| gemm | contig | f32 | 16 | 2.61 us | 2.38 us | 2.44 us | 2.16 us | 193 ns |
+| gemm | contig | f32 | 64 | 123 us | 11.3 us | 11.5 us | 11.5 us | 6.23 us |
+| gemm | contig | f32 | 288 | 14.3 ms | 654 us | 660 us | 510 us | 581 us |
+| gemm | contig | f32 | 1000 | 625 ms | 29.5 ms | 27.1 ms | 21.4 ms | 20.6 ms |
+| gemm | contig | f32 | 2000 | 15.7 s | 174 ms | 207 ms | 201 ms | 160 ms |
+| gemmNew | contig | f32 | 4 | 293 ns | 616 ns | 323 ns | 341 ns | 68.0 ns |
+| gemmNew | contig | f32 | 16 | 2.91 us | 1.23 us | 1.05 us | 1.27 us | 183 ns |
+| gemmNew | contig | f32 | 64 | 128 us | 9.47 us | 9.54 us | 9.19 us | 6.04 us |
+| gemmNew | contig | f32 | 288 | 14.5 ms | 621 us | 603 us | 604 us | 587 us |
+| gemmNew | contig | f32 | 1000 | 703 ms | 22.7 ms | 22.4 ms | 26.4 ms | 19.9 ms |
+| gemmNew | contig | f32 | 2000 | 15.3 s | 164 ms | 176 ms | 170 ms | 164 ms |
+| sum | strided | f32 | 1 | 2.43 ns | 473 ns | 3.75 ns | 4.07 ns | - |
+| sum | strided | f32 | 4 | 2.56 ns | 45.2 ns | 4.02 ns | 4.14 ns | - |
+| sum | strided | f32 | 16 | 4.19 ns | 43.7 ns | 5.60 ns | 5.87 ns | - |
+| sum | strided | f32 | 64 | 17.9 ns | 65.4 ns | 19.9 ns | 16.1 ns | - |
+| sum | strided | f32 | 256 | 119 ns | 123 ns | 124 ns | 106 ns | - |
+| sum | strided | f32 | 1000 | 557 ns | 289 ns | 512 ns | 283 ns | - |
+| sum | strided | f32 | 10000 | 5.15 us | 2.42 us | 5.26 us | 2.50 us | - |
+| sum | strided | f32 | 100000 | 51.5 us | 22.6 us | 51.5 us | 24.8 us | - |
+| sum | strided | f32 | 1000000 | 543 us | 238 us | 543 us | 252 us | - |
+| sum | strided | f32 | 10000000 | 7.65 ms | 4.48 ms | 7.65 ms | 4.43 ms | - |
+| dot | strided | f32 | 1 | 2.68 ns | 666 ns | 3.66 ns | 4.78 ns | 8.12 ns |
+| dot | strided | f32 | 4 | 3.06 ns | 52.8 ns | 4.51 ns | 6.26 ns | 7.96 ns |
+| dot | strided | f32 | 16 | 6.39 ns | 55.5 ns | 8.39 ns | 11.7 ns | 10.3 ns |
+| dot | strided | f32 | 64 | 23.7 ns | 77.1 ns | 24.8 ns | 28.9 ns | 25.5 ns |
+| dot | strided | f32 | 256 | 144 ns | 204 ns | 152 ns | 147 ns | 87.3 ns |
+| dot | strided | f32 | 1000 | 669 ns | 638 ns | 661 ns | 543 ns | 439 ns |
+| dot | strided | f32 | 10000 | 6.28 us | 5.38 us | 5.74 us | 4.95 us | 3.58 us |
+| dot | strided | f32 | 100000 | 55.9 us | 49.0 us | 55.9 us | 50.6 us | 40.8 us |
+| dot | strided | f32 | 1000000 | 627 us | 542 us | 607 us | 518 us | 443 us |
+| dot | strided | f32 | 10000000 | 8.20 ms | 7.53 ms | 8.76 ms | 6.83 ms | 7.80 ms |
+| axpy | strided | f32 | 1 | 2.69 ns | 680 ns | 4.23 ns | 4.22 ns | 8.08 ns |
+| axpy | strided | f32 | 4 | 3.76 ns | 38.8 ns | 5.46 ns | 5.95 ns | 8.10 ns |
+| axpy | strided | f32 | 16 | 10.4 ns | 42.0 ns | 12.1 ns | 13.7 ns | 10.6 ns |
+| axpy | strided | f32 | 64 | 38.3 ns | 69.2 ns | 40.1 ns | 50.2 ns | 24.8 ns |
+| axpy | strided | f32 | 256 | 172 ns | 148 ns | 197 ns | 163 ns | 84.6 ns |
+| axpy | strided | f32 | 1000 | 733 ns | 466 ns | 476 ns | 497 ns | 377 ns |
+| axpy | strided | f32 | 10000 | 7.07 us | 4.86 us | 4.78 us | 5.48 us | 4.02 us |
+| axpy | strided | f32 | 100000 | 64.0 us | 47.1 us | 47.1 us | 61.3 us | 43.1 us |
+| axpy | strided | f32 | 1000000 | 648 us | 506 us | 507 us | 658 us | 497 us |
+| axpy | strided | f32 | 10000000 | 8.84 ms | 8.37 ms | 8.65 ms | 7.73 ms | 8.47 ms |
+| axpySelf | strided | f32 | 1 | 4.01 ns | 733 ns | 6.10 ns | 5.29 ns | 8.09 ns |
+| axpySelf | strided | f32 | 4 | 5.78 ns | 46.1 ns | 8.21 ns | 6.53 ns | 7.85 ns |
+| axpySelf | strided | f32 | 16 | 12.2 ns | 42.1 ns | 13.7 ns | 13.9 ns | 10.7 ns |
+| axpySelf | strided | f32 | 64 | 45.3 ns | 62.6 ns | 50.0 ns | 49.2 ns | 24.3 ns |
+| axpySelf | strided | f32 | 256 | 153 ns | 143 ns | 161 ns | 174 ns | 91.3 ns |
+| axpySelf | strided | f32 | 1000 | 585 ns | 463 ns | 477 ns | 588 ns | 377 ns |
+| axpySelf | strided | f32 | 10000 | 6.96 us | 5.31 us | 5.48 us | 5.47 us | 4.00 us |
+| axpySelf | strided | f32 | 100000 | 76.2 us | 58.9 us | 58.6 us | 57.1 us | 42.7 us |
+| axpySelf | strided | f32 | 1000000 | 690 us | 531 us | 515 us | 625 us | 499 us |
+| axpySelf | strided | f32 | 10000000 | 8.34 ms | 7.88 ms | 7.82 ms | 7.97 ms | 8.49 ms |
+| scal | strided | f32 | 1 | 2.93 ns | 488 ns | 3.46 ns | 3.35 ns | 7.95 ns |
+| scal | strided | f32 | 4 | 3.22 ns | 29.8 ns | 5.31 ns | 4.62 ns | 9.73 ns |
+| scal | strided | f32 | 16 | 10.9 ns | 32.8 ns | 13.1 ns | 10.6 ns | 10.5 ns |
+| scal | strided | f32 | 64 | 34.4 ns | 45.3 ns | 32.9 ns | 48.7 ns | 17.7 ns |
+| scal | strided | f32 | 256 | 117 ns | 82.5 ns | 124 ns | 102 ns | 69.6 ns |
+| scal | strided | f32 | 1000 | 419 ns | 243 ns | 249 ns | 307 ns | 288 ns |
+| scal | strided | f32 | 10000 | 4.28 us | 2.34 us | 2.35 us | 3.14 us | 2.45 us |
+| scal | strided | f32 | 100000 | 43.7 us | 24.7 us | 26.0 us | 31.3 us | 25.4 us |
+| scal | strided | f32 | 1000000 | 568 us | 404 us | 409 us | 428 us | 331 us |
+| scal | strided | f32 | 10000000 | 7.45 ms | 5.54 ms | 5.75 ms | 6.12 ms | 5.98 ms |
+| mul | strided | f32 | 1 | 2.94 ns | 646 ns | 3.38 ns | 4.77 ns | - |
+| mul | strided | f32 | 4 | 3.20 ns | 37.8 ns | 4.95 ns | 6.70 ns | - |
+| mul | strided | f32 | 16 | 10.0 ns | 44.4 ns | 13.3 ns | 13.7 ns | - |
+| mul | strided | f32 | 64 | 47.0 ns | 75.1 ns | 51.3 ns | 55.7 ns | - |
+| mul | strided | f32 | 256 | 203 ns | 173 ns | 198 ns | 150 ns | - |
+| mul | strided | f32 | 1000 | 583 ns | 371 ns | 594 ns | 382 ns | - |
+| mul | strided | f32 | 10000 | 5.59 us | 3.62 us | 5.61 us | 4.30 us | - |
+| mul | strided | f32 | 100000 | 60.1 us | 42.3 us | 60.1 us | 48.1 us | - |
+| mul | strided | f32 | 1000000 | 643 us | 474 us | 656 us | 509 us | - |
+| mul | strided | f32 | 10000000 | 9.99 ms | 8.71 ms | 9.95 ms | 8.04 ms | - |
+| gemv | strided | f32 | 4 | 27.0 ns | 1.27 us | 25.5 ns | 30.9 ns | 44.0 ns |
+| gemv | strided | f32 | 16 | 135 ns | 1.39 us | 130 ns | 162 ns | 61.4 ns |
+| gemv | strided | f32 | 64 | 1.76 us | 3.95 us | 1.86 us | 1.91 us | 240 ns |
+| gemv | strided | f32 | 288 | 52.2 us | 54.3 us | 49.0 us | 52.4 us | 5.22 us |
+| gemv | strided | f32 | 1000 | 649 us | 543 us | 537 us | 630 us | 84.0 us |
+| gemv | strided | f32 | 2000 | 2.49 ms | 2.11 ms | 2.11 ms | 2.49 ms | 338 us |
+| gemvNew | strided | f32 | 4 | 69.6 ns | 737 ns | 78.1 ns | 96.1 ns | 46.7 ns |
+| gemvNew | strided | f32 | 16 | 174 ns | 841 ns | 172 ns | 230 ns | 60.4 ns |
+| gemvNew | strided | f32 | 64 | 1.81 us | 3.42 us | 1.87 us | 1.98 us | 214 ns |
+| gemvNew | strided | f32 | 288 | 52.7 us | 55.0 us | 50.7 us | 51.5 us | 5.05 us |
+| gemvNew | strided | f32 | 1000 | 628 us | 535 us | 519 us | 653 us | 82.8 us |
+| gemvNew | strided | f32 | 2000 | 2.47 ms | 2.11 ms | 2.05 ms | 2.65 ms | 338 us |
+| ger | strided | f32 | 4 | 41.5 ns | 90.8 ns | 35.8 ns | 44.2 ns | 33.2 ns |
+| ger | strided | f32 | 16 | 222 ns | 197 ns | 200 ns | 271 ns | 166 ns |
+| ger | strided | f32 | 64 | 3.39 us | 1.91 us | 2.02 us | 2.19 us | 409 ns |
+| ger | strided | f32 | 288 | 65.8 us | 38.7 us | 38.3 us | 39.5 us | 7.46 us |
+| ger | strided | f32 | 1000 | 835 us | 447 us | 421 us | 421 us | 209 us |
+| ger | strided | f32 | 2000 | 2.65 ms | 1.50 ms | 1.48 ms | 1.63 ms | 871 us |
+| gemm | strided | f32 | 4 | 81.7 ns | 4.02 us | 85.6 ns | 88.2 ns | 74.4 ns |
+| gemm | strided | f32 | 16 | 2.52 us | 6.96 us | 2.45 us | 2.38 us | 187 ns |
+| gemm | strided | f32 | 64 | 120 us | 52.8 us | 52.8 us | 50.9 us | 6.72 us |
+| gemm | strided | f32 | 288 | 15.6 ms | 1.17 ms | 1.17 ms | 1.41 ms | 637 us |
+| gemm | strided | f32 | 1000 | 639 ms | 30.0 ms | 29.7 ms | 36.4 ms | 20.0 ms |
+| gemm | strided | f32 | 2000 | 15.0 s | 253 ms | 209 ms | 204 ms | 163 ms |
+| gemmNew | strided | f32 | 4 | 352 ns | 3.50 us | 333 ns | 370 ns | 60.9 ns |
+| gemmNew | strided | f32 | 16 | 2.81 us | 5.76 us | 2.88 us | 3.10 us | 179 ns |
+| gemmNew | strided | f32 | 64 | 98.0 us | 38.9 us | 37.8 us | 52.1 us | 7.08 us |
+| gemmNew | strided | f32 | 288 | 14.9 ms | 1.12 ms | 1.11 ms | 1.24 ms | 605 us |
+| gemmNew | strided | f32 | 1000 | 640 ms | 27.8 ms | 28.5 ms | 29.1 ms | 19.8 ms |
+| gemmNew | strided | f32 | 2000 | 16.9 s | 225 ms | 270 ms | 203 ms | 202 ms |
+| sum | colmajor | f32 | 1 | 5.96 ns | 637 ns | 7.27 ns | 8.65 ns | - |
+| sum | colmajor | f32 | 4 | 4.88 ns | 798 ns | 7.15 ns | 8.69 ns | - |
+| sum | colmajor | f32 | 16 | 14.0 ns | 1.15 us | 16.3 ns | 20.8 ns | - |
+| sum | colmajor | f32 | 64 | 49.8 ns | 1.31 us | 54.0 ns | 70.1 ns | - |
+| sum | colmajor | f32 | 256 | 223 ns | 1.90 us | 261 ns | 275 ns | - |
+| sum | colmajor | f32 | 1000 | 1.15 us | 5.33 us | 1.16 us | 998 ns | - |
+| sum | colmajor | f32 | 10000 | 11.7 us | 40.2 us | 10.4 us | 9.49 us | - |
+| sum | colmajor | f32 | 100000 | 92.4 us | 319 us | 94.4 us | 90.8 us | - |
+| sum | colmajor | f32 | 1000000 | 925 us | 3.20 ms | 902 us | 902 us | - |
+| sum | colmajor | f32 | 10000000 | 9.51 ms | 33.0 ms | 9.53 ms | 9.26 ms | - |
+| dot | colmajor | f32 | 1 | 5.66 ns | 729 ns | 7.75 ns | 8.39 ns | 5.18 ns |
+| dot | colmajor | f32 | 4 | 6.48 ns | 1.05 us | 8.66 ns | 10.6 ns | 6.51 ns |
+| dot | colmajor | f32 | 16 | 15.4 ns | 1.63 us | 19.6 ns | 21.9 ns | 13.0 ns |
+| dot | colmajor | f32 | 64 | 74.1 ns | 2.24 us | 77.3 ns | 77.7 ns | 9.01 ns |
+| dot | colmajor | f32 | 256 | 321 ns | 3.19 us | 293 ns | 330 ns | 21.0 ns |
+| dot | colmajor | f32 | 1000 | 1.01 us | 5.32 us | 983 ns | 1.26 us | 54.6 ns |
+| dot | colmajor | f32 | 10000 | 9.48 us | 35.9 us | 9.49 us | 12.3 us | 753 ns |
+| dot | colmajor | f32 | 100000 | 95.2 us | 346 us | 93.1 us | 117 us | 7.79 us |
+| dot | colmajor | f32 | 1000000 | 952 us | 3.56 ms | 952 us | 1.07 ms | 157 us |
+| dot | colmajor | f32 | 10000000 | 13.1 ms | 47.9 ms | 13.1 ms | 10.8 ms | 3.35 ms |
+| axpy | colmajor | f32 | 1 | 4.89 ns | 596 ns | 6.68 ns | 6.51 ns | 5.99 ns |
+| axpy | colmajor | f32 | 4 | 6.13 ns | 718 ns | 10.2 ns | 10.3 ns | 6.64 ns |
+| axpy | colmajor | f32 | 16 | 23.3 ns | 966 ns | 25.7 ns | 25.8 ns | 11.0 ns |
+| axpy | colmajor | f32 | 64 | 76.8 ns | 1.06 us | 79.2 ns | 91.5 ns | 10.2 ns |
+| axpy | colmajor | f32 | 256 | 324 ns | 1.59 us | 343 ns | 288 ns | 24.0 ns |
+| axpy | colmajor | f32 | 1000 | 1.22 us | 2.47 us | 1.26 us | 1.24 us | 71.4 ns |
+| axpy | colmajor | f32 | 10000 | 10.4 us | 11.2 us | 10.3 us | 12.0 us | 1.06 us |
+| axpy | colmajor | f32 | 100000 | 98.9 us | 97.8 us | 96.3 us | 118 us | 12.4 us |
+| axpy | colmajor | f32 | 1000000 | 1.09 ms | 1.02 ms | 1.07 ms | 1.23 ms | 273 us |
+| axpy | colmajor | f32 | 10000000 | 11.0 ms | 10.3 ms | 12.1 ms | 12.6 ms | 3.67 ms |
+| axpySelf | colmajor | f32 | 1 | 6.96 ns | 579 ns | 8.85 ns | 8.89 ns | 5.81 ns |
+| axpySelf | colmajor | f32 | 4 | 7.29 ns | 664 ns | 11.6 ns | 12.7 ns | 6.70 ns |
+| axpySelf | colmajor | f32 | 16 | 25.1 ns | 936 ns | 26.5 ns | 27.6 ns | 11.0 ns |
+| axpySelf | colmajor | f32 | 64 | 77.1 ns | 999 ns | 84.7 ns | 99.9 ns | 10.5 ns |
+| axpySelf | colmajor | f32 | 256 | 278 ns | 1.31 us | 357 ns | 302 ns | 20.8 ns |
+| axpySelf | colmajor | f32 | 1000 | 1.31 us | 2.38 us | 1.33 us | 1.14 us | 52.4 ns |
+| axpySelf | colmajor | f32 | 10000 | 13.9 us | 12.6 us | 12.2 us | 12.5 us | 833 ns |
+| axpySelf | colmajor | f32 | 100000 | 109 us | 97.7 us | 105 us | 122 us | 10.0 us |
+| axpySelf | colmajor | f32 | 1000000 | 1.13 ms | 1.02 ms | 1.10 ms | 1.25 ms | 263 us |
+| axpySelf | colmajor | f32 | 10000000 | 11.9 ms | 10.5 ms | 11.1 ms | 12.5 ms | 3.46 ms |
+| scal | colmajor | f32 | 1 | 4.54 ns | 436 ns | 6.39 ns | 7.04 ns | 6.99 ns |
+| scal | colmajor | f32 | 4 | 5.52 ns | 558 ns | 11.3 ns | 12.0 ns | 9.52 ns |
+| scal | colmajor | f32 | 16 | 24.7 ns | 732 ns | 32.6 ns | 28.2 ns | 8.09 ns |
+| scal | colmajor | f32 | 64 | 84.0 ns | 947 ns | 83.0 ns | 80.0 ns | 11.5 ns |
+| scal | colmajor | f32 | 256 | 253 ns | 1.15 us | 294 ns | 202 ns | 16.0 ns |
+| scal | colmajor | f32 | 1000 | 756 ns | 1.43 us | 760 ns | 769 ns | 38.5 ns |
+| scal | colmajor | f32 | 10000 | 7.83 us | 6.75 us | 6.99 us | 6.92 us | 322 ns |
+| scal | colmajor | f32 | 100000 | 72.2 us | 60.8 us | 73.2 us | 62.0 us | 6.81 us |
+| scal | colmajor | f32 | 1000000 | 738 us | 636 us | 708 us | 649 us | 195 us |
+| scal | colmajor | f32 | 10000000 | 8.88 ms | 8.08 ms | 9.44 ms | 6.25 ms | 1.89 ms |
+| mul | colmajor | f32 | 1 | 4.29 ns | 573 ns | 6.03 ns | 7.63 ns | - |
+| mul | colmajor | f32 | 4 | 5.43 ns | 706 ns | 13.2 ns | 14.3 ns | - |
+| mul | colmajor | f32 | 16 | 33.9 ns | 1.23 us | 33.2 ns | 31.7 ns | - |
+| mul | colmajor | f32 | 64 | 81.7 ns | 1.33 us | 90.8 ns | 102 ns | - |
+| mul | colmajor | f32 | 256 | 214 ns | 1.23 us | 223 ns | 390 ns | - |
+| mul | colmajor | f32 | 1000 | 742 ns | 1.87 us | 747 ns | 1.08 us | - |
+| mul | colmajor | f32 | 10000 | 8.19 us | 10.3 us | 8.25 us | 10.7 us | - |
+| mul | colmajor | f32 | 100000 | 76.1 us | 93.4 us | 76.9 us | 93.6 us | - |
+| mul | colmajor | f32 | 1000000 | 1.04 ms | 1.18 ms | 1.10 ms | 987 us | - |
+| mul | colmajor | f32 | 10000000 | 11.6 ms | 13.5 ms | 11.7 ms | 9.19 ms | - |
+| gemv | colmajor | f32 | 4 | 20.2 ns | 1.28 us | 21.6 ns | 23.4 ns | 29.7 ns |
+| gemv | colmajor | f32 | 16 | 128 ns | 1.41 us | 134 ns | 135 ns | 34.8 ns |
+| gemv | colmajor | f32 | 64 | 1.86 us | 4.19 us | 1.90 us | 1.57 us | 211 ns |
+| gemv | colmajor | f32 | 288 | 52.7 us | 54.6 us | 52.0 us | 40.6 us | 3.69 us |
+| gemv | colmajor | f32 | 1000 | 649 us | 799 us | 801 us | 777 us | 66.5 us |
+| gemv | colmajor | f32 | 2000 | 7.57 ms | 7.17 ms | 7.20 ms | 3.12 ms | 287 us |
+| gemvNew | colmajor | f32 | 4 | 57.1 ns | 704 ns | 60.9 ns | 69.8 ns | 28.0 ns |
+| gemvNew | colmajor | f32 | 16 | 169 ns | 825 ns | 186 ns | 182 ns | 35.0 ns |
+| gemvNew | colmajor | f32 | 64 | 1.92 us | 3.65 us | 1.92 us | 1.61 us | 204 ns |
+| gemvNew | colmajor | f32 | 288 | 51.4 us | 56.5 us | 49.4 us | 40.8 us | 3.58 us |
+| gemvNew | colmajor | f32 | 1000 | 629 us | 774 us | 775 us | 704 us | 68.6 us |
+| gemvNew | colmajor | f32 | 2000 | 8.24 ms | 7.64 ms | 7.42 ms | 2.75 ms | 315 us |
+| ger | colmajor | f32 | 4 | 44.6 ns | 69.5 ns | 25.8 ns | 32.6 ns | 27.2 ns |
+| ger | colmajor | f32 | 16 | 289 ns | 138 ns | 161 ns | 142 ns | 169 ns |
+| ger | colmajor | f32 | 64 | 3.70 us | 420 ns | 434 ns | 461 ns | 478 ns |
+| ger | colmajor | f32 | 288 | 74.0 us | 8.52 us | 7.89 us | 8.85 us | 7.25 us |
+| ger | colmajor | f32 | 1000 | 1.65 ms | 178 us | 176 us | 182 us | 174 us |
+| ger | colmajor | f32 | 2000 | 8.63 ms | 740 us | 739 us | 790 us | 763 us |
+| gemm | colmajor | f32 | 4 | 85.2 ns | 3.76 us | 81.9 ns | 85.4 ns | 74.0 ns |
+| gemm | colmajor | f32 | 16 | 2.07 us | 6.49 us | 1.97 us | 2.09 us | 218 ns |
+| gemm | colmajor | f32 | 64 | 120 us | 60.2 us | 60.3 us | 42.3 us | 8.21 us |
+| gemm | colmajor | f32 | 288 | 15.3 ms | 1.75 ms | 1.48 ms | 1.11 ms | 544 us |
+| gemm | colmajor | f32 | 1000 | 584 ms | 37.0 ms | 39.6 ms | 29.5 ms | 20.7 ms |
+| gemm | colmajor | f32 | 2000 | 6.08 s | 216 ms | 213 ms | 217 ms | 206 ms |
+| gemmNew | colmajor | f32 | 4 | 289 ns | 2.85 us | 263 ns | 305 ns | 63.3 ns |
+| gemmNew | colmajor | f32 | 16 | 2.18 us | 4.51 us | 2.17 us | 2.43 us | 248 ns |
+| gemmNew | colmajor | f32 | 64 | 92.2 us | 37.8 us | 36.8 us | 39.4 us | 8.75 us |
+| gemmNew | colmajor | f32 | 288 | 12.7 ms | 1.26 ms | 1.30 ms | 1.07 ms | 534 us |
+| gemmNew | colmajor | f32 | 1000 | 570 ms | 28.0 ms | 28.0 ms | 28.2 ms | 20.6 ms |
+| gemmNew | colmajor | f32 | 2000 | 5.35 s | 244 ms | 207 ms | 258 ms | 175 ms |
+| sum | contig | f64 | 1 | 2.88 ns | 544 ns | 4.19 ns | 3.47 ns | - |
+| sum | contig | f64 | 4 | 2.92 ns | 46.6 ns | 4.39 ns | 4.57 ns | - |
+| sum | contig | f64 | 16 | 4.20 ns | 42.0 ns | 5.56 ns | 6.88 ns | - |
+| sum | contig | f64 | 64 | 14.3 ns | 42.7 ns | 15.3 ns | 19.3 ns | - |
+| sum | contig | f64 | 256 | 87.9 ns | 49.6 ns | 93.3 ns | 78.8 ns | - |
+| sum | contig | f64 | 1000 | 474 ns | 81.9 ns | 92.2 ns | 122 ns | - |
+| sum | contig | f64 | 10000 | 6.65 us | 1.11 us | 1.15 us | 1.20 us | - |
+| sum | contig | f64 | 100000 | 69.4 us | 10.9 us | 11.7 us | 10.2 us | - |
+| sum | contig | f64 | 1000000 | 609 us | 149 us | 144 us | 147 us | - |
+| sum | contig | f64 | 10000000 | 6.53 ms | 3.39 ms | 3.38 ms | 3.41 ms | - |
+| dot | contig | f64 | 1 | 2.24 ns | 585 ns | 3.20 ns | 3.35 ns | 7.28 ns |
+| dot | contig | f64 | 4 | 2.94 ns | 51.3 ns | 4.39 ns | 4.46 ns | 6.86 ns |
+| dot | contig | f64 | 16 | 6.59 ns | 57.9 ns | 10.3 ns | 8.35 ns | 7.72 ns |
+| dot | contig | f64 | 64 | 28.5 ns | 71.5 ns | 30.1 ns | 23.5 ns | 10.0 ns |
+| dot | contig | f64 | 256 | 139 ns | 80.5 ns | 129 ns | 81.6 ns | 27.2 ns |
+| dot | contig | f64 | 1000 | 522 ns | 135 ns | 145 ns | 151 ns | 107 ns |
+| dot | contig | f64 | 10000 | 5.42 us | 1.61 us | 1.63 us | 1.72 us | 1.50 us |
+| dot | contig | f64 | 100000 | 55.9 us | 21.0 us | 22.8 us | 21.8 us | 22.1 us |
+| dot | contig | f64 | 1000000 | 615 us | 252 us | 290 us | 276 us | 268 us |
+| dot | contig | f64 | 10000000 | 9.25 ms | 6.39 ms | 6.03 ms | 6.69 ms | 6.90 ms |
+| axpy | contig | f64 | 1 | 2.30 ns | 596 ns | 3.92 ns | 5.19 ns | 6.71 ns |
+| axpy | contig | f64 | 4 | 3.75 ns | 36.5 ns | 5.72 ns | 7.39 ns | 6.31 ns |
+| axpy | contig | f64 | 16 | 13.1 ns | 46.5 ns | 18.9 ns | 19.6 ns | 7.00 ns |
+| axpy | contig | f64 | 64 | 47.7 ns | 55.4 ns | 63.2 ns | 57.2 ns | 10.3 ns |
+| axpy | contig | f64 | 256 | 163 ns | 74.2 ns | 80.1 ns | 82.7 ns | 38.0 ns |
+| axpy | contig | f64 | 1000 | 574 ns | 167 ns | 174 ns | 179 ns | 166 ns |
+| axpy | contig | f64 | 10000 | 5.87 us | 2.27 us | 2.28 us | 2.27 us | 1.96 us |
+| axpy | contig | f64 | 100000 | 61.9 us | 38.8 us | 38.6 us | 41.4 us | 36.6 us |
+| axpy | contig | f64 | 1000000 | 738 us | 536 us | 551 us | 435 us | 446 us |
+| axpy | contig | f64 | 10000000 | 10.6 ms | 7.46 ms | 7.06 ms | 6.70 ms | 7.88 ms |
+| axpySelf | contig | f64 | 1 | 2.87 ns | 530 ns | 4.53 ns | 6.07 ns | 6.65 ns |
+| axpySelf | contig | f64 | 4 | 4.42 ns | 33.7 ns | 6.17 ns | 7.96 ns | 6.48 ns |
+| axpySelf | contig | f64 | 16 | 12.9 ns | 34.0 ns | 13.3 ns | 17.3 ns | 7.02 ns |
+| axpySelf | contig | f64 | 64 | 45.2 ns | 40.8 ns | 51.9 ns | 70.0 ns | 10.4 ns |
+| axpySelf | contig | f64 | 256 | 191 ns | 91.2 ns | 98.9 ns | 111 ns | 28.7 ns |
+| axpySelf | contig | f64 | 1000 | 735 ns | 169 ns | 194 ns | 201 ns | 87.2 ns |
+| axpySelf | contig | f64 | 10000 | 6.32 us | 2.13 us | 2.09 us | 2.40 us | 2.05 us |
+| axpySelf | contig | f64 | 100000 | 59.9 us | 38.4 us | 38.4 us | 38.0 us | 36.6 us |
+| axpySelf | contig | f64 | 1000000 | 661 us | 441 us | 450 us | 448 us | 451 us |
+| axpySelf | contig | f64 | 10000000 | 9.41 ms | 7.62 ms | 7.70 ms | 6.77 ms | 7.86 ms |
+| scal | contig | f64 | 1 | 2.81 ns | 467 ns | 3.25 ns | 4.25 ns | 7.55 ns |
+| scal | contig | f64 | 4 | 2.88 ns | 23.7 ns | 4.51 ns | 5.47 ns | 7.31 ns |
+| scal | contig | f64 | 16 | 8.88 ns | 23.1 ns | 9.76 ns | 11.0 ns | 8.16 ns |
+| scal | contig | f64 | 64 | 27.7 ns | 25.3 ns | 30.8 ns | 38.6 ns | 10.2 ns |
+| scal | contig | f64 | 256 | 135 ns | 57.0 ns | 67.8 ns | 58.3 ns | 21.4 ns |
+| scal | contig | f64 | 1000 | 552 ns | 168 ns | 196 ns | 150 ns | 61.1 ns |
+| scal | contig | f64 | 10000 | 5.06 us | 1.80 us | 1.75 us | 1.65 us | 1.40 us |
+| scal | contig | f64 | 100000 | 43.2 us | 16.2 us | 16.2 us | 16.3 us | 17.4 us |
+| scal | contig | f64 | 1000000 | 465 us | 356 us | 348 us | 337 us | 348 us |
+| scal | contig | f64 | 10000000 | 6.86 ms | 4.29 ms | 4.30 ms | 4.19 ms | 4.82 ms |
+| mul | contig | f64 | 1 | 3.04 ns | 707 ns | 3.82 ns | 3.45 ns | - |
+| mul | contig | f64 | 4 | 3.81 ns | 45.9 ns | 6.19 ns | 5.10 ns | - |
+| mul | contig | f64 | 16 | 15.2 ns | 42.9 ns | 16.4 ns | 15.1 ns | - |
+| mul | contig | f64 | 64 | 50.3 ns | 45.1 ns | 50.3 ns | 53.2 ns | - |
+| mul | contig | f64 | 256 | 159 ns | 70.8 ns | 77.5 ns | 82.0 ns | - |
+| mul | contig | f64 | 1000 | 586 ns | 176 ns | 182 ns | 186 ns | - |
+| mul | contig | f64 | 10000 | 5.79 us | 2.34 us | 2.48 us | 2.67 us | - |
+| mul | contig | f64 | 100000 | 73.1 us | 47.2 us | 46.9 us | 50.9 us | - |
+| mul | contig | f64 | 1000000 | 805 us | 591 us | 547 us | 552 us | - |
+| mul | contig | f64 | 10000000 | 8.50 ms | 6.67 ms | 6.75 ms | 8.10 ms | - |
+| gemv | contig | f64 | 4 | 19.7 ns | 1.22 us | 20.9 ns | 20.9 ns | 38.4 ns |
+| gemv | contig | f64 | 16 | 128 ns | 1.42 us | 150 ns | 132 ns | 63.0 ns |
+| gemv | contig | f64 | 64 | 1.89 us | 2.42 us | 1.92 us | 1.53 us | 337 ns |
+| gemv | contig | f64 | 288 | 56.2 us | 15.9 us | 15.1 us | 12.8 us | 11.0 us |
+| gemv | contig | f64 | 1000 | 571 us | 165 us | 170 us | 165 us | 141 us |
+| gemv | contig | f64 | 2000 | 2.59 ms | 1.11 ms | 1.13 ms | 1.18 ms | 1.17 ms |
+| gemvNew | contig | f64 | 4 | 52.2 ns | 663 ns | 57.0 ns | 55.3 ns | 37.7 ns |
+| gemvNew | contig | f64 | 16 | 177 ns | 871 ns | 207 ns | 163 ns | 63.0 ns |
+| gemvNew | contig | f64 | 64 | 1.99 us | 1.82 us | 1.97 us | 1.42 us | 364 ns |
+| gemvNew | contig | f64 | 288 | 50.3 us | 14.8 us | 14.1 us | 12.3 us | 10.8 us |
+| gemvNew | contig | f64 | 1000 | 570 us | 162 us | 168 us | 164 us | 141 us |
+| gemvNew | contig | f64 | 2000 | 2.59 ms | 1.10 ms | 1.11 ms | 1.20 ms | 1.17 ms |
+| ger | contig | f64 | 4 | 27.2 ns | 68.8 ns | 28.6 ns | 31.4 ns | 25.2 ns |
+| ger | contig | f64 | 16 | 212 ns | 113 ns | 120 ns | 116 ns | 79.3 ns |
+| ger | contig | f64 | 64 | 3.72 us | 702 ns | 704 ns | 731 ns | 780 ns |
+| ger | contig | f64 | 288 | 68.2 us | 16.7 us | 15.9 us | 18.1 us | 20.1 us |
+| ger | contig | f64 | 1000 | 633 us | 348 us | 348 us | 378 us | 366 us |
+| ger | contig | f64 | 2000 | 2.89 ms | 1.35 ms | 1.38 ms | 1.65 ms | 1.63 ms |
+| gemm | contig | f64 | 4 | 91.8 ns | 1.55 us | 101 ns | 91.4 ns | 72.0 ns |
+| gemm | contig | f64 | 16 | 2.53 us | 2.47 us | 2.53 us | 1.87 us | 316 ns |
+| gemm | contig | f64 | 64 | 129 us | 21.6 us | 20.6 us | 15.1 us | 15.6 us |
+| gemm | contig | f64 | 288 | 17.4 ms | 1.29 ms | 1.29 ms | 1.09 ms | 1.25 ms |
+| gemm | contig | f64 | 1000 | 736 ms | 56.8 ms | 54.1 ms | 45.3 ms | 42.7 ms |
+| gemm | contig | f64 | 2000 | 22.0 s | 432 ms | 433 ms | 433 ms | 344 ms |
+| gemmNew | contig | f64 | 4 | 306 ns | 653 ns | 312 ns | 309 ns | 59.6 ns |
+| gemmNew | contig | f64 | 16 | 3.11 us | 1.85 us | 1.21 us | 1.81 us | 300 ns |
+| gemmNew | contig | f64 | 64 | 133 us | 17.1 us | 16.0 us | 16.6 us | 15.7 us |
+| gemmNew | contig | f64 | 288 | 17.8 ms | 1.16 ms | 1.17 ms | 1.29 ms | 1.19 ms |
+| gemmNew | contig | f64 | 1000 | 699 ms | 45.8 ms | 46.9 ms | 49.5 ms | 41.9 ms |
+| gemmNew | contig | f64 | 2000 | 19.0 s | 494 ms | 423 ms | 425 ms | 335 ms |
+| sum | strided | f64 | 1 | 2.36 ns | 455 ns | 3.52 ns | 3.70 ns | - |
+| sum | strided | f64 | 4 | 2.51 ns | 42.4 ns | 3.93 ns | 4.17 ns | - |
+| sum | strided | f64 | 16 | 4.40 ns | 50.8 ns | 6.76 ns | 5.79 ns | - |
+| sum | strided | f64 | 64 | 17.9 ns | 67.7 ns | 20.0 ns | 15.5 ns | - |
+| sum | strided | f64 | 256 | 122 ns | 119 ns | 114 ns | 94.6 ns | - |
+| sum | strided | f64 | 1000 | 487 ns | 234 ns | 496 ns | 255 ns | - |
+| sum | strided | f64 | 10000 | 5.25 us | 2.04 us | 5.26 us | 2.16 us | - |
+| sum | strided | f64 | 100000 | 51.5 us | 21.6 us | 55.3 us | 26.1 us | - |
+| sum | strided | f64 | 1000000 | 560 us | 299 us | 646 us | 305 us | - |
+| sum | strided | f64 | 10000000 | 8.92 ms | 7.57 ms | 9.40 ms | 7.53 ms | - |
+| dot | strided | f64 | 1 | 2.36 ns | 621 ns | 3.41 ns | 4.67 ns | 8.91 ns |
+| dot | strided | f64 | 4 | 2.95 ns | 52.0 ns | 4.30 ns | 5.99 ns | 7.61 ns |
+| dot | strided | f64 | 16 | 6.32 ns | 56.8 ns | 8.18 ns | 10.8 ns | 10.3 ns |
+| dot | strided | f64 | 64 | 22.8 ns | 79.5 ns | 25.3 ns | 27.2 ns | 23.6 ns |
+| dot | strided | f64 | 256 | 146 ns | 186 ns | 156 ns | 137 ns | 92.5 ns |
+| dot | strided | f64 | 1000 | 644 ns | 544 ns | 666 ns | 452 ns | 378 ns |
+| dot | strided | f64 | 10000 | 5.58 us | 4.34 us | 5.58 us | 4.23 us | 3.94 us |
+| dot | strided | f64 | 100000 | 56.5 us | 49.7 us | 59.9 us | 51.6 us | 52.8 us |
+| dot | strided | f64 | 1000000 | 962 us | 934 us | 1.00 ms | 951 us | 983 us |
+| dot | strided | f64 | 10000000 | 16.5 ms | 12.1 ms | 11.9 ms | 12.1 ms | 14.1 ms |
+| axpy | strided | f64 | 1 | 2.45 ns | 618 ns | 3.97 ns | 4.16 ns | 7.53 ns |
+| axpy | strided | f64 | 4 | 3.68 ns | 37.2 ns | 5.60 ns | 6.03 ns | 7.75 ns |
+| axpy | strided | f64 | 16 | 13.1 ns | 42.5 ns | 15.0 ns | 17.9 ns | 11.2 ns |
+| axpy | strided | f64 | 64 | 46.7 ns | 60.5 ns | 49.0 ns | 71.4 ns | 24.4 ns |
+| axpy | strided | f64 | 256 | 190 ns | 167 ns | 209 ns | 189 ns | 106 ns |
+| axpy | strided | f64 | 1000 | 733 ns | 459 ns | 492 ns | 477 ns | 358 ns |
+| axpy | strided | f64 | 10000 | 6.97 us | 4.34 us | 4.35 us | 5.37 us | 4.48 us |
+| axpy | strided | f64 | 100000 | 86.3 us | 89.6 us | 86.9 us | 109 us | 84.8 us |
+| axpy | strided | f64 | 1000000 | 1.32 ms | 1.14 ms | 1.18 ms | 1.29 ms | 1.10 ms |
+| axpy | strided | f64 | 10000000 | 17.0 ms | 14.8 ms | 14.3 ms | 13.5 ms | 15.7 ms |
+| axpySelf | strided | f64 | 1 | 3.73 ns | 711 ns | 5.83 ns | 5.12 ns | 7.53 ns |
+| axpySelf | strided | f64 | 4 | 5.38 ns | 39.2 ns | 6.93 ns | 6.58 ns | 7.68 ns |
+| axpySelf | strided | f64 | 16 | 13.1 ns | 41.1 ns | 13.3 ns | 14.1 ns | 11.0 ns |
+| axpySelf | strided | f64 | 64 | 45.1 ns | 61.1 ns | 49.0 ns | 54.7 ns | 24.5 ns |
+| axpySelf | strided | f64 | 256 | 154 ns | 148 ns | 164 ns | 180 ns | 102 ns |
+| axpySelf | strided | f64 | 1000 | 638 ns | 538 ns | 571 ns | 596 ns | 337 ns |
+| axpySelf | strided | f64 | 10000 | 7.71 us | 5.58 us | 5.68 us | 5.76 us | 4.44 us |
+| axpySelf | strided | f64 | 100000 | 97.1 us | 94.8 us | 91.8 us | 106 us | 84.8 us |
+| axpySelf | strided | f64 | 1000000 | 1.32 ms | 1.18 ms | 1.18 ms | 1.32 ms | 1.14 ms |
+| axpySelf | strided | f64 | 10000000 | 16.9 ms | 15.5 ms | 15.8 ms | 13.7 ms | 15.9 ms |
+| scal | strided | f64 | 1 | 2.97 ns | 523 ns | 3.69 ns | 3.28 ns | 7.19 ns |
+| scal | strided | f64 | 4 | 3.59 ns | 30.6 ns | 5.41 ns | 4.32 ns | 7.04 ns |
+| scal | strided | f64 | 16 | 11.5 ns | 34.4 ns | 19.4 ns | 14.4 ns | 8.55 ns |
+| scal | strided | f64 | 64 | 29.4 ns | 40.5 ns | 42.8 ns | 48.9 ns | 15.9 ns |
+| scal | strided | f64 | 256 | 115 ns | 77.4 ns | 130 ns | 110 ns | 60.3 ns |
+| scal | strided | f64 | 1000 | 417 ns | 238 ns | 250 ns | 309 ns | 187 ns |
+| scal | strided | f64 | 10000 | 4.57 us | 2.77 us | 2.83 us | 3.72 us | 2.75 us |
+| scal | strided | f64 | 100000 | 69.2 us | 67.9 us | 71.7 us | 71.0 us | 55.5 us |
+| scal | strided | f64 | 1000000 | 832 us | 820 us | 828 us | 782 us | 722 us |
+| scal | strided | f64 | 10000000 | 12.0 ms | 9.62 ms | 9.65 ms | 9.81 ms | 10.1 ms |
+| mul | strided | f64 | 1 | 2.67 ns | 616 ns | 3.16 ns | 4.64 ns | - |
+| mul | strided | f64 | 4 | 3.27 ns | 38.8 ns | 4.95 ns | 6.01 ns | - |
+| mul | strided | f64 | 16 | 15.6 ns | 51.0 ns | 18.6 ns | 15.9 ns | - |
+| mul | strided | f64 | 64 | 61.1 ns | 76.6 ns | 63.5 ns | 58.4 ns | - |
+| mul | strided | f64 | 256 | 180 ns | 140 ns | 172 ns | 144 ns | - |
+| mul | strided | f64 | 1000 | 585 ns | 364 ns | 577 ns | 378 ns | - |
+| mul | strided | f64 | 10000 | 6.18 us | 4.16 us | 6.20 us | 4.12 us | - |
+| mul | strided | f64 | 100000 | 85.9 us | 89.8 us | 85.9 us | 88.6 us | - |
+| mul | strided | f64 | 1000000 | 1.41 ms | 1.28 ms | 1.47 ms | 1.12 ms | - |
+| mul | strided | f64 | 10000000 | 15.1 ms | 13.8 ms | 14.8 ms | 15.1 ms | - |
+| gemv | strided | f64 | 4 | 26.0 ns | 1.24 us | 25.6 ns | 31.8 ns | 35.8 ns |
+| gemv | strided | f64 | 16 | 135 ns | 1.39 us | 145 ns | 165 ns | 60.7 ns |
+| gemv | strided | f64 | 64 | 1.90 us | 3.94 us | 1.98 us | 1.99 us | 466 ns |
+| gemv | strided | f64 | 288 | 52.5 us | 47.4 us | 51.5 us | 45.8 us | 8.12 us |
+| gemv | strided | f64 | 1000 | 594 us | 432 us | 447 us | 550 us | 141 us |
+| gemv | strided | f64 | 2000 | 2.78 ms | 2.20 ms | 2.24 ms | 2.35 ms | 1.21 ms |
+| gemvNew | strided | f64 | 4 | 66.7 ns | 709 ns | 65.6 ns | 82.6 ns | 40.7 ns |
+| gemvNew | strided | f64 | 16 | 173 ns | 867 ns | 201 ns | 232 ns | 62.2 ns |
+| gemvNew | strided | f64 | 64 | 2.05 us | 3.30 us | 2.13 us | 2.07 us | 448 ns |
+| gemvNew | strided | f64 | 288 | 55.0 us | 45.3 us | 49.6 us | 46.6 us | 7.70 us |
+| gemvNew | strided | f64 | 1000 | 581 us | 432 us | 432 us | 565 us | 141 us |
+| gemvNew | strided | f64 | 2000 | 2.70 ms | 2.13 ms | 2.17 ms | 2.39 ms | 1.30 ms |
+| ger | strided | f64 | 4 | 37.1 ns | 79.3 ns | 33.7 ns | 45.2 ns | 29.9 ns |
+| ger | strided | f64 | 16 | 222 ns | 189 ns | 217 ns | 266 ns | 87.7 ns |
+| ger | strided | f64 | 64 | 3.76 us | 2.16 us | 2.24 us | 2.33 us | 713 ns |
+| ger | strided | f64 | 288 | 66.8 us | 41.2 us | 42.5 us | 41.7 us | 13.7 us |
+| ger | strided | f64 | 1000 | 720 us | 444 us | 429 us | 499 us | 381 us |
+| ger | strided | f64 | 2000 | 2.99 ms | 2.41 ms | 2.41 ms | 2.55 ms | 1.77 ms |
+| gemm | strided | f64 | 4 | 89.0 ns | 4.26 us | 99.3 ns | 92.4 ns | 71.5 ns |
+| gemm | strided | f64 | 16 | 2.48 us | 6.93 us | 2.54 us | 2.58 us | 314 ns |
+| gemm | strided | f64 | 64 | 144 us | 52.3 us | 49.5 us | 58.2 us | 17.0 us |
+| gemm | strided | f64 | 288 | 15.7 ms | 1.68 ms | 1.73 ms | 2.10 ms | 1.16 ms |
+| gemm | strided | f64 | 1000 | 900 ms | 53.9 ms | 55.4 ms | 65.7 ms | 42.2 ms |
+| gemm | strided | f64 | 2000 | 21.7 s | 507 ms | 537 ms | 459 ms | 387 ms |
+| gemmNew | strided | f64 | 4 | 311 ns | 3.25 us | 311 ns | 330 ns | 59.6 ns |
+| gemmNew | strided | f64 | 16 | 2.69 us | 5.25 us | 2.50 us | 3.18 us | 297 ns |
+| gemmNew | strided | f64 | 64 | 109 us | 42.8 us | 43.8 us | 53.9 us | 16.7 us |
+| gemmNew | strided | f64 | 288 | 15.5 ms | 1.58 ms | 1.59 ms | 1.82 ms | 1.08 ms |
+| gemmNew | strided | f64 | 1000 | 998 ms | 52.4 ms | 63.9 ms | 52.6 ms | 42.0 ms |
+| gemmNew | strided | f64 | 2000 | 22.6 s | 457 ms | 557 ms | 461 ms | 420 ms |
+| sum | colmajor | f64 | 1 | 4.85 ns | 563 ns | 6.50 ns | 8.19 ns | - |
+| sum | colmajor | f64 | 4 | 4.88 ns | 775 ns | 7.64 ns | 11.2 ns | - |
+| sum | colmajor | f64 | 16 | 12.6 ns | 1.17 us | 14.4 ns | 19.1 ns | - |
+| sum | colmajor | f64 | 64 | 48.4 ns | 1.31 us | 49.5 ns | 59.8 ns | - |
+| sum | colmajor | f64 | 256 | 267 ns | 2.37 us | 285 ns | 260 ns | - |
+| sum | colmajor | f64 | 1000 | 1.15 us | 5.56 us | 1.17 us | 973 ns | - |
+| sum | colmajor | f64 | 10000 | 10.0 us | 34.1 us | 9.25 us | 9.25 us | - |
+| sum | colmajor | f64 | 100000 | 92.5 us | 327 us | 92.5 us | 90.2 us | - |
+| sum | colmajor | f64 | 1000000 | 926 us | 3.20 ms | 926 us | 910 us | - |
+| sum | colmajor | f64 | 10000000 | 9.78 ms | 34.1 ms | 10.1 ms | 9.62 ms | - |
+| dot | colmajor | f64 | 1 | 5.35 ns | 711 ns | 7.47 ns | 8.83 ns | 5.80 ns |
+| dot | colmajor | f64 | 4 | 6.43 ns | 1.05 us | 9.81 ns | 11.9 ns | 6.68 ns |
+| dot | colmajor | f64 | 16 | 22.4 ns | 1.96 us | 25.9 ns | 26.6 ns | 7.55 ns |
+| dot | colmajor | f64 | 64 | 81.6 ns | 2.29 us | 83.9 ns | 84.5 ns | 13.7 ns |
+| dot | colmajor | f64 | 256 | 272 ns | 2.61 us | 255 ns | 330 ns | 33.2 ns |
+| dot | colmajor | f64 | 1000 | 941 ns | 5.04 us | 936 ns | 1.26 us | 102 ns |
+| dot | colmajor | f64 | 10000 | 9.47 us | 36.9 us | 9.55 us | 12.6 us | 1.49 us |
+| dot | colmajor | f64 | 100000 | 95.5 us | 355 us | 95.7 us | 111 us | 23.6 us |
+| dot | colmajor | f64 | 1000000 | 965 us | 4.04 ms | 1.15 ms | 1.08 ms | 351 us |
+| dot | colmajor | f64 | 10000000 | 12.0 ms | 38.5 ms | 10.6 ms | 10.7 ms | 6.11 ms |
+| axpy | colmajor | f64 | 1 | 4.46 ns | 575 ns | 6.35 ns | 6.32 ns | 5.32 ns |
+| axpy | colmajor | f64 | 4 | 5.91 ns | 718 ns | 11.8 ns | 11.8 ns | 6.26 ns |
+| axpy | colmajor | f64 | 16 | 25.3 ns | 994 ns | 28.4 ns | 28.5 ns | 7.16 ns |
+| axpy | colmajor | f64 | 64 | 82.6 ns | 1.21 us | 98.1 ns | 90.1 ns | 20.8 ns |
+| axpy | colmajor | f64 | 256 | 324 ns | 1.54 us | 398 ns | 321 ns | 43.9 ns |
+| axpy | colmajor | f64 | 1000 | 1.12 us | 2.13 us | 1.08 us | 1.17 us | 136 ns |
+| axpy | colmajor | f64 | 10000 | 10.3 us | 10.4 us | 10.2 us | 12.6 us | 2.10 us |
+| axpy | colmajor | f64 | 100000 | 104 us | 101 us | 108 us | 120 us | 42.5 us |
+| axpy | colmajor | f64 | 1000000 | 1.10 ms | 1.04 ms | 1.15 ms | 1.24 ms | 572 us |
+| axpy | colmajor | f64 | 10000000 | 15.0 ms | 13.5 ms | 15.0 ms | 11.5 ms | 6.86 ms |
+| axpySelf | colmajor | f64 | 1 | 5.69 ns | 508 ns | 8.04 ns | 8.59 ns | 5.48 ns |
+| axpySelf | colmajor | f64 | 4 | 7.10 ns | 650 ns | 12.4 ns | 12.7 ns | 6.50 ns |
+| axpySelf | colmajor | f64 | 16 | 25.9 ns | 902 ns | 24.6 ns | 26.0 ns | 7.74 ns |
+| axpySelf | colmajor | f64 | 64 | 77.5 ns | 980 ns | 83.3 ns | 99.8 ns | 13.0 ns |
+| axpySelf | colmajor | f64 | 256 | 335 ns | 1.45 us | 375 ns | 308 ns | 29.5 ns |
+| axpySelf | colmajor | f64 | 1000 | 1.31 us | 2.26 us | 1.37 us | 1.44 us | 95.9 ns |
+| axpySelf | colmajor | f64 | 10000 | 12.5 us | 10.5 us | 11.5 us | 11.8 us | 1.64 us |
+| axpySelf | colmajor | f64 | 100000 | 110 us | 93.3 us | 114 us | 115 us | 41.0 us |
+| axpySelf | colmajor | f64 | 1000000 | 1.13 ms | 960 us | 1.15 ms | 1.19 ms | 561 us |
+| axpySelf | colmajor | f64 | 10000000 | 13.3 ms | 11.1 ms | 15.1 ms | 11.5 ms | 6.88 ms |
+| scal | colmajor | f64 | 1 | 4.14 ns | 421 ns | 6.21 ns | 6.59 ns | 6.00 ns |
+| scal | colmajor | f64 | 4 | 5.78 ns | 547 ns | 7.49 ns | 7.41 ns | 7.31 ns |
+| scal | colmajor | f64 | 16 | 27.1 ns | 841 ns | 33.4 ns | 26.3 ns | 10.8 ns |
+| scal | colmajor | f64 | 64 | 86.3 ns | 986 ns | 88.1 ns | 80.7 ns | 20.8 ns |
+| scal | colmajor | f64 | 256 | 275 ns | 1.06 us | 254 ns | 203 ns | 21.4 ns |
+| scal | colmajor | f64 | 1000 | 737 ns | 1.32 us | 730 ns | 802 ns | 69.5 ns |
+| scal | colmajor | f64 | 10000 | 7.00 us | 6.70 us | 6.96 us | 6.70 us | 1.37 us |
+| scal | colmajor | f64 | 100000 | 73.1 us | 63.2 us | 73.0 us | 63.2 us | 18.7 us |
+| scal | colmajor | f64 | 1000000 | 791 us | 756 us | 886 us | 655 us | 394 us |
+| scal | colmajor | f64 | 10000000 | 10.0 ms | 8.71 ms | 10.5 ms | 6.87 ms | 4.43 ms |
+| mul | colmajor | f64 | 1 | 4.04 ns | 542 ns | 5.86 ns | 7.54 ns | - |
+| mul | colmajor | f64 | 4 | 6.74 ns | 892 ns | 12.0 ns | 12.3 ns | - |
+| mul | colmajor | f64 | 16 | 31.3 ns | 1.24 us | 28.0 ns | 28.1 ns | - |
+| mul | colmajor | f64 | 64 | 78.5 ns | 1.16 us | 69.7 ns | 99.2 ns | - |
+| mul | colmajor | f64 | 256 | 208 ns | 1.20 us | 215 ns | 361 ns | - |
+| mul | colmajor | f64 | 1000 | 776 ns | 1.88 us | 728 ns | 1.30 us | - |
+| mul | colmajor | f64 | 10000 | 9.18 us | 10.2 us | 8.20 us | 9.97 us | - |
+| mul | colmajor | f64 | 100000 | 85.3 us | 105 us | 102 us | 101 us | - |
+| mul | colmajor | f64 | 1000000 | 1.14 ms | 1.30 ms | 1.20 ms | 948 us | - |
+| mul | colmajor | f64 | 10000000 | 11.3 ms | 11.0 ms | 10.8 ms | 10.6 ms | - |
+| gemv | colmajor | f64 | 4 | 19.7 ns | 1.22 us | 21.0 ns | 22.3 ns | 25.4 ns |
+| gemv | colmajor | f64 | 16 | 141 ns | 1.59 us | 156 ns | 136 ns | 51.5 ns |
+| gemv | colmajor | f64 | 64 | 1.90 us | 3.91 us | 1.90 us | 1.52 us | 458 ns |
+| gemv | colmajor | f64 | 288 | 64.5 us | 72.1 us | 60.7 us | 65.1 us | 8.36 us |
+| gemv | colmajor | f64 | 1000 | 730 us | 760 us | 761 us | 696 us | 139 us |
+| gemv | colmajor | f64 | 2000 | 9.65 ms | 8.82 ms | 8.94 ms | 8.71 ms | 1.01 ms |
+| gemvNew | colmajor | f64 | 4 | 53.5 ns | 672 ns | 57.2 ns | 64.2 ns | 25.7 ns |
+| gemvNew | colmajor | f64 | 16 | 198 ns | 1.01 us | 205 ns | 179 ns | 56.4 ns |
+| gemvNew | colmajor | f64 | 64 | 1.94 us | 3.34 us | 1.94 us | 1.57 us | 522 ns |
+| gemvNew | colmajor | f64 | 288 | 63.9 us | 70.2 us | 59.0 us | 64.2 us | 8.40 us |
+| gemvNew | colmajor | f64 | 1000 | 710 us | 760 us | 791 us | 688 us | 145 us |
+| gemvNew | colmajor | f64 | 2000 | 9.51 ms | 8.67 ms | 8.77 ms | 10.0 ms | 1.05 ms |
+| ger | colmajor | f64 | 4 | 25.1 ns | 70.7 ns | 26.0 ns | 32.3 ns | 26.0 ns |
+| ger | colmajor | f64 | 16 | 224 ns | 126 ns | 136 ns | 122 ns | 94.3 ns |
+| ger | colmajor | f64 | 64 | 3.74 us | 762 ns | 815 ns | 810 ns | 838 ns |
+| ger | colmajor | f64 | 288 | 141 us | 16.6 us | 16.4 us | 17.6 us | 14.6 us |
+| ger | colmajor | f64 | 1000 | 1.44 ms | 362 us | 365 us | 370 us | 355 us |
+| ger | colmajor | f64 | 2000 | 9.85 ms | 1.43 ms | 1.45 ms | 1.56 ms | 1.39 ms |
+| gemm | colmajor | f64 | 4 | 81.6 ns | 3.55 us | 84.4 ns | 86.8 ns | 72.0 ns |
+| gemm | colmajor | f64 | 16 | 2.02 us | 7.16 us | 2.27 us | 2.12 us | 432 ns |
+| gemm | colmajor | f64 | 64 | 134 us | 73.5 us | 73.7 us | 46.9 us | 17.8 us |
+| gemm | colmajor | f64 | 288 | 20.3 ms | 2.34 ms | 2.27 ms | 1.75 ms | 1.14 ms |
+| gemm | colmajor | f64 | 1000 | 624 ms | 59.2 ms | 70.1 ms | 57.6 ms | 47.9 ms |
+| gemm | colmajor | f64 | 2000 | 15.0 s | 486 ms | 544 ms | 505 ms | 389 ms |
+| gemmNew | colmajor | f64 | 4 | 243 ns | 2.51 us | 238 ns | 272 ns | 59.9 ns |
+| gemmNew | colmajor | f64 | 16 | 2.18 us | 4.55 us | 2.22 us | 2.40 us | 447 ns |
+| gemmNew | colmajor | f64 | 64 | 94.3 us | 43.1 us | 43.2 us | 44.8 us | 16.6 us |
+| gemmNew | colmajor | f64 | 288 | 18.9 ms | 1.92 ms | 1.99 ms | 1.60 ms | 1.13 ms |
+| gemmNew | colmajor | f64 | 1000 | 593 ms | 51.4 ms | 54.2 ms | 53.1 ms | 47.8 ms |
+| gemmNew | colmajor | f64 | 2000 | 15.3 s | 462 ms | 475 ms | 459 ms | 395 ms |

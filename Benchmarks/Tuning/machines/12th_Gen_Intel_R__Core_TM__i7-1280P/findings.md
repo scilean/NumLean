@@ -1,69 +1,70 @@
 # Findings on the i7-1280P (P-core 4, AVX2, one thread)
 
-Read from the data in this directory: the tables of the second pass, on an idle machine (see `info.md`), with the
-first pass in `loaded-run/` and two more runs of the tuner in `reruns/`. Collected at commit `f73ba912`.
+The data in this directory: `collect.sh` at commit `e2cdd306` (`B` packed into panels in the matrix product), on
+an idle machine (load about 1.3 throughout), and `ab-gemmPack.txt`, an A/B of the packing. The data of the commit
+before (`f73ba912`: a pass under load, an idle second pass, two more tuner runs) is in commit `76539106`.
+
+## The packed matrix product (`e2cdd306`)
+
+`ab-gemmPack.txt`: the tuned table with `gemmPack` set to never or to always, three rounds alternated in one
+session; the best of the three per row. Same build, so the A/B isolates the packing. Comparing against the
+tables of `76539106` instead does not work: rows move by up to 30% from one session to the next.
+
+| n | contiguous `f32` | contiguous `f64` | strided / column-major |
+|---:|---:|---:|---:|
+| 64 | packing 1.4-1.6x **slower** | 1.4x slower | 1.1x slower |
+| 288 | 1.2x slower | 1.05-1.10x faster | about equal |
+| 1000 | 1.14-1.16x faster | 1.26-1.28x faster | 0.96-1.23x faster |
+| 2000 | 1.36-1.38x faster | 1.44-1.48x faster | 1.25-1.47x faster |
+
+* The tuner put the breakpoint where the A/B puts it: `f32 gemmPack fast 56623104` (`384^3`), `f64` `7077888`
+  (`192^3`). So `f32` packs from `n = 1000` and `f64` from `n = 288`, which is exactly the range where packing wins.
+* With packing, against OpenBLAS (one thread), GFLOP/s:
+  * contiguous `f32` `n = 1000`/`2000`: 88/88 (`gemm`) and 89/93 (`gemmNew`), against 97-100;
+  * contiguous `f64` `n = 2000`: 37, against 47. **`f64` is now the larger gap at the large sizes (about 0.8 of
+    OpenBLAS).**
+* The drop at `n = 2000` is gone: `f32` goes from 63 to 88 GFLOP/s (it was the old item 3).
 
 ## Did the tuner find the best numbers?
 
-Mostly yes. Where the measurements say it does not, the measurements are the problem.
+Yes. The breakpoints are where the measurements put them; what the summary still flags is mostly noise.
 
-* **The tuned table beats the default table.** Second pass: 30 of 540 rows wrong against 56 with the default
-  table; geometric mean of `auto / best` 1.09 against 1.13 (contiguous `f32`: 1.07 against 1.11; strided: 1.07
-  against 1.16). The tuner fixes the large losses of the default table: strided `sum` (the default runs the
-  generic loop, 2.1-2.5 times slower from `n = 1000` on), strided `mul`, strided `dot`, contiguous `sum`/`dot` at
-  `n = 256`, column-major `axpySelf`.
-* **Most of the 30 rows still flagged are noise from one process to the next, not wrong breakpoints.** In
-  `collect.sh` the tuned `auto` runs in its own process (`impl=auto`); `generic`, `compiled` and the default
-  `auto` run in another. The same row varies by up to 1.6 times between processes. Strided `axpy` `f32`,
-  `n = 1000`, where both tables run the compiled kernel (breakpoints 512 and 192): `auto` took 316, 327, 386, 396,
-  407, 425, 481 and 513 ns in eight processes run one after the other on the idle machine. The summary rates those
-  rows **wrong** for the tuned table (`axpy strided` `n = 1000, 10000`; `gemv`/`gemvNew strided` `n = 2000`; in the
-  loaded pass also `axpySelf strided`). The tuner's own measurements (`tune-raw.txt`, both implementations
-  interleaved in one process) show the compiled kernel 1.4-1.8 times faster there, and the table chose it.
-* **The breakpoints reproduce to within a step or two of the grid** (three runs: `tuning-v1.txt`,
-  `reruns/tuning-v1.run2.txt`, `run3`): for example `f32 axpy strided` 192/192/128, `f64 dot fast` 256/192/192.
-  They jump only where the two implementations are within the noise over a wide range, which costs little
-  either way: `f64 dot strided` 3072/512/512, `f64 scal other` 3072/12288/16384, `f64 axpy other`
-  16384/24576/4096, `c32 sum fast` 65536/12288/32768, `f64 mul other` none/131072/none.
-* **What is left is the cost of the dispatch, which no table fixes.** `auto` costs about 7-10% over the
-  implementation it runs, and more on small strided calls: `scal strided` `n = 64` 61 ns against 28 (generic) and 39
-  (compiled); `scal strided f32` `n = 16` 17.8 ns against 9.3. This is README item 5 (the class of the layouts is
-  found on every call).
+* Choice loss (`chosen / best`, geometric mean over 540 rows): 1.03 tuned against 1.04 default. The tuner keeps
+  fixing the large losses of the default table: strided `sum` (2.1-2.5x), strided `mul` and `dot`, `sum`/`dot`
+  at `n = 256`.
+* The *wrong* and *total* columns compare `auto` measured in another process than `generic`/`compiled`
+  (`collect.sh` runs the tuned `auto` alone). The same row moves by up to 1.6x between processes. On the commit
+  before, strided `axpy` `f32` `n = 1000` took 316-513 ns over eight processes, with both tables running the
+  compiled kernel. That is why *tuned: wrong* reads 30 in one pass and 47 in this one, with the same table logic.
+* The breakpoints reproduce to within a step or two of the grid over three tuner runs (on `f73ba912`). They jump
+  only where the two implementations are equal over a wide range, which costs little.
+* What is left is the dispatch: `auto` costs about 7-10% over what it runs, and more on small strided calls
+  (`scal strided` `n = 64`: about 60 ns against 28 generic). This is README item 5.
 
 ### For `collect.sh` and `compare.py`
 
-1. Measure the tuned `auto` in the same process as `generic`, `compiled` and the default `auto`, interleaved row by
-   row (the tuner already measures like this). For example, `hostTableBench` could take the two tables and
-   switch between them, or run each pass several times and keep the minimum per row. As things stand the column
-   *tuned: wrong* is not reliable to better than about 1.5 times.
-2. Refuse to start, or warn, when the load average is above about 1, and record the clock of the pinned core
-   during the run. The governor here was `powersave` (intel_pstate); the first pass started at a 5-minute load
-   of 12.7, and its *wrong* counts (37 tuned, 55 default) differ from the second pass (30, 56) row by row.
+1. Measure the tuned `auto` in the same process as `generic`, `compiled` and the default `auto`, interleaved row
+   by row, as the tuner does (or run each pass several times and keep the minimum). Until then *tuned: wrong* is
+   good to about 1.5x only.
+2. Refuse to start, or warn, when the load average is above about 1. The first pass on `f73ba912` started at a
+   5-minute load of 12.7.
 
 ## Kernel problems (what no table fixes)
 
-Ratios against OpenBLAS 0.3.26 (Haswell kernels, one thread) from the second pass; `ours` is the faster of
-`generic` and `compiled`.
+These are unchanged by `e2cdd306` apart from the large matrix products. The numbers are from this pass.
 
-1. **The fixed cost of a launch of the matrix kernels is 1.3-1.5 us.** Compiled `gemm` at `n = 4`: 1.48 us
-   (`f32`), `gemv`: 1.36 us; the fresh variants about 0.65-0.75 us. A compiled vector kernel costs about 30-50 ns
-   per call. So between `n = 8` and about `64` neither implementation is fast: `gemm` `n = 16` costs about 2 us for
-   both, against 242 ns for OpenBLAS (8-9 times); the generic loop does about 0.5 ns per multiply-add there.
-   GFLOP/s at `n = 16`: 4.3 (`gemm f32`) against 33.8.
-2. **Contiguous `gemv` `f32`**: 11.0 us against 4.4 at `n = 288` (2.5 times), 105 us against 67 at `n = 1000`
-   (1.6 times). At `n = 2000` it is level with OpenBLAS (memory bound).
-3. **Large `gemm`**: 63 GFLOP/s (`gemm f32`, `n = 2000`) against 96, after 84 at `n = 288`. `gemm f64`: 30
-   against 46. The fresh `gemmNew` holds up better (88 `f32`), so the drop is partly in the `beta` path. The drop
-   at large sizes suggests a missing level of cache blocking.
-4. **Strided and column-major matrices**: `gemv` 6-12 times slower than OpenBLAS (strided `f32` `n = 288`:
-   51 us against 4.1), `ger` 2-5 times, `gemm` `n = 64` about 8 times, `n = 288` 2.6 times. This is the gather
-   (README item 2).
-5. **Column-major `sum` and `dot`: the compiled kernel is 3.2-4.0 times slower than the generic loop** at every
-   size from `n = 10000` on (`dot f32` `n = 10^7`: 40.8 ms against 12.7). The generic loop itself is 4.5-10 times
-   slower than OpenBLAS on the contiguous vector with the same entries. Column-major `mul`, `gemv` and `gemvNew`:
-   compiled 1.1-1.3 times slower than generic.
-6. **Contiguous `scal` `f32` in cache**: 570 ns against 289 at `n = 10000`, 60 against 32 at `n = 1000` (about 2
-   times); at `n = 10^6` and more it is level.
-7. **The compiled vector kernels at `n = 1`**: 460-600 ns (`sum`, `dot`, `scal`), against 28-52 ns at `n = 4`.
-   The tables run the generic loop there, so nothing is lost, but it is not explained: `n = 1` is the first row of
-   every series, so it may be a cost of the first launch rather than of the size.
+1. **The fixed cost of a launch of a matrix kernel is 1.3-1.5 us**: compiled `gemm` at `n = 4`: 1.39 us; compiled
+   vector kernels cost 30-50 ns. Between `n = 8` and about `64` neither implementation is fast: `gemm f32` at
+   `n = 16` takes 2.4-2.6 us, against 193 ns for OpenBLAS (12x). At `n = 64` contiguous `f32`: 60-73 GFLOP/s
+   against 84-87.
+2. **Contiguous `gemv` `f32`**: 10.1 us against 5.4 at `n = 288` (1.9x), 96 us against 75 at `n = 1000`.
+3. **Contiguous `f64` matrix product at large sizes**: 37-42 GFLOP/s against 47 (see above).
+4. **Strided and column-major matrices at small and middle sizes** (the gather, README item 2): `gemm` at `n = 64`:
+   10-12 GFLOP/s against 30-78; at `n = 288`: 26-43 against 42-90; `gemv` strided `f32` `n = 288`: 52 us against
+   5.2 (10x). From `n = 1000` on, packing brings them to 0.7-1.0 of OpenBLAS.
+5. **Column-major `sum` and `dot`: the compiled kernel is 3.2-4x slower than the generic loop** (`dot f32`
+   `n = 10^7`: 47.9 ms against 13.1); the generic loop is 4x slower than OpenBLAS on the same entries.
+6. **Contiguous `scal` `f32` in cache**: 774 ns against 255 at `n = 10000`, 93 against 41 at `n = 1000` (2-3x).
+7. **Compiled vector kernels at `n = 1`**: about 590 ns (`dot`), against tens of ns at `n = 4`. The tables run
+   the generic loop there. The cause is not known; it may be a cost of the first launch, since `n = 1` is the first
+   row of every series.
