@@ -18,7 +18,8 @@ In the namespace `Prog.Lemmas`:
 
 * `get_sh_step_of_owner`: **the owner of a position**: in a safe step (`Stmt.StepSafe`, the hypothesis of the
   race-freedom proof), the value one work item stores at a position of a shared array is what the array holds there
-  after the step;
+  after the step; `get_sh_step_of_owner_of_nodup`: the same from the uniqueness of the destinations at the one
+  state, for a step whose safety depends on the state;
 * `out_eval_share`: **compute, share, use**: the stores to the outputs of three steps, the first computing private
   variables, the second storing into shared arrays, the third reading them (`Prog.SharedHolds`), from what each
   step does for one work item;
@@ -41,6 +42,21 @@ open NumLean.Tensor
 namespace Prog.Lemmas
 
 variable {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] {S : Sig} {shared : List Ty}
+
+/-- **The owner of a position of a shared array, at one state**: when the stores of the work items of the step
+from the state `st` go to different places (`hu`, the condition of `Prog.RaceFree` at this step without the
+bounds), the value one work item stores at a position inside the array is what the array holds there after the
+step. For a step whose stores are disjoint only from some states; `get_sh_step_of_owner` asks it of every state. -/
+theorem get_sh_step_of_owner_of_nodup (groupSize : Nat) (gdims : List Nat) (params : Env R S.params)
+    (bufs : Bufs R S.bufs) (g : Nat) {d : Nat} {Γ : List Ty} (s : Stmt (stepSig S shared d) Γ)
+    (δ : Env R (counters d)) (st : GroupState R shared S.outs groupSize Γ)
+    (hu : ((List.finRange groupSize).flatMap fun lid =>
+      Write.sharedKeysAll (S := S) (s.writes (stepCtx gdims params bufs g δ st.sh lid.val) st.pv[lid])).Nodup)
+    {τ : Ty} (v : Var shared τ) (p : Nat) (hp : p < (Bufs.get v st.sh).size) (lid : Fin groupSize)
+    (w : Write R (shared ++ S.outs)) (hw : w ∈ s.writes (stepCtx gdims params bufs g δ st.sh lid.val) st.pv[lid])
+    (x : τ.denote R) (hx : Write.at? v p w = some x) :
+    (Bufs.get v ((Prog.step s).eval groupSize gdims params bufs g δ st).sh).get p = x :=
+  Internal.get_sh_step_of_owner_of_nodup groupSize gdims params bufs g s δ st hu v p hp lid w hw x hx
 
 /-- **The owner of a position of a shared array**: in a safe step (`Stmt.StepSafe`), the value that one work item
 stores at a position inside the array is what the array holds there after the step, whatever the other work items
@@ -125,7 +141,8 @@ theorem Prog.Lemmas.stepSafe_of_storeKeys (groupSize : Nat) (gdims : List Nat) (
 
 end Keys
 
-/-- **The launch of a tile program is independent**: a program whose groups of `L` work items each store the
+/-- **The launch of a tile program is independent** (a launch over one axis of `groups` groups, its output `0`): a
+program whose groups of `L` work items each store the
 `w` scalars of the cells `g (L - 1) + lid`, `lid < L - 1`, below `n` (`Kernel.tileKeys`), with race-free steps, is
 independent for every size of the output. The destinations come from the equation of a group, the one the value
 proof states (`Prog.Lemmas.out_eval_share`). -/

@@ -66,7 +66,7 @@ theorem yeeBStep_get (nx ny : Nat) (ax ay : R) (ins : Ins R yeeB.sig.bufs)
     (g : Fin (OutDecl.sizes ins (yeeB.splitDecls bVars))[c.val]) (hg : g.val < nx * ny) :
     ((yeeBStep nx ny ax ay ins).get c)[g]
       = (yeeB.evalAt ((nx : Int), ((ny : Int), (ax, (ay, ())))) (Ins.views yeeB.sig.bufs ins) g.val [nx * ny])[
-          (⟨c.val, ElemKernel.Internal.lt_of_sizes ins bVars (by decide) c⟩ : Fin 3)] :=
+          (⟨c.val, ElemKernel.Lemmas.lt_of_sizes ins bVars (by decide) c⟩ : Fin 3)] :=
   ElemKernel.Lemmas.getElem_runSplitInPlace _ _ _ _ _ _ _ _ c g (by simpa [axesSize] using hg)
 
 end Launch

@@ -20,6 +20,7 @@ public import NumLean.Kernel.Run.IndependentLemmas
 public import NumLean.Kernel.Run.Internal.ElemKernel
 public import NumLean.Kernel.Run.Internal.ElemKernelInPlace
 public import NumLean.Kernel.Run.Internal.ElemSplit
+public import NumLean.Kernel.Run.Internal.ElemSplitValues
 public import NumLean.Kernel.Run.Internal.Group
 public import NumLean.Kernel.Run.Internal.GroupState
 public import NumLean.Kernel.Run.Internal.Layout

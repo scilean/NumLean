@@ -73,11 +73,14 @@ theorem key_of_at? {τ : Ty} (v : Var shared τ) (p : Nat) (w : Write R (shared 
     · cases h
   · cases h
 
-/-- **The owner of a position of a shared array**: in a safe step (`Stmt.StepSafe`), the value one work item
-stores at a position inside the array is what the array holds there after the step. -/
-theorem get_sh_step_of_owner (groupSize : Nat) (gdims : List Nat) (params : Env R S.params) (bufs : Bufs R S.bufs)
-    (g : Nat) {d : Nat} {Γ : List Ty} (s : Stmt (stepSig S shared d) Γ) (δ : Env R (counters d))
-    (st : GroupState R shared S.outs groupSize Γ) (hsafe : Stmt.StepSafe groupSize gdims params bufs g s)
+/-- **The owner of a position of a shared array, at one state**: when the stores of the work items of the step
+from the state `st` go to different places (`hu`), the value one work item stores at a position inside the array
+is what the array holds there after the step. -/
+theorem get_sh_step_of_owner_of_nodup (groupSize : Nat) (gdims : List Nat) (params : Env R S.params)
+    (bufs : Bufs R S.bufs) (g : Nat) {d : Nat} {Γ : List Ty} (s : Stmt (stepSig S shared d) Γ)
+    (δ : Env R (counters d)) (st : GroupState R shared S.outs groupSize Γ)
+    (hu : ((List.finRange groupSize).flatMap fun lid =>
+      Write.sharedKeysAll (S := S) (s.writes (stepCtx gdims params bufs g δ st.sh lid.val) st.pv[lid])).Nodup)
     {τ : Ty} (v : Var shared τ) (p : Nat) (hp : p < (Bufs.get v st.sh).size) (lid : Fin groupSize)
     (w : Write R (shared ++ S.outs)) (hw : w ∈ s.writes (stepCtx gdims params bufs g δ st.sh lid.val) st.pv[lid])
     (x : τ.denote R) (hx : Write.at? v p w = some x) :
@@ -87,13 +90,24 @@ theorem get_sh_step_of_owner (groupSize : Nat) (gdims : List Nat) (params : Env 
       s.writes (stepCtx gdims params bufs g δ st.sh lid.val) st.pv[lid] :=
     List.mem_flatMap.mpr ⟨lid, List.mem_finRange lid, hw⟩
   refine valueAt_of_forall v p _ x (fun w' hw' y hy => ?_) ⟨w, hwl, by rw [hx]; rfl⟩ _
-  have hnd := hsafe δ st.sh st.pv
+  have hnd := hu
   simp only [Write.sharedKeysAll, ← List.filterMap_flatMap] at hnd
   have e := eq_of_filterMap_nodup _ _ hnd hw' hwl (key_of_at? v p w' y hy) (key_of_at? v p w x hx)
   subst e
   rw [hx] at hy
   exact (Option.some.inj hy).symm
 
+/-- **The owner of a position of a shared array**: in a safe step (`Stmt.StepSafe`, the stores go to different
+places from every state), the value one work item stores at a position inside the array is what the array holds
+there after the step. -/
+theorem get_sh_step_of_owner (groupSize : Nat) (gdims : List Nat) (params : Env R S.params) (bufs : Bufs R S.bufs)
+    (g : Nat) {d : Nat} {Γ : List Ty} (s : Stmt (stepSig S shared d) Γ) (δ : Env R (counters d))
+    (st : GroupState R shared S.outs groupSize Γ) (hsafe : Stmt.StepSafe groupSize gdims params bufs g s)
+    {τ : Ty} (v : Var shared τ) (p : Nat) (hp : p < (Bufs.get v st.sh).size) (lid : Fin groupSize)
+    (w : Write R (shared ++ S.outs)) (hw : w ∈ s.writes (stepCtx gdims params bufs g δ st.sh lid.val) st.pv[lid])
+    (x : τ.denote R) (hx : Write.at? v p w = some x) :
+    (Bufs.get v ((Prog.step s).eval groupSize gdims params bufs g δ st).sh).get p = x :=
+  get_sh_step_of_owner_of_nodup groupSize gdims params bufs g s δ st (hsafe δ st.sh st.pv) v p hp lid w hw x hx
 
 /-- **Compute, share, use**: three steps of a group. In the first every work item computes its private
 variables (`ρ lid`) and stores nothing; in the second it stores `W lid` (a safe step, no store to an output) and

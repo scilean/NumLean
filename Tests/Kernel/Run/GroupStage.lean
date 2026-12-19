@@ -303,8 +303,8 @@ theorem stageG_group (L : Nat) (n : Int) (h τ : R) (u : BufView R .real) (group
     · simp [Write.at?, shW, Var.split, Var.castTo?]
     · exact NumLean.KernelLang.Expr.Lemmas.vcomp_vec _ ⟨k, hk⟩
   · exact List.nil_append _
-/-- The number of groups of `L` work items over `n` cells, `L - 1` cells each. -/
 
+/-- The cell `i < n` is the cell `i % (L - 1)` of the group `i / (L - 1)`, one of the groups of the launch. -/
 theorem mem_group_of_cell (L n : Nat) (hL : 2 ≤ L) (i : Nat) (hi : i < n) :
     i / (L - 1) < groupCount L n ∧ i % (L - 1) < L - 1 ∧ i = i / (L - 1) * (L - 1) + i % (L - 1) := by
   have hK : 0 < L - 1 := by omega
@@ -362,10 +362,11 @@ theorem stageG_value (L : Nat) (hL : 2 ≤ L) (n : Nat) (h τ : R) (ins : Ins R 
   have hJ : (((d / 3 / (L - 1) : Nat) : Int) * ((L : Int) - 1) + ((d / 3 % (L - 1) : Nat) : Int)) = ((d / 3 : Nat) : Int) := by
     have e : ((L - 1 : Nat) : Int) = (L : Int) - 1 := by omega
     rw [← e]; exact_mod_cast hi.symm
-  unfold Kernel.outStores Kernel.stores
-  refine List.mem_flatMap.mpr ⟨oW (3 * ((d / 3 : Nat) : Int) + ((d % 3 : Nat) : Int))
-      ((stageCell (n : Int) h τ (Ins.views [Ty.real] ins).1 ((d / 3 : Nat) : Int))[d % 3]'(Nat.mod_lt _ (by decide))),
-    List.mem_flatMap.mpr ⟨d / 3 / (L - 1), List.mem_range.mpr hg, ?_⟩, ?_⟩
+  refine Kernel.Lemmas.mem_outStores_of_group (stageG L) _ _ [groupCount L n] 0 (d / 3 / (L - 1))
+    (by simpa [axesSize] using hg)
+    (oW (3 * ((d / 3 : Nat) : Int) + ((d % 3 : Nat) : Int))
+      ((stageCell (n : Int) h τ (Ins.views [Ty.real] ins).1 ((d / 3 : Nat) : Int))[d % 3]'(Nat.mod_lt _ (by decide))))
+    ?_ _ ?_
   · show _ ∈ (stageG L).evalGroup (R := R) ((n : Int), (h, (τ, ()))) (Ins.views [Ty.real] ins) [groupCount L n] _
     rw [stageG_group]
     refine List.mem_flatMap.mpr ⟨⟨d / 3 % (L - 1), by omega⟩, List.mem_finRange _, ?_⟩
@@ -380,6 +381,7 @@ theorem stageG_value (L : Nat) (hL : 2 ≤ L) (n : Nat) (h τ : R) (ins : Ins R 
     · simp only [hK, Nat.cast_ofNat]; exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
   · simp only [oW, Write.scalarsAt, Var.idx, ite_true, List.mem_singleton, Prod.mk.injEq, and_true]
     omega
+
 /-- The stage by the work-group program: `n` cells of three scalars, groups of `L` work items. The independence is
 `stageG_independent`, so no hypothesis is left to the caller. -/
 def stageRun (L n : Nat) (h τ : R) (ins : Ins R [Ty.real]) : Tensor R (Fin (n * 3)) :=
