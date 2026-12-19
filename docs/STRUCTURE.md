@@ -73,6 +73,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
   - `Kernel/Machine.lean`: Machine: a kernel on machine integers
   - `Kernel/Map.lean`: Element-wise maps and their reductions, each as one launch
   - `Kernel/Model.lean`: Scalar model bundles
+  - `Kernel/ModelProc.lean`: Kernel procedures specified at a model: `KProcM`
   - `Kernel/Notation.lean`: Notation: `kernel%` and `kernel_fn`
   - `Kernel/OfFn.lean`: `Tensor.ofFnK`: `Tensor.ofFn` as one kernel launch
   - `Kernel/Ops.lean`: Ops: the operations of NumLean's tensor classes, written with kernels
@@ -166,6 +167,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Kernel/IR/Index.lean`: Multi-indices, as derived forms
     - `Kernel/IR/Interval.lean`: Intervals of integers
     - `Kernel/IR/KFun.lean`: Kernel functions and primitives
+    - `Kernel/IR/KProc.lean`: Kernel procedures: kernel functions with buffer arguments and several results
     - `Kernel/IR/Loads.lean`: The loads of an expression and of a statement
     - `Kernel/IR/Matrix.lean`: Vectors and matrices: the terms the kernel notation is made of
     - `Kernel/IR/OwnLoads.lean`: A buffer that a kernel reads at its own element only
@@ -228,7 +230,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Kernel/Notation/Delab.lean`: Printing the IR in the kernel notation
     - `Kernel/Notation/Kernel.lean`: `kernel%` and `kernel_fn`
     - `Kernel/Notation/Syntax.lean`: The `kernel%` syntax
-    - `Kernel/Notation/Internal/`: tier 3, 2 files
+    - `Kernel/Notation/Internal/`: tier 3, 3 files
   - `Kernel/OfFn/`: `Tensor.ofFnK`: `Tensor.ofFn` as one kernel launch
     - `Kernel/OfFn/Compile.lean`: The `compile_ofFn` tactic
     - `Kernel/OfFn/Internal/`: tier 3, 4 files

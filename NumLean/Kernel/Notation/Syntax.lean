@@ -277,7 +277,22 @@ everything a kernel body may have (`let`, `let mut`, loops, branches, calls of o
 
 It also declares `@[kernel_eval] theorem rayleigh.spec_apply (A v) : rayleigh.spec (A, v, ()) = …` (the
 specification at its arguments, for `simp only [kernel_eval]` after `vcgen`), in the model named `R` (and `Rt`), as
-in `spec`. With an argument or a static binder named `R` or `Rt` (it would clash with the model), it does not. -/
+in `spec`. With an argument or a static binder named `R` or `Rt` (it would clash with the model), it does not.
+
+**Buffers and several results** (`docs/design/kernel-functions.md`): `kernel_fn cell3 [u] (j : int) : real[3]`
+reads the input buffer `u` (reals; `[u : int]` for another type) and `kernel_fn faces (a b c : real[m]) :
+(real[m], real[m])` has two results; either declares a kernel procedure (`KProc [.real] [.int] [.vec 3]`,
+`IR/KProc.lean`), whose `spec` takes the views of the buffers (`u : BufView R .real`, read with `u.read k`) and is
+the tuple of the results, `return (e₁, e₂)` in `impl`. `correct` proves
+`∀ c ρ bs xs ds, (impl bs xs ds).eval c ρ = ds.setAll ρ (spec (bs.views c.bufs) (xs.vals ρ))`. A call has the
+buffers first, names of buffers of the kernel or of the function around: `cell3(u, j)` (one result, also in an
+expression) and `let (x, y) := faces(a, b, c)` (several). `spec_apply` takes the buffers and the arguments as
+tuples, `f.spec (u, ()) (j, ())`.
+
+**Function arguments**: a static binder may be a kernel function, `{p : KFun [.vec 3] .real}`, called as `p(U)`;
+its instance is a Lean application, `def g := f (p := q)`. **At a model**: `kernel_fn f … at RealModelOps where`
+states `spec` and `correct` at the models `[RealModelOps R Rs]` (`KProcM`, `Kernel/ModelProc.lean`), so that the
+specification may be a function of code generic in the model. -/
 
 syntax kfnField := ident " := "
 /-- The buffer arguments of a kernel function: `[u, v : real[3]]` (reals unless a type is given). -/

@@ -13,12 +13,15 @@ public meta import Lean
 /-!
 # `kernel%` and `kernel_fn`
 
-The two entry points of the kernel notation:
+The entry points of the kernel notation:
 
 * `kernel% (params) [buffers] : type => body` is a term of type `ElemKernel out`, and
   `kernel% (params) [buffers] -> [outputs] … => body` a term of type `Kernel` (a program with stores);
 * `kernel_fn name {static} [buffers] (args) : type where spec := … impl := … correct := …` declares a `KFun`, or a
-  `KProc` when it has buffers or several results.
+  `KProc` when it has buffers or several results, or a `KProcM` with `at RealModelOps`;
+* `kernel_frag name (params) [buffers] => statements` declares a fragment, which `splice% name(…)` puts in a body
+  (`Internal/Fragment.lean`; every elaborator here splices first);
+* `kernel_expr% (x : τ) … : σ => e` is a Lean function of IR expressions, for `ir%(t : σ)(…)`.
 
 What can be written in them is in `Notation/Syntax.lean` (the grammar and its documentation). The front end that
 produces the IR is in `Notation/Internal/`.
