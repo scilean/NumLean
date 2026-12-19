@@ -15,6 +15,7 @@ Triples about statements built from the IR, proved with Lean's `vcgen` and the s
 * straight-line code: `vcgen` chains the specifications and leaves one equation;
 * a loop: `acc := 0; for k in [0:n] do acc := acc + k` leaves `n (n - 1) / 2` in `acc`. The invariant is given
   after `invariants`; what is left is linear arithmetic;
+* a body with a loop and a branch (`count_below`): the invariant after `invariants`, both branches walked;
 * a staged loop of stores, and from its triple to `Stmt.writes` (`Stmt.Lemmas.of_triple`);
 * a per-element kernel that calls a kernel function: `vcgen` takes the call by its specification, and
   `simp only [kernel_eval]` leaves the value in the model (`twiceK.spec_apply`, declared by `kernel_fn`); from the
@@ -79,6 +80,20 @@ theorem staged_stores_writes (n : Nat) (c : Ctx R { params := [], bufs := [], ou
 info: 'NumLean.Tests.KernelLang.Vcgen.staged_stores_writes' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms staged_stores_writes
+
+/-- A body with a loop and a branch: `let mut acc := 0; for k in [0:n] do (if k < m then acc := acc + 1); return
+acc` returns `min n m` (`0 ≤ n`, `0 ≤ m`). `vcgen` walks both branches under the undecided condition `k < m`. -/
+theorem count_below (n m : Int) (hn : 0 ≤ n) (hm : 0 ≤ m) (c : Ctx R { params := [], bufs := [] }) :
+    Triple (Body.At.mk (c := c) (.letMut (.litInt 0)
+        (.seq (.forRange (.litInt 0) (.litInt n)
+            (.ite (.icmp .lt (.var .here) (.litInt m))
+              (.assign (.there .here) (.ibin .add (.var (.there .here)) (.litInt 1))) .skip))
+          (.ret (.var .here))) : Body _ [] .int))
+      (fun _ => True) (fun v _ => v = min n m) eposts := by
+  vcgen invariants
+  | inv1 => fun l h i σ => l = 0 ∧ h = n ∧ 0 ≤ i ∧ i ≤ max 0 h ∧ σ.ρ.1 = min i m
+  all_goals simp only [kernel_eval, decide_eq_true_eq, decide_eq_false_iff_not] at *
+  all_goals omega
 
 /-- `x + x`, as a kernel function. -/
 kernel_fn twiceK (x : real) : real where
