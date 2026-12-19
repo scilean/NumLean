@@ -93,9 +93,15 @@ def localName (sc : Scope) (v : Lean.Expr) : Option Ident :=
 def posName (pre : String) (v : Lean.Expr) : Option Ident :=
   (varIdx? v).map fun i => mkIdent (Name.mkSimple (pre ++ subscript i))
 
+/-- A term printed as Lean prints it, without the kernel notation: the fallback of a tree the notation does not
+cover (a destination that is a free variable, an implementation applied to its arguments), which the delaborators
+of the kernel notation would otherwise be asked to print again. -/
+def delabRaw (e : Lean.Expr) : MetaM Term :=
+  withOptions (fun o => o.setBool `pp.kernelIR false) (PrettyPrinter.delab e)
+
 /-- A Lean term inside the kernel notation. -/
 def lean (e : Lean.Expr) : MetaM (TSyntax `kexpr) := do
-  let t ← PrettyPrinter.delab e
+  let t ← delabRaw e
   `(kexpr| ↑($t))
 
 /-- The literal of a `Nat` or an `Int`, when it is one. -/
@@ -288,7 +294,7 @@ mutual
 /-- The statements of `s` in the kernel notation. -/
 partial def stmts (sc : Scope) (s : Lean.Expr) : MetaM (Array (TSyntax `kstmt)) := do
   let fallback : MetaM (Array (TSyntax `kstmt)) := do
-    let t ← PrettyPrinter.delab s
+    let t ← delabRaw s
     let x := mkIdent `stmt
     return #[← `(kstmt| $x:ident := ↑($t))]
   match s.getAppFnArgs with
@@ -353,7 +359,7 @@ partial def body (sc : Scope) (b : Lean.Expr) : MetaM (Array (TSyntax `kstmt)) :
       | none => return #[← `(kstmt| let $x := $(← expr sc e))] ++ (← body sc' rest)
     | _ => return #[← `(kstmt| let $x := $(← expr sc e))] ++ (← body sc' rest)
   | _ =>
-    let t ← PrettyPrinter.delab b
+    let t ← delabRaw b
     let x := mkIdent `body
     return #[← `(kstmt| $x:ident := ↑($t))]
 

@@ -108,6 +108,7 @@ public import Tests.Kernel.IR.Examples
 public import Tests.Kernel.IR.PublicImports
 public import Tests.Kernel.IR.SubstAt
 public import Tests.Kernel.IR.SubstAtOf
+public import Tests.Kernel.IR.KProc
 public import Tests.Kernel.IR.Vcgen
 public import Tests.Kernel.IR.VcgenEuler
 public import Tests.Kernel.IR.VcgenEulerFns

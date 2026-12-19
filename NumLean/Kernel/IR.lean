@@ -31,6 +31,8 @@ public import NumLean.Kernel.IR.Interval
 public import NumLean.Kernel.IR.IntervalLemmas
 public import NumLean.Kernel.IR.KFun
 public import NumLean.Kernel.IR.KFunLemmas
+public import NumLean.Kernel.IR.KProc
+public import NumLean.Kernel.IR.KProcLemmas
 public import NumLean.Kernel.IR.KernelEvalLemmas
 public import NumLean.Kernel.IR.Loads
 public import NumLean.Kernel.IR.LoadsLemmas
@@ -100,6 +102,7 @@ Tools on the trees:
 * `Subst`: substitution, how a tree is placed in another signature (`Expr.subst`, `Body.toStore`);
 * `Loads`: propositions about every load a tree performs (`Expr.Loads`, `Stmt.Loads`);
 * `KFun`: kernel functions, a specification with an implementation in the language and a proof (`KFun`);
+* `KProc`: kernel procedures, kernel functions with buffer arguments and several results (`KProc`, `VarList`);
 * `WP`: Hoare triples about statements for the tactic `vcgen`;
 * `Uses`: lists read off a tree (`Expr.dimUses`, `Expr.userPrims`, `Stmt.storesTo`).
 

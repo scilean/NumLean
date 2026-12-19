@@ -6,6 +6,7 @@ module
 
 public import NumLean.Kernel.IR.WP
 public import NumLean.Kernel.IR.Internal.WP
+public import NumLean.Kernel.IR.KProcLemmas
 
 /-!
 # The specifications of the statements and the bodies, for `vcgen`
@@ -21,6 +22,8 @@ proof is in `IR/Internal/WP.lean`), `spec_seqOf_ofFn` (a staged loop).
 **The call of a kernel function** (`KFun.Lemmas.spec_impl`): the destination gets `f.spec` of the values of the
 arguments (from `KFun.correct`), for every kernel function: `vcgen` never looks at an implementation. The rules
 `vcgen` applies are `spec_impl₀` … `spec_impl₁₂`, by the number of arguments (a bug of Lean, see `spec_impl`).
+The call of a kernel procedure (`IR/KProc.lean`: buffers as arguments, several results) is one rule,
+`KProc.Lemmas.spec_impl`, for every arity.
 
 **Named values.** A `let` and a call give their value a name: `∀ x, x = e.eval c σ.ρ → …`, and the locals after
 them are `(x, …)`. `vcgen` introduces `x` and its equation as hypotheses. Without the names, the locals after `n`
@@ -388,6 +391,25 @@ theorem spec_impl_named {args : List Ty} {ret : Ty} (f : KFun args ret) (xs : Va
   spec_impl_named f xs d
 
 end KFun.Lemmas
+
+namespace KProc.Lemmas
+
+variable {Q : Unit → StAt R S Γ → Prop}
+
+/-- **The call of a kernel procedure** (`IR/KProc.lean`), for every number of buffers, arguments and results: the
+results `ds` get `f.spec` of the views of the buffers and the values of the arguments (`KProc.correct`), named `ys`
+with their equation. One rule serves every arity because the lists are `VarList`s and the named results have the
+type `KProc.Results R rets`, neither of them a reducible definition (see `KFun.Lemmas.spec_impl`). -/
+@[spec] theorem spec_impl {bufs args rets : List Ty} (f : KProc bufs args rets) (bs : VarList S.bufs bufs)
+    (xs : VarList Γ args) (ds : VarList Γ rets) :
+    Triple (Stmt.At.mk (c := c) (f.impl bs xs ds))
+      (fun σ => ∀ ys : KProc.Results R rets, ys = f.spec (bs.views c.bufs) (xs.vals σ.ρ) →
+        Q () ⟨ds.setAll σ.ρ ys, σ.ws ++ (f.impl bs xs ds).writes c σ.ρ⟩) Q eposts :=
+  Triple.iff.mpr fun σ h => by
+    rw [Stmt.Lemmas.wp_eq, f.correct]
+    exact h _ rfl
+
+end KProc.Lemmas
 
 /-- **The output element of a work item from a triple about the body**: if, in the context of the work item, the
 body returns `x` (from no locals), then so does `ElemKernel.evalAt`. -/
