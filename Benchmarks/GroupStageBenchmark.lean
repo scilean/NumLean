@@ -14,7 +14,7 @@ command line (so the kernel `stageG L` is made at run time):
 |---------|--------------------------------------------------------------------------------------------|
 | `group` | `stageRun L n`: `(stageG L).runNew`, a new kernel object at every call                     |
 | `memo`  | `stageRunMemo L n`: `(Kernel.memo stageG L).runNew`, one kernel object per process and `L`   |
-| `elem`  | `stageK.runFlat`: the per-element stage (each face computed twice), a constant kernel        |
+| `elem`  | `stageK.runFlat … kElem`: the per-element stage (each face computed twice), built once       |
 
 `groupStageBenchmark L n₁ n₂ …` prints `row L n ns_per_call ns_per_cell`: the minimum over 5 trials of the time of
 one call, a trial making calls until 50 ms have passed (at least one); a call reads one scalar of its output. The calls
@@ -28,6 +28,9 @@ namespace Benchmarks.GroupStageBenchmark
 /-- The input of `n` cells. -/
 def input (n : Nat) : Ins Float64 [Ty.real] :=
   (v64 (Array.ofFn fun i : Fin (3 * n) => Util.g64 5 i.val), ())
+
+/-- The per-element kernel, built once (so `elem` measures the launch, not the making of the kernel). -/
+def kElem : Kernel := stageK.toKernel
 
 /-- The checksum of the scalars of an output. -/
 def checksum (x : Array Float64) : UInt64 := x.foldl (fun a v => a * 31 + v.toBits) 7
@@ -59,7 +62,7 @@ def main (args : List String) : IO Unit := do
     let tau (c : Nat) : Float64 := 0.01 + Float.ofNat (c % 7) * 1e-9
     let group := fun c => stageRun L n h (tau c) ins
     let memo := fun c => stageRunMemo L n h (tau c) ins
-    let elem := fun c => (stageK.runFlat ((n : Int), (h, (tau c, ()))) ins [n] : Tensor Float64 (Fin (n * 3)))
+    let elem := fun c => (stageK.runFlat ((n : Int), (h, (tau c, ()))) ins [n] kElem rfl : Tensor Float64 (Fin (n * 3)))
     let ref := checksum (elem 0).data.toArray
     IO.eprintln s!"guard {n} group {checksum (group 0).data.toArray == ref} memo {checksum (memo 0).data.toArray == ref}"
     let one (f : Nat → Tensor Float64 (Fin (n * 3))) : Nat → Float64 := fun c =>

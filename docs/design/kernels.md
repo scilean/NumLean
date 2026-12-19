@@ -239,7 +239,8 @@ C at 1 thread) and proved its independence, but not its value: the only route to
   the shared reads loaded three times).
 * **A kernel of a family, launched in O(1)**: `Kernel.memo fam a` (already there) keys the memo by the family and
   its argument, so `(Kernel.memo stageG L).runNew …` is the launch of `stageG L` that does not walk the kernel at
-  every call (30 µs against 0.69 ms at 256 cells, `Benchmarks/GroupStageBenchmark.lean`, indicative); it is reducible,
+  every call (7.8 µs against 132 µs at 256 cells, 17×, at 1 thread and a load below half the cores,
+  `Benchmarks/GroupStageBenchmark.lean`: within the budget of 50 µs a launch); it is reducible,
   so the proof of `stageG L` is the proof of the launch. No `Kernel.prepare`: the memo already is the prepared
   kernel, keyed by the family and its argument.
 
@@ -331,9 +332,13 @@ by `Tests/Kernel/Host/Fallbacks.lean`).
   * the read `(⊞ k => g k)[t]` of a builder over `Fin m` at a `t : FinHTuple h(m)` has no `simp` lemma.
   * work-group programs: group-uniform private variables are lowered as per-item arrays (SciLeanAMR 27, a change of
     the trusted lowering with a uniformity analysis); the reduced stage of `Tests/Kernel/Run/GroupStage.lean` runs with
-    bounds tests (periodic indices `(j - 2 + 2n) % n` have no bound) and was 1.4–1.6× its per-element form at `10^6`
-    cells under load; the value lemma covers the shape *compute, share, use*, not programs with loops of the group
-    around steps (a `WP` for `Prog`); `ElemKernel.runSplit` splits elements of reals only (not of small arrays).
+    bounds tests (periodic indices `(j - 2 + 2n) % n` have no bound) and is **1.66× its per-element form at `10^6`
+    cells** (28.6 ms against 17.2 ms at 1 thread, load below half the cores): it misses the budget of 1.2×, so on the
+    host the reduced K5 shape is slower than computing each face twice; the value lemma covers the shape *compute, share, use*, not programs with loops of the group
+    around steps (a `WP` for `Prog`); `ElemKernel.runSplit` splits elements of reals only (not of small arrays); the
+    half step of `B` of `Tests/Kernel/Run/ElemSplit.lean` runs with bounds tests, its three-output launch and each of
+    its one-output forms alike (the neighbours `select(j + 1 < ny, j + 1, 0)`, `i * ny + jn` with `i = gid / ny` have
+    no bound), so `Benchmarks/ElemSplitBenchmark.lean` compares two launches with bounds tests.
 * **`Ty.width` and `Ty.outWidth`** are two widths of an element type; one should go.
 * **The 32-bit index text** computes an index with the wrap of the semantics and is not vectorised; the host runs the
   64-bit text (`docs/performance/host.md`, "The integers of the C").

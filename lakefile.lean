@@ -195,6 +195,10 @@ lean_exe groupStageBenchmark where
   root := `Benchmarks.GroupStageBenchmark
   supportInterpreter := true
 
+lean_exe elemSplitBenchmark where
+  root := `Benchmarks.ElemSplitBenchmark
+  supportInterpreter := true
+
 lean_exe gemmBatchConjBenchmark where
   root := `Benchmarks.GemmBatchConjBenchmark
   supportInterpreter := true
