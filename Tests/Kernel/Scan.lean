@@ -114,8 +114,9 @@ def vecCase32 (k : ScanKind) (n : Nat) : IO Unit := do
   check (((List.finRange n).map fun i => y[i].toFloat.toBits) == ref.map Float.toBits) s!"vector f32 {repr k} n = {n}"
 
 /-- A hash of the bits of the scans of data that round: a vector of `70001` entries, the columns of a `300 x 301`
-matrix, inclusive and exclusive. -/
-def hashes : String := Id.run do
+matrix, inclusive and exclusive. A function of `()`, never extracted: as a constant the module would compute it when
+it is initialized, in every process of the test program. -/
+@[never_extract, noinline] def hashes (_ : Unit) : String := Id.run do
   let n := 70001
   let x : Float^[n] := Tensor.ofFn fun i => rval i.val
   let mut out := #[]
@@ -154,7 +155,7 @@ def sumMatCase (m n : Nat) : IO Unit := do
   check ((A.sum - s).abs ≤ 2 * (m * n).toFloat * 2.3e-16 * a + 1e-300) s!"sum {m}x{n}: {A.sum} against {s}"
 
 /-- The child process of the thread test: prints `hashes`. -/
-public def child (_mode : String) : IO Unit := IO.println hashes
+public def child (_mode : String) : IO Unit := IO.println (hashes ())
 
 /-- The hashes of a child process with `NUMLEAN_THREADS = t`. -/
 def childHashes (t : Nat) : IO String := do
@@ -166,14 +167,14 @@ def childHashes (t : Nat) : IO String := do
 
 def run : IO Unit := do
   for k in [ScanKind.inclusive, .exclusive] do
-    for n in [0, 1, 2, 15, 16, 17, 31, 255, 256, 257, 1000, 4096, 4097, 65537, 70000] do
+    for n in [0, 1, 2, 3, 4, 5, 15, 16, 17, 31, 63, 64, 65, 255, 256, 257, 1000, 4096, 4097, 65537, 70000] do
       vecCase k n
     for n in [1, 16, 17, 4097] do vecCase32 k n
     for (m, n) in [(1, 1), (3, 17), (17, 3), (5, 300), (300, 5), (40, 41)] do matCase k m n
     for (a, b, c) in [(2, 3, 4), (3, 33, 2), (1, 300, 3)] do midCase k a b c
   for n in [1000, 2 ^ 18 - 1, 2 ^ 18, 2 ^ 18 + 1, 2 ^ 18 + 4095, 2 ^ 20 + 3] do sumCase n
   for (m, n) in [(512, 512), (511, 513), (3, 100000)] do sumMatCase m n
-  let here := hashes
+  let here := hashes ()
   for t in [1, 3] do
     let h ← childHashes t
     check (h == here) s!"scan with {t} threads: {h} against {here}"

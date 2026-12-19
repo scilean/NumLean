@@ -16,11 +16,14 @@ public import NumLean.Kernel.Ops.Internal.Gemm
 public import NumLean.Kernel.Ops.Internal.Gemv
 public import NumLean.Kernel.Ops.Internal.Ger
 public import NumLean.Kernel.Ops.Internal.Reduce
+public import NumLean.Kernel.Ops.Internal.ReduceBlocks
 public import NumLean.Kernel.Ops.Internal.ScatterAdd
 public import NumLean.Kernel.Ops.Internal.ScatterAdd.Plan
 public import NumLean.Kernel.Ops.Internal.Update
 public import NumLean.Kernel.Ops.Internal.UpdateImpl
 public import NumLean.Kernel.Ops.Reduce
+public import NumLean.Kernel.Ops.ReduceBlocks
+public import NumLean.Kernel.Ops.ReduceBlocksLemmas
 public import NumLean.Kernel.Ops.ReduceDense
 public import NumLean.Kernel.Ops.ReduceDenseLemmas
 public import NumLean.Kernel.Ops.ReduceLemmas
@@ -98,7 +101,8 @@ The classes are `TensorRingOps` (`Interface/TensorAlgebra.lean`, the first eleve
   `GemmTiles.lean`: the product by the tiles of a CPU.
   `DeviceTune.lean`: the numbers a device backend tunes (`DeviceTune`).
 * `Gemv.lean`, `Ger.lean`: the matrix-vector product and the rank-one update.
-* `Reduce.lean`, `ReduceDense.lean`: the sum and the dot product.
+* `Reduce.lean`, `ReduceDense.lean`, `ReduceBlocks.lean`: the sum and the dot product (`ReduceBlocks.lean`: those of the
+  host, threaded over blocks of `4096` from `2^18` entries).
 * `ScatterAdd.lean`, `ScatterAdd/Plan.lean`: the ordered scatter-add and its plan.
 * A lemma file (`UpdateLemmas.lean`, …) next to each file: the theorems, in the namespace `Ops.Lemmas`.
   `Internal/`: their proofs, in the namespace `Ops.Internal`, the run-time bodies and the forms `…Ref`.

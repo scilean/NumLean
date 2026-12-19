@@ -107,24 +107,36 @@ def blockDots {n m : Nat} (N xo yo : Nat) (hx : xo + N ≤ n) (hy : yo + N ≤ m
 def foldSums {G : Nat} (p : R^[G]) : R^[1] :=
   Tensor.ofFnK fun _ => Fin.foldl G (fun acc u => acc + p[u]) 0
 
+/-- **The blocked sum** of the `shape.numel` entries of `xs` from the offset of `xmap`: the fold of the partial sums of
+the blocks. A function of its own (`noinline`), so that a caller of `sumByBlocksDense` below `Blocks.min` does not
+carry the arguments of the launches (`Tests/Kernel/Host/CallerIR.lean`). -/
+@[noinline, jit_unfold]
+def sumBlocked {q : Rank} {shape : Shape q} {n : Nat} (xs : @& R^[n]) (xmap : @& Layout shape h(n))
+    (h : Blocks.worth xmap = true) : R^[1] :=
+  foldSums (blockSums shape.numel (xmap.offset.toScalar : Nat) (Blocks.Lemmas.worth_bound xmap h) xs)
+
+/-- **The blocked dot product** of the `shape.numel` entries of `xs` and `ys` from the offsets of `xmap` and `ymap`.
+A function of its own, as `sumBlocked`. -/
+@[noinline, jit_unfold]
+def dotBlocked {q : Rank} {shape : Shape q} {n m : Nat} (xs : @& R^[n]) (xmap : @& Layout shape h(n)) (ys : @& R^[m])
+    (ymap : @& Layout shape h(m)) (h : Blocks.worth xmap = true ∧ Blocks.worth ymap = true) : R^[1] :=
+  foldSums (blockDots shape.numel (xmap.offset.toScalar : Nat) (ymap.offset.toScalar : Nat)
+    (Blocks.Lemmas.worth_bound xmap h.1) (Blocks.Lemmas.worth_bound ymap h.2) xs ys)
+
 /-- **The sum of the entries of a layout on the host**: for a row-major layout of at least `Blocks.min` entries the
-fold of the partial sums of the blocks (threaded, the same bits at every thread count); otherwise
+fold of the partial sums of the blocks (`sumBlocked`, threaded, the same bits at every thread count); otherwise
 `sumByChunksDense`. What the host specification's `tensorSum` takes. -/
 @[inline, jit_unfold]
 def sumByBlocksDense {q : Rank} {shape : Shape q} {n : Nat} (xs : R^[n]) (xmap : Layout shape h(n)) : R^[1] :=
-  if h : Blocks.worth xmap = true then
-    foldSums (blockSums shape.numel (xmap.offset.toScalar : Nat) (Blocks.Lemmas.worth_bound xmap h) xs)
-  else sumByChunksDense xs xmap
+  if h : Blocks.worth xmap = true then sumBlocked xs xmap h else sumByChunksDense xs xmap
 
 /-- **The dot product of the entries of two layouts on the host**: for two row-major layouts of at least
-`Blocks.min` entries the fold of the partial dot products of the blocks; otherwise `dotByChunksDense`. What the
-host specification's `tensorDot` takes. -/
+`Blocks.min` entries the fold of the partial dot products of the blocks (`dotBlocked`); otherwise
+`dotByChunksDense`. What the host specification's `tensorDot` takes. -/
 @[inline, jit_unfold]
 def dotByBlocksDense {q : Rank} {shape : Shape q} {n m : Nat} (xs : R^[n]) (xmap : Layout shape h(n)) (ys : R^[m])
     (ymap : Layout shape h(m)) : R^[1] :=
-  if h : Blocks.worth xmap = true ∧ Blocks.worth ymap = true then
-    foldSums (blockDots shape.numel (xmap.offset.toScalar : Nat) (ymap.offset.toScalar : Nat)
-      (Blocks.Lemmas.worth_bound xmap h.1) (Blocks.Lemmas.worth_bound ymap h.2) xs ys)
+  if h : Blocks.worth xmap = true ∧ Blocks.worth ymap = true then dotBlocked xs xmap ys ymap h
   else dotByChunksDense xs xmap ys ymap
 
 end NumLean.KernelLang.Ops

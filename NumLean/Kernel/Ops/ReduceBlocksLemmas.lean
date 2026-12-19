@@ -33,7 +33,7 @@ variable {Rs : Type} {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps ℝ 
 /-- **Over `ℝ`, `sumByBlocksDense` is NumLean's `tensorSum`.** -/
 theorem sumByBlocksDense_eq_tensorSum {q : Rank} {shape : Shape q} {n : Nat} (xs : ℝ^[n]) (xmap : Layout shape h(n)) :
     (sumByBlocksDense xs xmap)[(0 : Fin 1)] = TensorRingOps.tensorSum (Ks := Rs) xs xmap := by
-  unfold sumByBlocksDense
+  unfold sumByBlocksDense sumBlocked
   split
   · rename_i h
     rw [sumByBlocks_real xs xmap h, TensorRingOps.tensorSum_eq_sum]
@@ -44,7 +44,7 @@ theorem sumByBlocksDense_eq_tensorSum {q : Rank} {shape : Shape q} {n : Nat} (xs
 theorem dotByBlocksDense_eq_tensorDot (hstar : ∀ x : ℝ, star x = x) {q : Rank} {shape : Shape q} {n m : Nat}
     (xs : ℝ^[n]) (xmap : Layout shape h(n)) (ys : ℝ^[m]) (ymap : Layout shape h(m)) :
     (dotByBlocksDense xs xmap ys ymap)[(0 : Fin 1)] = TensorRingOps.tensorDot (Ks := Rs) xs xmap ys ymap := by
-  unfold dotByBlocksDense
+  unfold dotByBlocksDense dotBlocked
   split
   · rename_i h
     rw [dotByBlocks_real xs xmap ys ymap h.1 h.2, TensorRingOps.tensorDot_eq_sum]
@@ -71,7 +71,7 @@ theorem sumByBlocksDense_error_le (h0 : AddZeroExact R) {q : Rank} {shape : Shap
     let x := fun j : FinHTuple shape => toReal (xs.atLayout xmap j)
     ROps.IsFinite s → Rounding.GammaValid u (N - 1) →
     |toReal s - ∑ j : FinHTuple shape, x j| ≤ γ (N - 1) * ∑ j : FinHTuple shape, |x j| := by
-  unfold sumByBlocksDense
+  unfold sumByBlocksDense sumBlocked
   split
   · rename_i h
     exact sumByBlocks_error_le xs xmap h
@@ -90,7 +90,7 @@ theorem dotByBlocksDense_error_le (h0 : AddZeroExact R) {q : Rank} {shape : Shap
     ROps.IsFinite s → Rounding.GammaValid u N →
     |toReal s - ∑ j : FinHTuple shape, p j| ≤
       γ N * ∑ j : FinHTuple shape, |p j| + Rounding.loopUnderflow u η N := by
-  unfold dotByBlocksDense
+  unfold dotByBlocksDense dotBlocked
   split
   · rename_i h
     exact dotByBlocks_error_le xs xmap ys ymap h.1 h.2

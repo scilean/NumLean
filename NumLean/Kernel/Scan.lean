@@ -32,8 +32,8 @@ vector `b = h()`; any permutation of the axes of any tensor is a layout (`Index/
 
 **The order of the additions is part of the definition** (`docs/design/scan.md`): blocks of `4` entries of the
 summed index; the block sums are folds of their entries; the offsets of the blocks are the exclusive scan of the
-block sums by the same algorithm one level down; an entry is the fold of the entries of its block before it, from
-the offset of its block. Every grouping depends on the sizes only, so the bits do not depend on the threads.
+block sums by the same algorithm one level down; an entry is four steps from the offset of its block, adding the
+entries of its block before it (or up to it) and `0` for the others. Every grouping depends on the sizes only, so the bits do not depend on the threads.
 
 * `Tensor.ScanKind`: `inclusive`, `exclusive`;
 * `Tensor.Scan.blockSums x`, `Scan.blocks e x O`, `Scan.blocks0 e x`: the launches of one level (`Tensor.ofFnK`), on a
@@ -73,7 +73,7 @@ def ScanKind.extra : ScanKind → Nat
 
 namespace Scan
 
-/-- The number of blocks of `16` entries of `S` entries, the last one shorter: `⌈S / 16⌉`. -/
+/-- The number of blocks of `4` entries of `S` entries, the last one shorter: `⌈S / 4⌉`. -/
 def numBlocks (S : Nat) : Nat := (S + 3) / 4
 
 /-! ### Proof obligations of the launches and of the recursion -/
