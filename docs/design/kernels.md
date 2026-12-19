@@ -207,6 +207,11 @@ downstream code: `docs/migrations/2026-12-kdsl-fix.md`):
   `Tensor.ofFn f : Tensor (R^⟦m⟧) I` or `Tensor (R^⟦m, p⟧) I` (which left a term type-correct only at default
   transparency, where no lemma about `Tensor.toTensors` matched in a generic model);
   `Tensor.Lemmas.getElem_toTensors_ofFn` (`Tests/SmallTensor/RowsGeneric.lean`).
+* **The value of a work item by `vcgen`** (`docs/design/kernel-vcgen.md`): triples at a fixed model
+  (`Body.At c Γ τ`, `Stmt.At c Γ`, the context `c : Ctx R S` in the program type), one rule per statement and per
+  number of arguments of a call (a bug of Lean), the evaluation `simp only [kernel_eval]`, `@[kernel_body]` for the
+  body of a kernel as an equation, and the IR printed in the kernel notation. K5's face-speed and Euler minmod stage
+  kernels: `Tests/Kernel/IR/VcgenEuler.lean`, about 2 s and 7 s.
 
 ## Work-group programs that proofs read: values, independence, several outputs
 
@@ -323,6 +328,8 @@ by `Tests/Kernel/Host/Fallbacks.lean`).
 * **K5 leftovers**:
   * a `kernel_def` command: the kernel reducible, so that the launch lemmas rewrite literal parameter tuples, and an
     equation lemma for its body (Lanyon's `kernel-unfold`) — one item, in the place of `@[reducible] def`;
+    the equation lemma is `@[kernel_body]` (`k.body_eq`, `docs/design/kernel-vcgen.md`); the reducible kernel for the
+    launch lemmas is still open;
   * launches over two axes, reindexed to a tensor of rank 3: `ElemKernel.Lemmas.getElem_runArr_uncurry`
     (`((k.runArr p ins (I × J)).toTensors.uncurry)[(i, j, c)] = …`) and the row-major bookkeeping
     `fromFin (Fin.cast _ (toFin (i, j, k))) = ((i, j), k)` (Lanyon `GAPS.md`, launch-lemmas refined for two axes);

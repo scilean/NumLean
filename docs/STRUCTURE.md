@@ -175,8 +175,8 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Kernel/IR/Subst.lean`: Substitution: placing a tree in another signature, among other locals, at another item
     - `Kernel/IR/Ty.lean`: The types, variables and signature of the kernel language
     - `Kernel/IR/Uses.lean`: What a tree reads and calls
-    - `Kernel/IR/WP.lean`: Hoare triples about statements, for Lean's `vcgen`
-    - `Kernel/IR/Internal/`: tier 3, 8 files
+    - `Kernel/IR/WP.lean`: Hoare triples about statements and bodies, for Lean's `vcgen`
+    - `Kernel/IR/Internal/`: tier 3, 10 files
   - `Kernel/Lib/`: Lib: kernels and the functions to call from kernels
     - `Kernel/Lib/Floor.lean`: The floor of a real whose range the caller proves: `floorIn lo hi`
     - `Kernel/Lib/Gather.lean`: Gathering the entries of a layout
@@ -225,6 +225,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
   - `Kernel/Map/`: Element-wise maps and their reductions, each as one launch
     - `Kernel/Map/Compile.lean`: The `compile_map` tactic
   - `Kernel/Notation/`: Notation: `kernel%` and `kernel_fn`
+    - `Kernel/Notation/Delab.lean`: Printing the IR in the kernel notation
     - `Kernel/Notation/Kernel.lean`: `kernel%` and `kernel_fn`
     - `Kernel/Notation/Syntax.lean`: The `kernel%` syntax
     - `Kernel/Notation/Internal/`: tier 3, 2 files
