@@ -15,8 +15,8 @@ The integer prefix sums, on the host:
 
 * `Tensor.countsTotal counts`: the sum of an `IndexArray` of counts (one pass);
 * `Tensor.Offsets.ofCounts counts : Offsets n (countsTotal counts)`: **the row starts of segments of the given
-  lengths**, the exclusive prefix sum `0, c₀, c₀ + c₁, …, Σ c` (one pass over the counts, then the copy into an
-  `IndexArray` of the width of the total); segment `i` has `counts[i]` positions;
+  lengths**, the exclusive prefix sum `0, c₀, c₀ + c₁, …, Σ c` (one pass for the total, which chooses the entry
+  type of the table, then the prefix loop of `Tensor.countOffsets` on the store of the counts, writing the table); segment `i` has `counts[i]` positions;
 * `Tensor.maskCounts mask`: the counts `0`, `1` of a mask; `Tensor.Offsets.ofMask mask`: their offsets, **the rank
   table of the mask**: position `j` is kept iff its segment is not empty, and its rank among the kept positions is the
   start of its segment (the form `Offsets/Select` reads a selection in);
@@ -26,7 +26,8 @@ The integer prefix sums, on the host:
 
 The counting sort of keys into buckets is `Tensor.bucket?` (`Tensor/Indirect.lean`), whose offsets are
 `Tensor.countOffsets`: the counts of keys, then the same exclusive prefix sum. The theorems are in
-`Tensor/CountsLemmas.lean`, proved in `Tensor/Internal/Counts.lean`. Proof obligations kept here:
+`Tensor/CountsLemmas.lean`, proved in `Tensor/Internal/Counts.lean` (the table) and
+`Tensor/Internal/CountsKept.lean` (the rank table and the compaction). Proof obligations kept here:
 `Counts.Lemmas.total_le`, `Counts.Lemmas.start_lt` (the writes of `keptVector` are in its range).
 -/
 
