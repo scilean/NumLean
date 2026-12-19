@@ -208,6 +208,39 @@ downstream code: `docs/migrations/2026-12-kdsl-fix.md`):
   transparency, where no lemma about `Tensor.toTensors` matched in a generic model);
   `Tensor.Lemmas.getElem_toTensors_ofFn` (`Tests/SmallTensor/RowsGeneric.lean`).
 
+## Work-group programs that proofs read: values, independence, several outputs
+
+Lanyon's K5 wrote the minmod stage of Euler 1D as a work-group program (each face once, in shared memory: 0.98–1.14×
+C at 1 thread) and proved its independence, but not its value: the only route to an entry of `Kernel.runNew` was
+`getElem_runNew_of_store` after evaluating every step of the group by hand. The decisions (the test that pins each is
+`Tests/Kernel/Run/GroupStage.lean` unless said):
+
+* **The value of a group by the shape *compute, share, use*** (`Prog.Lemmas.out_eval_share`): three steps, the first
+  computes private variables and stores nothing, the second stores into shared arrays and assigns nothing, the third
+  reads them and stores to the outputs. Its hypotheses are about one work item and one statement at a time (what a
+  step computes from the private variables of the item, what it stores), so a proof states three short lemmas about
+  `k.step0`, `k.step1`, `k.step2` (`derive_steps`) and never unfolds the group: the shared arrays are known only by
+  `SharedHolds` (they hold what the second step stored), which comes from **the owner of a position**
+  (`Prog.Lemmas.get_sh_step_of_owner`: in a safe step the value one work item stores is what the array holds). The
+  safety of that step is the same `Stmt.StepSafe` that the independence proof needs. The pattern is that of the lane
+  programs of `Lib/Reduce.lean` (`Reduce.Internal.lanes_out`), made generic. A `WP` for `Prog` was the alternative:
+  it is the general tool, but a `vcgen` over the vector of all work items is what made the hand proof slow; the shape
+  lemma covers the stencils and tilings of the downstream projects, and longer programs compose it.
+* **The independence of a tile program from its keys** (`Kernel.Lemmas.independent_of_tileKeys`): a group `g` that
+  stores the `w` scalars of the cells `g (L - 1) + lid` for `lid < L - 1` is independent, given race-free steps. The
+  keys come from the same group equation as the value, so the value proof gives the independence in a few lines.
+* **The keys of a step from its stores alone** (`Stmt.sharedStoreKeys`, `Stmt.Lemmas.sharedKeysAll_writes`): the
+  race-freedom of a step that computes and stores in one statement no longer evaluates the computation.
+* **Several outputs per element** are a per-element kernel whose element is a small array of `m` reals, split
+  across `m` outputs (`ElemKernel.toKernelSplit`, `ElemKernel.runSplit`, `runSplitInPlace`): the work item `i` stores
+  component `c` at position `i` of output `c`. Independence is free as for one output, in place is the check
+  `Body.ownLoads` per output buffer, and the value is `evalAt` component by component. Rejected: a tuple type in the
+  IR (a new type everywhere for one launch shape), and three launches (Lanyon's Maxwell, one launch overhead each and
+  the shared reads loaded three times).
+* **A kernel of a family, launched in O(1)**: `Kernel.memo fam a` (already there) keys the memo by the family and
+  its argument, so `(Kernel.memo stageG L).runNew …` is the launch of `stageG L` that does not walk the kernel at
+  every call; it is reducible, so the proof of `stageG L` is the proof of the launch.
+
 ## No silent fall-backs
 
 A launch that does not run what its author expects (the interpreter instead of compiled code, the C with bounds tests

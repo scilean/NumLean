@@ -132,6 +132,7 @@ public import Tests.Kernel.Run.InPlaceAxes
 public import Tests.Kernel.Run.InPlace
 public import Tests.Kernel.Run.LaunchLemmas
 public import Tests.Kernel.Run.MultiOut
+public import Tests.Kernel.Run.GroupStage
 public import Tests.Kernel.Run.Fresh
 public import Tests.Kernel.Run.Built
 public import Tests.Kernel.Run.StoreArr
