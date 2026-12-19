@@ -117,7 +117,7 @@ theorem toNat_get_countLoop (sk : Store ι) (n : USize) (hn : n.toNat ≤ size s
 
 section Prefix
 
-variable {μ : Type} [IndexInteger μ] (counts : Buffer UInt64) (m : USize) (hm : m.toNat ≤ counts.size)
+variable {μ κ : Type} [IndexInteger μ] [IndexInteger κ] (counts : Store κ) (m : USize) (hm : m.toNat ≤ size counts)
 
 /-- **The output of `prefixLoop`.** From the total `total` and a store `out` of one entry, `prefixLoop` appends
 one entry per counter `t < m`: the running total `T` of `total` and the counters `i ≤ t`, as the `USize` sum
@@ -126,11 +126,11 @@ and the store (`rangeLoop_eq_foldl_dep`: the size proof of the store follows the
 theorem toList_prefixLoop (total : USize) (out : Store μ) (hout : size out = (0 : USize).toNat + 1) :
     toList (prefixLoop counts m hm total 0 out hout) =
       toList out ++ (List.range m.toNat).map fun t =>
-        let T := (total.toNat + ∑ i ∈ Finset.range (t + 1), (counts.getD i 0).toNat) % USize.size
+        let T := (total.toNat + ∑ i ∈ Finset.range (t + 1), (toList counts).getD i 0) % USize.size
         toNat (ofNatUSize T T.toUSize : μ) := by
   -- the step at the counter `k`, on the total and the store
   let step : (k : USize) → k < m → USize × Store μ → USize × Store μ := fun k hk st =>
-    let total := st.1 + (counts.uget k (Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp hk) hm)).toUSize
+    let total := st.1 + toUSize (uget counts k (Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp hk) hm))
     (total, push st.2 (ofNatUSize total.toNat total))
   have hloop := rangeLoop_eq_foldl_dep m (fun k st => size st.2 = k.toNat + 1) Prod.snd
     (fun k st h => prefixLoop counts m hm st.1 k st.2 h) step
@@ -143,40 +143,52 @@ theorem toList_prefixLoop (total : USize) (out : Store μ) (hout : size out = (0
     0 (n := m.toNat) (by rw [USize.toNat_zero, Nat.sub_zero]) (total, out) hout
   rw [hloop]
   -- the running total after `j` counters
-  let R : Nat → Nat := fun j => (total.toNat + ∑ i ∈ Finset.range j, (counts.getD i 0).toNat) % USize.size
+  let R : Nat → Nat := fun j => (total.toNat + ∑ i ∈ Finset.range j, (toList counts).getD i 0) % USize.size
   refine (Fin.foldl_induction (fun j (st : USize × Store μ) => st.1.toNat = R j ∧
       toList st.2 = toList out ++ (List.range j).map fun t => toNat (ofNatUSize (R (t + 1)) (R (t + 1)).toUSize : μ))
     _ (total, out) ?_ ?_).2
   · exact ⟨(Nat.mod_eq_of_lt (by simpa using total.toNat_lt_size)).symm, by simp⟩
   · rintro t st ⟨h1, h2⟩
-    have ht : t.1 < counts.size := Nat.lt_of_lt_of_le t.2 hm
+    have ht : t.1 < size counts := Nat.lt_of_lt_of_le t.2 hm
     have hpos : ((0 : USize).toNat + t.1).toUSize.toNat = t.1 := by
       rw [USize.toNat_zero, Nat.zero_add]
       exact USize.toNat_toUSize_of_lt _ (Nat.lt_trans t.2 m.toNat_lt_size)
-    have hc : ∀ h, (counts.uget ((0 : USize).toNat + t.1).toUSize h) = counts.getD t.1 0 := by
+    have hc : ∀ h, toUSize (uget counts ((0 : USize).toNat + t.1).toUSize h) = ((toList counts).getD t.1 0).toUSize := by
       intro h
-      rw [Buffer.Lemmas.uget_eq_get, Buffer.Lemmas.getD_of_lt _ _ ht]
-      congr 1
-    have htot : (st.1 + (counts.getD t.1 0).toUSize).toNat = R (t.1 + 1) := by
-      rw [USize.toNat_add, UInt64.toNat_toUSize, h1]
+      have e := getElem_toList counts _ h
+      simp only [hpos] at e
+      rw [toUSize_eq, ← e, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simpa using ht), Option.getD_some]
+    have htot : (st.1 + ((toList counts).getD t.1 0).toUSize).toNat = R (t.1 + 1) := by
+      rw [USize.toNat_add, USize.toNat_ofNat', h1]
       simp only [R, Finset.sum_range_succ, ← Nat.add_assoc]
       exact (Nat.add_mod_mod _ _ _).trans (Nat.mod_add_mod _ _ _)
     refine ⟨?_, ?_⟩
     · simp only [step, hc]
       exact htot
     · simp only [step, hc]
-      have e : st.1 + (counts.getD t.1 0).toUSize = (R (t.1 + 1)).toUSize := by
-        rw [← htot, Nat.toUSize_eq, USize.ofNat_toNat]
+      have e : st.1 + ((toList counts).getD t.1 0).toUSize = (R (t.1 + 1)).toUSize := by
+        rw [← htot]; generalize st.1 + _ = a; rw [Nat.toUSize_eq, USize.ofNat_toNat]
       have hR : (R (t.1 + 1)).toUSize.toNat = R (t.1 + 1) :=
         USize.toNat_toUSize_of_lt _ (Nat.mod_lt _ (by have := USize.le_size; omega))
       rw [toList_push, h2, e, hR, List.range_succ, List.map_append, List.append_assoc]
       rfl
 
+/-- Entry `i` of the values of a `Buffer UInt64`, as a store of the counters, is the value of its entry `i`. -/
+theorem getD_toList_uint64 (b : Buffer UInt64) (i : Nat) (hi : i < b.size) (hs : i < USize.size) :
+    (toList (ι := UInt64) b).getD i 0 = (b.get i hi).toNat := by
+  have hsu : i.toUSize.toNat = i := USize.toNat_toUSize_of_lt _ hs
+  have e := getElem_toList (ι := UInt64) b i.toUSize (by rw [hsu]; exact hi)
+  simp only [hsu] at e
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by rw [length_toList]; exact hi), Option.getD_some, e]
+  show (b.uget _ _).toNat = _
+  rw [Buffer.Lemmas.uget_eq_get]
+  simp only [hsu]
+
 /-- **The running totals.** Where the totals do not wrap and `μ` holds them, `prefixLoop` from the total `0` and
 the store `out` of the entry `0` gives the running totals of the counters: entry `t ≤ m` is the sum of the
 counters `i < t`, whose values are `C i` (`hC`), all of them at most `B < USize.size` (`htot`, `hB`, `hμ`). -/
 theorem toList_prefixLoop_of_le (C : Nat → Nat)
-    (hC : ∀ (i : Nat) (hi : i < m.toNat), (counts.get i (by omega)).toNat = C i) (B : Nat)
+    (hC : ∀ (i : Nat), i < m.toNat → (toList counts).getD i 0 = C i) (B : Nat)
     (hB : B < USize.size) (hμ : ∀ v, v < B + 1 → toNat (ofNatUSize v v.toUSize : μ) = v)
     (htot : ∑ i ∈ Finset.range m.toNat, C i ≤ B) (out : Store μ) (hout : size out = (0 : USize).toNat + 1)
     (h0 : toList out = [0]) :
@@ -187,10 +199,10 @@ theorem toList_prefixLoop_of_le (C : Nat → Nat)
   congr 1
   refine List.map_congr_left fun t ht => ?_
   rw [List.mem_range] at ht
-  have hsum : ∑ i ∈ Finset.range (t + 1), (counts.getD i 0).toNat = ∑ i ∈ Finset.range (t + 1), C i :=
+  have hsum : ∑ i ∈ Finset.range (t + 1), (toList counts).getD i 0 = ∑ i ∈ Finset.range (t + 1), C i :=
     Finset.sum_congr rfl fun i hi => by
       rw [Finset.mem_range] at hi
-      rw [Buffer.Lemmas.getD_of_lt _ _ (by omega), hC i (by omega)]
+      rw [hC i (by omega)]
   have hle : ∑ i ∈ Finset.range (t + 1), C i ≤ B :=
     le_trans (Finset.sum_le_sum_of_subset (Finset.range_subset_range.mpr (by omega))) htot
   dsimp only [Function.comp_apply]
@@ -232,7 +244,7 @@ theorem toList_countOffsetsStore (μ : Type) [IndexInteger μ] {n : Nat} (keys :
   have hn' : n.toUSize.toNat ≤ size sk := by rw [hnu, hk]
   set cl := countLoop sk n.toUSize hn' nBuckets nBuckets.toUSize hsu (Buffer.replicate nBuckets 0)
     (Buffer.Lemmas.size_replicate _ _) 0 with hcl
-  have hm' : nBuckets.toUSize.toNat ≤ cl.1.size := by rw [hsu, cl.2]
+  have hm' : nBuckets.toUSize.toNat ≤ size (ι := UInt64) cl.1 := by rw [hsu]; exact cl.2.symm.le
   -- the keys of the store are those of `keys`
   have hkey : ∀ (j : Nat) (hj : j < n) (hj' : j.toUSize.toNat < size sk),
       toNat (uget sk j.toUSize hj') = keys[(⟨j, hj⟩ : Fin n)] := by
@@ -247,9 +259,9 @@ theorem toList_countOffsetsStore (μ : Type) [IndexInteger μ] {n : Nat} (keys :
     exact h _
   -- the counter `s` is the number of keys `s`
   let C : Nat → Nat := fun s => (Finset.univ.filter fun k : Fin n => keys[k] = s).card
-  have hC : ∀ (s : Nat) (hs : s < nBuckets.toUSize.toNat),
-      (cl.1.get s (by rw [cl.2]; omega)).toNat = C s := by
+  have hC : ∀ (s : Nat), s < nBuckets.toUSize.toNat → (toList (ι := UInt64) cl.1).getD s 0 = C s := by
     intro s hs
+    rw [getD_toList_uint64 cl.1 s (by rw [cl.2]; omega) (by have := hfit.1; omega)]
     rw [hcl, toNat_get_countLoop sk n.toUSize hn' nBuckets nBuckets.toUSize hsu hkeys s (by omega)]
     refine Finset.card_bij (fun j _ => ⟨j.1, by omega⟩) ?_ ?_ ?_
     · intro j hj
@@ -271,7 +283,7 @@ theorem toList_countOffsetsStore (μ : Type) [IndexInteger μ] {n : Nat} (keys :
     exact (Finset.card_le_univ _).trans_eq (Fintype.card_fin n)
   have h0 : toNat (ofNatUSize 0 0 : μ) = 0 := hμ 0 (Nat.succ_pos _)
   -- the output is the running totals of the counters
-  rw [toList_prefixLoop_of_le cl.1 nBuckets.toUSize hm' C hC n hn hμ htot
+  rw [toList_prefixLoop_of_le (κ := UInt64) cl.1 nBuckets.toUSize hm' C hC n hn hμ htot
     (push (emptyWithCapacity (ι := μ) (nBuckets + 1)) (ofNatUSize 0 0))
     (by rw [size_push, size_emptyWithCapacity]; rfl)
     (by rw [toList_push, toList_emptyWithCapacity, h0, List.nil_append]), hsu]

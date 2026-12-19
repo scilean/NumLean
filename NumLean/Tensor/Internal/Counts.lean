@@ -6,6 +6,7 @@ module
 
 public import NumLean.Storage.IndexArrayLemmas
 public import NumLean.Tensor.Lookup
+public import NumLean.Tensor.Internal.CountOffsetsSpec
 
 /-!
 # The prefix sums of counts: the loop and its invariant
@@ -153,6 +154,120 @@ theorem offsetsValid_prefixTable {n : Nat} (counts : IndexArray n) :
 
 theorem prefixTable_last {n : Nat} (counts : IndexArray n) : (prefixTable counts)[n] = total counts := by
   rw [getElem_nat_prefixTable, total_eq]
+
+/-! ### The kernel of the table
+
+The table of `Offsets.ofCounts` is built by the prefix loop of `Tensor.countOffsets` (`prefixLoop`,
+`Tensor/Internal/CountOffsets.lean`), reading the counts unboxed from their store: one `withStorage` on the counts,
+the output entry type chosen from the total (`total`, one pass), and `prefixTable` the cold formula where a size
+does not fit a `USize`. -/
+
+open IndexInteger IndexArray.Internal Tensor.Internal
+
+/-- The exclusive prefix sums of the counts in the store `sc` into a store of entry type `μ`: `prefixLoop` from the
+total `0` into an empty store of capacity `n + 1` that starts with `0`; `none` if the output does not have `n + 1`
+entries. -/
+@[specialize] def prefixKernel (μ : Type) [IndexInteger μ] {κ : Type} [IndexInteger κ] {n : Nat} (sc : Store κ)
+    (hc : size sc = n) (hn : n < USize.size) : Option (IndexArray.Storage (n + 1)) :=
+  have hm : n.toUSize.toNat ≤ size sc := by rw [USize.toNat_toUSize_of_lt _ hn, hc]
+  let out := prefixLoop sc n.toUSize hm 0 0 (push (emptyWithCapacity (ι := μ) (n + 1)) (ofNatUSize 0 0))
+    (by rw [size_push, size_emptyWithCapacity]; rfl)
+  if h : size out = n + 1 then some (wrap out h) else none
+
+/-- The prefix kernel at the output type `μ` on the store `sc` of the counts, as an array; the formula
+`prefixTable` where it gives `none`. -/
+@[specialize] def prefixTableArray (μ : Type) [IndexInteger μ] {κ : Type} [IndexInteger κ] {n : Nat}
+    (counts : IndexArray n) (sc : Store κ) (hc : size sc = n) (hn : n < USize.size) : IndexArray (n + 1) :=
+  match prefixKernel μ sc hc hn with
+  | some r => Quot.mk _ r
+  | none => prefixTable counts
+
+/-- The sums of the counts below `t ≤ n`, as a sum over a range. -/
+theorem pre_eq_sum_range {n : Nat} (c : Fin n → Nat) (t : Nat) (ht : t ≤ n) :
+    pre c t = ∑ i ∈ Finset.range t, if h : i < n then c ⟨i, h⟩ else 0 := by
+  induction t with
+  | zero => rw [pre_zero, Finset.sum_range_zero]
+  | succ t ih =>
+    rw [pre_succ c t (by omega), ih (by omega), Finset.sum_range_succ]
+    simp only [show t < n by omega, ↓reduceDIte]
+
+/-- On the store `sc` of the counts (linked by `hlk`), a result of `prefixKernel` is the table of the prefix sums,
+if `μ` holds the values up to the total (`hμ`) and the total is below `USize.size` (`hT`). -/
+theorem prefixKernel_eq (μ : Type) [IndexInteger μ] {κ : Type} [IndexInteger κ] {n : Nat} (counts : IndexArray n)
+    (sc : Store κ) (hc : size sc = n) (hn : n < USize.size) (hlk : Quot.mk _ (wrap sc hc) = counts)
+    (hT : total counts < USize.size)
+    (hμ : ∀ v, v < total counts + 1 → toNat (ofNatUSize v v.toUSize : μ) = v)
+    {r : IndexArray.Storage (n + 1)} (hr : prefixKernel μ sc hc hn = some r) :
+    (Quot.mk _ r : IndexArray (n + 1)) = prefixTable counts := by
+  unfold prefixKernel at hr
+  dsimp only at hr
+  split at hr
+  · rename_i hsize
+    obtain rfl := Option.some.inj hr
+    have hnu : n.toUSize.toNat = n := USize.toNat_toUSize_of_lt _ hn
+    let C : Nat → Nat := fun i => if h : i < n then counts[(⟨i, h⟩ : Fin n)] else 0
+    have hC : ∀ i, i < n.toUSize.toNat → (toList sc).getD i 0 = C i := by
+      intro i hi
+      rw [hnu] at hi
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by rw [length_toList, hc]; exact hi),
+        Option.getD_some]
+      simp only [C, hi, ↓reduceDIte]
+      rw [← get_wrap_eq_getElem_toList sc hc ⟨i, hi⟩, get_wrap_eq_entry hlk]
+      rfl
+    have htot : ∑ i ∈ Finset.range n.toUSize.toNat, C i ≤ total counts := by
+      rw [hnu, total_eq, pre_eq_sum_range _ n le_rfl]
+    have h0 : toNat (ofNatUSize 0 0 : μ) = 0 := hμ 0 (Nat.succ_pos _)
+    have hl := toList_prefixLoop_of_le sc n.toUSize (by rw [hnu, hc]) C hC (total counts) hT hμ htot
+      (push (emptyWithCapacity (ι := μ) (n + 1)) (ofNatUSize 0 0))
+      (by rw [size_push, size_emptyWithCapacity]; rfl)
+      (by rw [toList_push, toList_emptyWithCapacity, h0, List.nil_append])
+    refine IndexArray.Lemmas.ext fun i => ?_
+    rw [getElem_prefixTable, pre_eq_sum_range _ _ (by omega)]
+    show (wrap _ hsize).get i = _
+    rw [get_wrap_eq_getElem_toList, List.getElem_of_eq hl, List.getElem_map, List.getElem_range]
+  · exact absurd hr (by simp)
+
+/-- On the store of the counts, `prefixTableArray` is the formula `prefixTable`, under the hypotheses of
+`prefixKernel_eq`. -/
+theorem prefixTableArray_eq (μ : Type) [IndexInteger μ] {κ : Type} [IndexInteger κ] {n : Nat}
+    (counts : IndexArray n) (sc : Store κ) (hc : size sc = n) (hn : n < USize.size)
+    (hlk : Quot.mk _ (wrap sc hc) = counts) (hT : total counts < USize.size)
+    (hμ : ∀ v, v < total counts + 1 → toNat (ofNatUSize v v.toUSize : μ) = v) :
+    prefixTableArray μ counts sc hc hn = prefixTable counts := by
+  unfold prefixTableArray
+  split
+  · rename_i r hr
+    exact prefixKernel_eq μ counts sc hc hn hlk hT hμ hr
+  · rfl
+
+/-- **The table of the offsets of the counts, by the kernel**: the total by one pass, then the output entry type
+chosen from it (`UInt32` if `total + 1 ≤ 2 ^ 31`, `UInt64` if the total is below `USize.size`, else the formula),
+and one `withStorage` on the counts whose branch runs `prefixTableArray`. It is `prefixTable`
+(`prefixTableK_eq`). -/
+@[inline] def prefixTableK {n : Nat} (counts : IndexArray n) : IndexArray (n + 1) :=
+  let T := total counts
+  if h1 : T + 1 ≤ 2 ^ 31 then
+    withStorage counts (fun _ => prefixTable counts)
+      (fun sc hc hn _ => prefixTableArray UInt32 counts sc hc hn)
+      (fun sc hc hn hlk => prefixTableArray_eq UInt32 counts sc hc hn hlk
+        (by have := USize.le_size; omega) (toNat_ofNatUSize_uint32 h1))
+  else if h2 : T < USize.size then
+    withStorage counts (fun _ => prefixTable counts)
+      (fun sc hc hn _ => prefixTableArray UInt64 counts sc hc hn)
+      (fun sc hc hn hlk => prefixTableArray_eq UInt64 counts sc hc hn hlk h2
+        (toNat_ofNatUSize_uint64_of_le (Nat.succ_le_of_lt h2)))
+  else
+    prefixTable counts
+
+theorem prefixTableK_eq {n : Nat} (counts : IndexArray n) : prefixTableK counts = prefixTable counts := by
+  unfold prefixTableK
+  dsimp only
+  split_ifs with h1 h2
+  · exact withStorage_eq _ _ _ fun sc hc hn hlk => prefixTableArray_eq UInt32 counts sc hc hn hlk
+      (by have := USize.le_size; omega) (toNat_ofNatUSize_uint32 h1)
+  · exact withStorage_eq _ _ _ fun sc hc hn hlk => prefixTableArray_eq UInt64 counts sc hc hn hlk h2
+      (toNat_ofNatUSize_uint64_of_le (Nat.succ_le_of_lt h2))
+  · rfl
 
 /-- The length of a filter is the sum of the indicator. -/
 theorem length_filter_eq_sum {α : Type} (l : List α) (p : α → Bool) :

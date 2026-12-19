@@ -18,7 +18,10 @@ On host tensors at `Float64` and `Float32`, compiled launches:
   matrices (`Layout.id`, `Layout.swap`), the middle axis of a tensor of three axes, inclusive and exclusive, against
   the left fold;
 * **the bits do not depend on the threads**: hashes of the scans of data that round, computed here and in child
-  processes with `NUMLEAN_THREADS` = `1` and `3` (`child`, the variable `NUMLEAN_TEST_SCAN_CHILD`).
+  processes with `NUMLEAN_THREADS` = `1`, `3` and `8`, each child printing the count it ran at (`child`, the
+  variable `NUMLEAN_TEST_SCAN_CHILD`);
+* **the blocked sum and dot product at a nonzero offset** (`sumOffsetCase`): row-major slices that do not start at
+  entry `0`, against a fold.
 -/
 
 @[expose] public section
@@ -143,6 +146,26 @@ def sumMatCase (m n : Nat) : IO Unit := do
   let a := (List.finRange (m * n)).foldl (fun s i => s + (A.data.getD i.val 0).abs) (0 : Float)
   check ((A.sum - s).abs ≤ 2 * (m * n).toFloat * 2.3e-16 * a + 1e-300) s!"sum {m}x{n}: {A.sum} against {s}"
 
+/-- The blocked sum and dot product at a nonzero offset: a row-major slice of `n` entries from the entry `off` of a
+vector of `n + off + 7`, the dot product against a slice from `off + 3`, through `Ops.sumByBlocksDense` and
+`Ops.dotByBlocksDense` (the blocks from `2^18` entries), against a fold of the same entries. -/
+def sumOffsetCase (n off : Nat) : IO Unit := do
+  let M := n + off + 7
+  let v : Float^[M] := Tensor.ofFn fun i => rval i.val
+  let lx : Layout h(n) h(M) := Layout.contiguous1D off (by omega)
+  let ly : Layout h(n) h(M) := Layout.contiguous1D (off + 3) (by omega)
+  let xs := fun (k : Nat) => v.data.getD (off + k) 0
+  let ys := fun (k : Nat) => v.data.getD (off + 3 + k) 0
+  let (s, a) := (List.range n).foldl (fun (s, a) k => (s + xs k, a + (xs k).abs)) ((0 : Float), (0 : Float))
+  let (d, b) := (List.range n).foldl (fun (d, b) k => (d + xs k * ys k, b + (xs k * ys k).abs))
+    ((0 : Float), (0 : Float))
+  let tol := fun (m : Float) => 2 * n.toFloat * 2.3e-16 * m + 1e-300
+  check (Ops.Blocks.worth lx && Ops.Blocks.worth ly) s!"offset {off}: the slices take the blocks"
+  let rs := (Ops.sumByBlocksDense v lx)[0]
+  let rd := (Ops.dotByBlocksDense v lx v ly)[0]
+  check ((rs - s).abs ≤ tol a) s!"sum {n} at offset {off}: {rs} against {s}"
+  check ((rd - d).abs ≤ tol b) s!"dot {n} at offset {off}: {rd} against {d}"
+
 /-- The child process of the thread test: prints the number of threads it may use, then `hashes`. -/
 public def child (_mode : String) : IO Unit := do
   IO.println s!"{(← (Host.Par.threads : BaseIO UInt32))}"
@@ -167,6 +190,7 @@ def run : IO Unit := do
     for (a, b, c) in [(2, 3, 4), (3, 33, 2), (1, 300, 3)] do midCase k a b c
   for n in [1000, 2 ^ 18 - 1, 2 ^ 18, 2 ^ 18 + 1, 2 ^ 18 + 4095, 2 ^ 20 + 3] do sumCase n
   for (m, n) in [(512, 512), (511, 513), (3, 100000)] do sumMatCase m n
+  for (n, off) in [(2 ^ 18, 1), (2 ^ 18 + 4097, 1000), (2 ^ 20 + 3, 12345)] do sumOffsetCase n off
   -- the same bits at 1, 3, 8 threads (at most the allowed CPUs) and the default
   let here := hashes ()
   let mut used := #[]

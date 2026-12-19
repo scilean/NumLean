@@ -100,7 +100,12 @@ On the host, with what exists (no integer launch output; `IndexArray`, `LookupMa
 
 * `Offsets.ofCounts counts : Offsets n (countsTotal counts)`: the row starts of segments of the given lengths, the
   exclusive prefix sum (`start_ofCounts`: the sum of the counts before; `segmentLength_ofCounts`:
-  `counts[i]`);
+  `counts[i]`). Its table is built by the prefix loop of `Tensor.countOffsets` (`prefixLoop`, generic over the
+  store of its counters): one pass for the total, which chooses the entry type of the table, then `prefixLoop` on
+  the store of the counts, unboxed (`prefixTableK`). `hostScanBench counts` (load 10 to 16), at 10^6 and 10^7
+  counts below 8: the boxed form (an `Array Nat`, then the copy), which is the cold formula `prefixTable` now, takes
+  about 2× the time of `prefixTableK` (ratio 0.4 to 0.6, in the same run); `prefixTableK` takes 1.1 to 1.5× the
+  time of `countOffsets` of the same values as keys (its second pass is the total);
 * `Offsets.ofMask mask`: the offsets of the `0`/`1` counts of a mask, the **rank table** that `Offsets/Select` and
   the submatrix read a selection as (a position is kept iff its segment is not empty, `segmentLength_ofMask`; its rank
   is its start, `start_ofMask`);
@@ -122,8 +127,8 @@ offsets of a counting sort of given counts are also `Offsets.ofCounts`.
   value lemma of a work-group launch).
 * The scan of 2^24 entries takes about 2.2 copies of the vector at default threads (measured under load): above the
   2× of the budget. Fewer passes need a kernel that writes several entries per work item.
-* **Small scans are slow**: an exclusive scan of 1024 entries takes about 13 µs (5 launches at blocks of 4: 4 levels
-  of block sums and entries), a serial loop about 1 µs. Measured after the review (`hostScanBench parts`, load 9): a
+* **Small scans are slow**: an exclusive scan of 1024 entries takes about 13 µs (9 launches at blocks of 4: `blockSums`,
+  `blocks` at 1024, 256, 64 and 16 entries, then `blocks0` at 4), a serial loop about 1 µs. Measured after the review (`hostScanBench parts`, load 9): a
   launch costs about 0.2 µs, and what grows is the entry pass `Scan.blocks`, about 6 to 7 ns per entry at every size
   (0.33 µs at 4 entries, 7.6 µs at 1024, 25 µs at 4096), against 0.64 ns per entry for the copy kernel. A one-launch
   form for short rows (every entry the left fold of its row, rows of at most 64 entries) was tried and measured: 13.0

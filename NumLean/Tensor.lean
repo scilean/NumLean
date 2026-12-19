@@ -36,6 +36,7 @@ public import NumLean.Tensor.Internal.CountOffsets
 public import NumLean.Tensor.Internal.CountOffsetsDispatch
 public import NumLean.Tensor.Internal.CountOffsetsSpec
 public import NumLean.Tensor.Internal.Counts
+public import NumLean.Tensor.Internal.CountsKept
 public import NumLean.Tensor.Internal.Flat
 public import NumLean.Tensor.Internal.Gather.Dispatch
 public import NumLean.Tensor.Internal.Gather.Kernels

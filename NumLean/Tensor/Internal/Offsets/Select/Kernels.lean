@@ -136,7 +136,7 @@ decreasing_by
 totals (`prefixLoop`), into a store of the entry type `μ` with room for `cap` entries. -/
 @[inline] def selectPointers (μ : Type) [IndexInteger μ] (counts : Buffer UInt64) (m : USize)
     (hm : m.toNat ≤ counts.size) (cap : Nat) : Store μ :=
-  prefixLoop counts m hm 0 0 (push (emptyWithCapacity (ι := μ) cap) (ofNatUSize 0 0))
+  prefixLoop (κ := UInt64) counts m hm 0 0 (push (emptyWithCapacity (ι := μ) cap) (ofNatUSize 0 0))
     (by rw [size_push, size_emptyWithCapacity]; rfl)
 
 /-! ### The source positions and the new inner indices -/

@@ -456,7 +456,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Tensor/Algebra/NormedRCLike.lean`: Normed tensors over a Mathlib `RCLike` scalar
     - `Tensor/Algebra/Ops.lean`: Entry-wise tensor operations
     - `Tensor/Algebra/ToRn.lean`: The exact real image `toRn` of a tensor
-  - `Tensor/Internal/`: tier 3, 52 files
+  - `Tensor/Internal/`: tier 3, 53 files
     - `Tensor/Internal/Bucket/`: tier 3, 5 files
     - `Tensor/Internal/Compressed/`: tier 3, 2 files
     - `Tensor/Internal/Gather/`: tier 3, 4 files

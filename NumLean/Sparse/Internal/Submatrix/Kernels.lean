@@ -72,8 +72,8 @@ output entry type `UInt64`: `countLoop`, then `prefixLoop` from `0`. Its size te
   have hm : (n.toUSize).toNat ≤ counts.1.size := by rw [USize.toNat_toUSize_of_lt _ hfit.1, counts.2]
   have h1 : size (push (emptyWithCapacity (ι := UInt64) (n + 1)) (ofNatUSize 0 0)) = (0 : USize).toNat + 1 := by
     rw [size_push, size_emptyWithCapacity]; rfl
-  ⟨prefixLoop counts.1 n.toUSize hm 0 0 (push (emptyWithCapacity (ι := UInt64) (n + 1)) (ofNatUSize 0 0)) h1, by
-    have := congrArg List.length (toList_prefixLoop (μ := UInt64) counts.1 n.toUSize hm 0
+  ⟨prefixLoop (κ := UInt64) counts.1 n.toUSize hm 0 0 (push (emptyWithCapacity (ι := UInt64) (n + 1)) (ofNatUSize 0 0)) h1, by
+    have := congrArg List.length (toList_prefixLoop (μ := UInt64) (κ := UInt64) counts.1 n.toUSize hm 0
       (push (emptyWithCapacity (ι := UInt64) (n + 1)) (ofNatUSize 0 0)) h1)
     rw [length_toList, List.length_append, length_toList, List.length_map, List.length_range, size_push,
       size_emptyWithCapacity, USize.toNat_toUSize_of_lt _ hfit.1] at this

@@ -81,6 +81,19 @@ def partsRow (reps lg : Nat) : IO Unit := do
   let (tr, _, _) ← timeCall reps x fun x => scanRows .exclusive x
   IO.println s!"2^{lg}: blockSums {showNs ts}, blocks {showNs tb}, scanRows {showNs tr}"
 
+/-- The integer prefix sums at `n` counts below `8`: `Offsets.ofCounts` (the total, then the unboxed `prefixLoop`)
+against its cold formula `prefixTable` (a boxed `Array Nat`, then the copy into the table) and `Tensor.countOffsets`
+of the same `n` values as keys into `n` buckets (the counting pass and `prefixLoop`). -/
+def countsRow (reps n : Nat) : IO Unit := do
+  let a := (Array.range n).map fun i => (i * 2654435761 + 7) % 1000003 % 8
+  let c : IndexArray a.size := IndexArray.ofArray a
+  let (tOf, _, _) ← timeCall reps 0 fun acc => acc + (Offsets.ofCounts c).table[a.size]
+  let (tb, _, _) ← timeCall reps 0 fun acc => acc + (Counts.Internal.prefixTable c)[a.size]
+  if h : c.Bounded a.size then
+    let (tc, _, _) ← timeCall reps 0 fun acc => acc + (Tensor.countOffsets a.size c h)[a.size]
+    IO.println s!"counts {n}: Offsets.ofCounts {showNs tOf}, boxed {showNs tb}, countOffsets {showNs tc} (ofCounts / boxed {fmt2 (tOf / tb)}, / countOffsets {fmt2 (tOf / tc)})"
+  else IO.println "counts: keys out of range"
+
 def main (args : List String) : IO Unit := do
   if args.head? == some "parts" then
     partsRow 3 ((args[1]? >>= String.toNat?).getD 24)
@@ -89,6 +102,9 @@ def main (args : List String) : IO Unit := do
     let reps := (args[1]? >>= String.toNat?).getD 5
     budgetRow reps 10
     budgetRow reps 24
+    return
+  if args.head? == some "counts" then
+    for n in [1000000, 10000000] do countsRow ((args[1]? >>= String.toNat?).getD 3) n
     return
   if args.head? == some "sums" then
     let reps := (args[1]? >>= String.toNat?).getD 3

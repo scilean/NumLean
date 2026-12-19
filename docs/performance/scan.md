@@ -64,5 +64,6 @@ and the cost at one thread stays.
 ## Same bits at every thread count
 
 `Scan.run` compares the bits of the scans (a vector of 70001, the columns of 300×301, both kinds) and of `Tensor.sum`,
-`Tensor.dot` (2^18, 2^18 + 12345, 2^20 + 1) in child processes at `NUMLEAN_THREADS = 1` and `3` with the default:
+`Tensor.dot` (2^18, 2^18 + 12345, 2^20 + 1) in child processes at `NUMLEAN_THREADS = 1`, `3` and `8` (each child prints the count it ran at, at most the
+allowed CPUs) with the default:
 equal.

@@ -42,11 +42,12 @@ variable {n : Nat}
 def countsTotal (counts : IndexArray n) : Nat := total counts
 
 /-- **The offsets of segments of the given lengths**: entry `i` of the table is the sum of the counts before `i`, the
-last entry their total. One pass over the counts (`prefixArray`), then the copy into the table. -/
+last entry their total. One pass for the total, which chooses the entry type of the table, then the unboxed prefix
+loop of `Tensor.countOffsets` on the store of the counts (`prefixTableK`). -/
 def Offsets.ofCounts (counts : IndexArray n) : Offsets n (countsTotal counts) where
-  table := prefixTable counts
-  valid := offsetsValid_prefixTable counts
-  getElem_last := prefixTable_last counts
+  table := prefixTableK counts
+  valid := prefixTableK_eq counts ▸ offsetsValid_prefixTable counts
+  getElem_last := by rw [prefixTableK_eq]; exact prefixTable_last counts
 
 /-- **The counts of a mask**: `1` at a kept position, `0` elsewhere. -/
 def maskCounts (mask : Fin n → Bool) : IndexArray n :=
@@ -69,8 +70,8 @@ theorem Counts.Lemmas.start_lt (mask : Fin n → Bool) (j : Fin n) (h : mask j =
     (Offsets.ofMask mask).start j < countsTotal (maskCounts mask) := by
   have h1 := Tensor.Lemmas.Offsets.start_add_segmentLength_le (Offsets.ofMask mask) j
   have h2 : (Offsets.ofMask mask).segmentLength j = 1 := by
-    show (prefixTable (maskCounts mask))[j.succ] - (prefixTable (maskCounts mask))[j.castSucc] = 1
-    rw [getElem_prefixTable, getElem_prefixTable, Fin.val_succ, Fin.val_castSucc, pre_succ _ _ j.isLt]
+    show (prefixTableK (maskCounts mask))[j.succ] - (prefixTableK (maskCounts mask))[j.castSucc] = 1
+    rw [prefixTableK_eq, getElem_prefixTable, getElem_prefixTable, Fin.val_succ, Fin.val_castSucc, pre_succ _ _ j.isLt]
     simp [maskCounts, h]
   omega
 
