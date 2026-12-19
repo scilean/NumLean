@@ -30,8 +30,9 @@ cannot add left to right, so the grouping is fixed by the sizes alone, and is pa
 2. the **block sums** `P[β, c]` are the left chains `x₀ + x₁ + … + x₁₅` of the entries of the block `c`;
 3. the **offsets** `O[β, c]` are the **exclusive scan of `P` by this same algorithm**, one level down (the summed
    axis has `⌈S / 16⌉ < S` entries; a summed axis of at most `16` entries is one block and needs no offsets);
-4. the entry `i = 16 c + t` is `O[β, c] + p_t`, where `p_t = x_{16c} + … + x_{16c+t}` is the left chain of the
-   block up to `t` (inclusive; up to `t - 1`, and `O[β, c]` alone at `t = 0`, for the exclusive scan).
+4. the entry `i = 16 c + t` is the left fold `((O[β, c] + x_{16c}) + x_{16c+1}) + … ` of the first `t + 1` entries of
+   its block (inclusive), or of the first `t` (exclusive: `O[β, c]` alone at `t = 0`), **starting from the offset**.
+   A summed axis of one block folds from `0`.
 
 The number of blocks, the number of levels and every grouping depend on `S` and on the batch size only, so the bits
 are the same at any number of threads (each work item is one `(β, c)`, any thread may run it).
@@ -44,13 +45,20 @@ definition is the specification, and any rounding bound would be stated for it (
 
 Every level is `Tensor.ofFnK` (`Kernel/OfFn.lean`): `compile_ofFn` translates the Lean function and proves the launch
 equal to it, so the law is a proof about Lean folds, not about a work-group program (there is no value lemma for a
-work-group launch yet, node `group-value`). Per level:
+work-group launch yet). Per level, two launches:
 
-* the block sums: one work item per `(β, c)`, a fold of 16 loads (`Scan.blockSums`);
-* the blocks: one work item per `(β, c)` whose element is a small tensor `R^⟦16⟧`, the 16 entries of the block
-  (`Scan.blocks`): a per-element kernel has one output (node `elem-several-outs`), so a block is one element. Its
-  storage is the row-major `(β, i)` order when `16 ∣ S`; otherwise one more launch copies the entries out of the
-  padded blocks (`Scan.unpad`).
+* the block sums `Scan.blockSums`: one work item per `(β, c)`, a fold of 16 loads (`0` past the end of the row);
+* the entries `Scan.blocks`: one work item per entry `(β, i)`, the fold of the `i % 16 (+ 1)` entries of its block
+  from the offset of the block (`Scan.blocks0` from `0`, for a row of one block).
+
+`Tensor.scanRows` is the recursion on the length of the rows (`⌈S / 16⌉` block sums, then the exclusive scan of those,
+then the entries): `⌈log₁₆ S⌉` levels, `2 ⌈log₁₆ S⌉ - 1` launches. Writing every entry from its own fold costs up to
+16 additions per entry (8.5 on average) instead of 1, but all the work items of a launch are independent and the
+output is written once, in place, in row-major order.
+
+A first form stored each block as one small-tensor element `R^⟦16⟧` (one work item per block, the 16 entries of the
+chain): it does not elaborate (the code generator of the 16 unrolled chains hits its recursion limit, and every
+literal offset becomes a kernel parameter), and when `16 ∤ S` it needs a copy out of the padded blocks.
 
 No launch reads a value on the host: the numbers of the launches are functions of the sizes. The entries are read in
 row-major `(β, i)` order: when the layout is the plain row-major one (`Layout.plain` of `L` linearised: the rows of a
@@ -64,9 +72,9 @@ see "Threaded sums" below, written with step 4.
 
 ## Open
 
-* The in-block chain is computed once per entry of the block (16 independent chains of length up to 16, 136
-  additions per block, not 15): the translator has no small-tensor accumulator with a component at a run-time index,
-  and a work item of a per-element kernel has one element. A work-group program with stores would compute each chain
-  once, at the cost of its value proof.
+* The in-block chain is computed once per entry (16 chains of length up to 16 per block, 136 additions, not 16): the
+  translator has no small-tensor accumulator with a component at a run-time index, and a work item of a per-element
+  kernel has one output. A work-group program with stores would compute each chain once, at the cost of its value
+  proof.
 * A layout other than the row-major one costs a gather and a scatter; a kernel that reads through the layout would
   save both passes, but `compile_ofFn` reads a tensor at the flat position of an index of a literal rank only.

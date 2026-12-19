@@ -21,9 +21,11 @@ layout `L : Layout (b.prod s) shape`, and computes for every batch index `β` th
 `i`, in the row-major order of `s`:
 
 ```
-(x.scan .inclusive L hL)[L (β, i)] = ∑ j ≤ i, x[L (β, j)]
-(x.scan .exclusive L hL)[L (β, i)] = ∑ j < i, x[L (β, j)]
+(x.scan .inclusive L hL)[Scan.index I L β i] = ∑ j ≤ i, x[Scan.index I L β j]
+(x.scan .exclusive L hL)[Scan.index I L β i] = ∑ j < i, x[Scan.index I L β j]
 ```
+
+where `Scan.index I L β i : I` is the entry `L (β, i)`; `≤` and `<` compare the row-major positions in `s`.
 
 The rows of a matrix are `L = Layout.id h(m, n)` (`b = h(m)`, `s = h(n)`), its columns `L = Layout.swap h(n) h(m)`, a
 vector `b = h()`; any permutation of the axes of any tensor is a layout (`Index/FinHTuple/Map.lean`).
@@ -37,13 +39,16 @@ the offset of its block. Every grouping depends on the sizes only, so the bits d
 * `Tensor.Scan.blockSums x`, `Scan.blocks e x O`, `Scan.blocks0 e x`: the launches of one level (`Tensor.ofFnK`), on a
   row-major `R^[nb, S]` (`nb` batch rows of `S` summed entries);
 * `Tensor.scanRows k x`: the scan of every row of `R^[nb, S]`, by levels;
+* `Tensor.Scan.index I L β i`: the entry of `I` where `L` puts `(β, i)`; `Scan.linear I L`: `L` followed by the
+  row-major position in `I`;
 * `Tensor.scan k L hL x`: the scan through a layout: `scanRows` on the entries in row-major `(β, i)` order, read from the
   storage of `x` when the layout is the plain row-major one (`Layout.plain`), else gathered (`Layout.gather`) and scattered
   back (`Ops.scatterSet`).
 
 The theorems are in `Kernel/ScanLemmas.lean` (the laws over `ℝ`), proved in `Kernel/Internal/Scan.lean`. Proof
-obligations kept here: `Scan.Lemmas.block_lt`, `Scan.Lemmas.blockIdx_lt`, `Scan.Lemmas.numBlocks_lt` (the indices
-of the launches and the termination of `scanRows`), `Scan.Lemmas.injective_linear` (the scatter).
+obligations kept here: `Scan.Lemmas.block_lt`, `Scan.Lemmas.blockIdx_lt`, `Scan.Lemmas.extra_le`,
+`Scan.Lemmas.numBlocks_lt` (the indices of the launches and the termination of `scanRows`), `Scan.Lemmas.numel_eq`,
+`Scan.Lemmas.numel_prod` (the reindexings), `Scan.Lemmas.injective_linear` (the scatter).
 -/
 
 @[expose] public section
@@ -147,6 +152,15 @@ def Scan.linear (I : Type) [IndexType I nI] [TensorIndexType I nI q shape] (L : 
   ((FinHTupleMap.rowMajorMap shape).cast shape h(nI) rfl
     (by rw [(TensorIndexTypeOfRank.card_eq_numel (I := I) : nI = shape.numel)])).comp L
 
+/-- **The entry of `I` that `L` sends the batch index `β` and the summed index `i` to**: where the entry `(β, i)` of the
+logical tensor `b.prod s` is. The laws of `Tensor.scan` are stated at these entries. -/
+def Scan.index (I : Type) [IndexType I nI] [TensorIndexType I nI q shape] (L : Layout (b.prod s) shape)
+    (β : FinHTuple b) (i : FinHTuple s) : I :=
+  TensorIndexType.fromFinHTuple (L.evalFin (β.prod i))
+
+/-- The size of the logical tensor `b.prod s`: batch times summed. -/
+theorem Scan.Lemmas.numel_prod (b : Shape pb) (s : Shape ps) : (b.prod s).numel = b.numel * s.numel := rfl
+
 /-- The storage position of an injective layout is injective. (Proof obligation of `Tensor.scan`.) -/
 theorem Scan.Lemmas.injective_linear (I : Type) [IndexType I nI] [TensorIndexType I nI q shape]
     (L : Layout (b.prod s) shape) (hL : L.Injective) : (Scan.linear I L).Injective :=
@@ -177,8 +191,12 @@ def scan {I : Type} [IndexType I nI] [TensorIndexType I nI q shape] (k : ScanKin
     (scanRows k ((flatT x).reindex (J := Fin b.numel × Fin s.numel) (Scan.Lemmas.numel_eq I L hL))).reindex
       (Scan.Lemmas.numel_eq I L hL).symm
   else
-    let g : R^[b.numel, s.numel] := (Layout.gather (flatT x) lin).reindex rfl
-    let y : R^[(b.prod s).numel] := (scanRows k g).reindex rfl
+    let g : R^[b.numel, s.numel] :=
+      Tensor.reindex (I := Fin (b.prod s).numel) (J := Fin b.numel × Fin s.numel) (Layout.gather (flatT x) lin)
+        (Scan.Lemmas.numel_prod b s)
+    let y : R^[(b.prod s).numel] :=
+      Tensor.reindex (I := Fin b.numel × Fin s.numel) (J := Fin (b.prod s).numel) (scanRows k g)
+        (Scan.Lemmas.numel_prod b s).symm
     (KernelLang.Ops.scatterSet y (Tensor.replicate 0 : R^[nI]) lin (Scan.Lemmas.injective_linear I L hL.1)).reindex rfl
 
 end Layout
