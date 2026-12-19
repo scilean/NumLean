@@ -36,7 +36,7 @@ and defines nothing at the level of the file.
   reads from the tuples is given as words, `ctx, big, y, axes, groups, c, i0, …, i7, n0, x0, n1, x1, n2, x2`: the storage `y` of the
   output, exclusive already; the number of the axes of the grid, `0` or `1`, and of its groups; the bits of the real; the integers,
   objects of Lean; the number of scalars and the storage of every buffer. It writes the arguments and runs the test of the phase
-  `0`, and returns the address of the body, `0` when this launch is not run by compiled code (and for a kernel whose signature is
+  `0`, keeps its verdict in `ctx[1]` as the phase `0` does, and returns the address of the body, `0` when this launch is not run by compiled code (and for a kernel whose signature is
   not of that kind, `Entry.operandsOK`).
 
 **The layout of the objects** is that of the runtime of Lean on a 64-bit machine (`lean.h`): a constructor object has
@@ -378,6 +378,8 @@ def operands (k : Kernel) (args : List LaunchArg) (pl : Plan) (p : Prec) (b : St
   test pl
   writeWork k pl
   (args.zipIdx).forM fun (a, i) => do if a.role matches .inBounds then say s!"hk_c[{i + ctxHead}] = hk_res == 2;\n"
+  -- the verdict, as the phase `0` keeps it (`numlean_jit_launch_on` counts the launches with bounds tests)
+  say "hk_c[1] = hk_res;\n"
   say s!"extern uint8_t {b}(size_t, size_t, size_t); hk_res = hk_res ? (size_t)&{b} : 0;\n"
 
 /-- The statements of a program. -/

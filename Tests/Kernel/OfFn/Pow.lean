@@ -37,6 +37,10 @@ def sqDists {n k d : Nat} (P : R^[n, d]) (C : R^[k, d]) : R^[n, k] :=
 
 end Generic
 
+-- the generic launch at both floats is compiled with the module too: `agree` and `agree32` run it when the program starts,
+-- and a child process of the tests then compiles nothing (`Tests/Kernel/Host/JitCore.lean` counts the libraries it makes)
+attribute [jit_precompile Float32, Float64] powers
+
 /-! ### At `Float64`
 
 The kernels are compiled with the module: `agree` and `agree32` are constants, whose launches run when the program starts. -/

@@ -58,6 +58,9 @@ of what is trusted shows as a change of that file.
   (`Prepared.cell_eq`) and the facts of that kernel which a launch reads (`Prepared.setFacts`: whether it calls a primitive with a
   precondition, whether a parameter is a small array, the words of its context); the `extern`s that store a code address or a value of any type (`Cell.set`, `Jit.add`,
   `Jit.resolve`, `registerText`, `memoForImpl`) are `unsafe`, so safe code cannot route a kernel to another's code.
+  The count of the launches with bounds tests (`Cell.testedAdd`, the slot `8` of a cell, counted by the fast paths of
+  `c/numlean_jit.c` and by `Prepared.noteTested`, read by `testedLaunches` in `BaseIO`) changes no launch: a fast path
+  that meets the first such launch of a cell takes the general way, which counts it.
 * **Read:** the docstrings of `Host.Jit.launchWith` (the assumption of a launch), `launchNewWith`, `launchOne` (one
   fresh output, the context on the stack), `launchOneIn` (one output that is the storage of an input; the words of small arrays as `prepare` takes them), `launchOn` (numbers and
   tensors as arguments, no tuple: the phase `2` of the entry, compared with the interpreter by `JitOperands.lean`; `keptPrepared`, `keep`: the prepared kernel of a constant kernel, kept for the process),

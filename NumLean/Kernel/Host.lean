@@ -24,6 +24,7 @@ public import NumLean.Kernel.Host.Internal.ComplexScatterAdd
 public import NumLean.Kernel.Host.Internal.Dispatch
 public import NumLean.Kernel.Host.Jit
 public import NumLean.Kernel.Host.Model
+public import NumLean.Kernel.Host.OfFnVerdict
 public import NumLean.Kernel.Host.Par
 public import NumLean.Kernel.Host.Precompiled
 public import NumLean.Kernel.Host.Ring

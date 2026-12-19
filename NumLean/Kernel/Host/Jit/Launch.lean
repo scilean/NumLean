@@ -50,7 +50,8 @@ opaque CellPointed : NonemptyType
 
 /-- **A cell**: the code of a kernel by precision, `0` until resolved (an external object of `c/numlean_jit.c`):
 slots `0`, `1` the entries of `f32`, `f64`; `2`, `3` the mark `noCode` of a precision whose resolution found no
-code; `4` to `7` what a launch reads of the facts of the kernel (`Prepared.flags`). A prepared
+code; `4` to `7` what a launch reads of the facts of the kernel (`Prepared.flags`); `8` the number of its launches that
+ran with bounds tests (`testedLaunches`). A prepared
 kernel holds the cell `Cell.new name k` of its kernel (`Prepared.cell_eq`). -/
 def Cell : Type := CellPointed.type
 
@@ -68,6 +69,11 @@ cell, which holds the code of their (one) text. -/
 /-- Set the slot `i` of a cell. `unsafe`: code that is not the code of the text of the kernel of the cell would be
 run by its launches; only `Prepared.resolveCell` sets a slot. -/
 @[extern "numlean_jit_cell_set"] unsafe opaque Cell.set (c : @& Cell) (i code : USize) : BaseIO Unit
+
+/-- Count a launch of the kernel of the cell that runs with bounds tests (slot `8`); the count before. Safe: the slot
+decides nothing of a launch but whether a fast path of C leaves a launch to the general way (`c/numlean_jit.c`,
+`tested_fast`), which computes the same; a count added by another caller only changes what `testedLaunches` reports. -/
+@[extern "numlean_jit_cell_tested_add"] opaque Cell.testedAdd (c : @& Cell) : BaseIO USize
 
 /-! ### Prepared kernels -/
 
@@ -401,6 +407,36 @@ objects in the tuple. -/
   c.beginWith (precOf hs.prec) proved params ins gdims outs
     (if c.flags &&& flagSmall == 0 then ByteArray.empty else c.smallOf hs params)
 
+/-- **The kernels whose launches ran with bounds tests**: the cell of each, and its description (`describe`), in the order of
+their first such launch. -/
+initialize testedRef : IO.Ref (Array (Cell × String)) ← IO.mkRef #[]
+
+/-- Count a launch of `c` that runs with bounds tests (verdict `1`); at the first one of the cell, register the kernel and
+report it under `NUMLEAN_JIT=warn` (`note`). The fast paths of `c/numlean_jit.c` count the later ones. -/
+@[noinline, nospecialize] unsafe def Prepared.noteTested {k : Kernel} (c : Prepared k) : BaseIO Unit := do
+  if (← c.cell.testedAdd) == 0 then
+    let d := describe c.kern c.name
+    testedRef.modify (·.push (c.cell, d))
+    note s!"NumLean: the kernel {d} runs with bounds tests: the conditions under which its loads and stores are in bounds \
+      (`Kernel.boundsWhen`) fail at this launch; counted in `Host.Jit.testedLaunches`"
+
+/-- `x ()`, after `Prepared.noteTested`: the value is the result of the action, so that the compiler keeps the action. -/
+@[noinline, nospecialize] unsafe def Prepared.testedThen {k : Kernel} {α : Type} (c : Prepared k) (x : Unit → α) : α :=
+  unsafeBaseIO do
+    c.noteTested
+    return x ()
+
+/-- The run-time body of `testedLaunches`. -/
+unsafe def testedLaunchesImpl : BaseIO (List (String × Nat)) := do
+  return (← testedRef.get).toList.map fun (cell, d) => (d, (cell.peek 8).toNat)
+
+/-- **The launches of compiled kernels that ran with bounds tests** since the start of the process, because the conditions
+of their bounds (`Kernel.boundsWhen`) failed at their numbers (the verdict `Host.Verdict.i64`): each kernel by its
+description, with the number of its launches, in the order of the first. A test or a benchmark asserts it empty after a run
+of kernels meant to run without bounds tests. An action: the counts are a state of the process. -/
+@[implemented_by testedLaunchesImpl]
+opaque testedLaunches : BaseIO (List (String × Nat))
+
 /-- **A launch through the entry of the kernel** from the contents `outs` of the outputs (`finish`), `refused` when it
 has none or the test refuses the launch. `unsafe`: nothing here asks for what the code relies on (`launchWith`).
 Every use of the kernel is of the one kept in `c`, so that a caller that computes `k` at each launch does not; and
@@ -410,6 +446,7 @@ nothing is taken out of `c`, which is shared between the threads, on the path of
     (shared : List Nat) (proved : Bool) : Outs R ms :=
   let ctx := c.begin_ hs (unsafeCast params) (unsafeCast ins) gdims outs proved
   if ctxWord ctx 1 == 0 then c.refused hs params ins gdims outs proved
+  else if ctxWord ctx 1 == 1 then c.testedThen fun _ => finish ctx ins outs shared (c.team hs.prec (ctxWord ctx 3))
   else finish ctx ins outs shared (c.team hs.prec (ctxWord ctx 3))
 
 /-- Per declared output, the number of the input whose storage it is plus one, or `0` (`finish`). -/

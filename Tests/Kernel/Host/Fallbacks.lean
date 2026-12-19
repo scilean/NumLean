@@ -20,7 +20,12 @@ environment and the counts are those of a process:
   `NUMLEAN_JIT=warn` one line, at the first launch; under `NUMLEAN_STRICT_COMPILED=1` the child stops with the reason
   and the variable (exit code `1`), and with `NUMLEAN_ALLOW_SEMANTICS=1` beside it runs with the line of the opt-in.
 
-The type of `Host.Jit.cpuSupports` is pinned when this module is compiled (gap `nf-cpu-supports`, closed by
+* `tested`: `offK` over `13` entries at the offsets `1`, `2`, `1` (the last loads are out of bounds: the C with bounds
+  tests, `Host.Verdict.i64`) and `0` (without). The child prints `Host.Jit.testedLaunches`: one kernel, three launches,
+  the first by the general way, the others by the fast path of C. Under `NUMLEAN_JIT=warn` one line.
+
+The verdicts of `offK` and of two `Tensor.ofFnK` call sites (`Tensor.ofFnKVerdict`) are checked when this module is
+compiled. The type of `Host.Jit.cpuSupports` is pinned when this module is compiled (gap `nf-cpu-supports`, closed by
 `e71a802c`): an action, so `native_decide` has no value of it to evaluate.
 
 Run: `NUMLEAN_TEST_GROUP=KernelLang.Host.Fallbacks.run .lake/build/bin/tests`.
@@ -55,6 +60,36 @@ def digest {m : Nat} (t : Float^[m]) : UInt64 :=
 @[noinline] def offRun (p : Int) (n : Nat) : UInt64 :=
   digest (offK.runFlat (p, ()) (↑input, ()) [n])
 
+/-! ### Verdicts
+
+`offK` at the offset `p` over `13` work items of a buffer of `13`: in bounds at `p = 0`; at `p = 1` the last load is not,
+so the C runs with its bounds tests. -/
+
+/-- The buffers of `offK`. -/
+def offIns : Ins Float offK.toKernel.sig.bufs := (↑input, ())
+
+#guard Host.verdict offK.toKernel ((0 : Int), ()) offIns [13] [13] false == .i64In
+#guard Host.verdict offK.toKernel ((1 : Int), ()) offIns [13] [13] false == .i64
+
+/-! The verdict of a `Tensor.ofFnK` call site, from its function (`Tensor.ofFnKVerdict`). -/
+
+/-- A map over the entries: in bounds by typing. -/
+def twice (x : Float^[13]) : Host.Verdict := Tensor.ofFnKVerdict fun i : Fin 13 => x[i] * 2
+
+/-- The next entry by a selection, at a literal size: in bounds. -/
+def next (x : Float^[13]) : Host.Verdict :=
+  Tensor.ofFnKVerdict fun i : Fin 13 => x[(⟨if i.val + 1 < 13 then i.val + 1 else 0, by split <;> omega⟩ : Fin 13)]
+
+/-- The same at a size known at run time, as Lanyon's Maxwell: the analysis bounds the selected index by the hull of its
+branches, `i + 1 ≤ n`, so the launch runs with bounds tests (the guard of the selection is not used: open,
+`docs/design/kernels.md`). When this changes to `.i64In`, the gap is closed. -/
+def nextN {n : Nat} (x : Float^[n]) : Host.Verdict :=
+  Tensor.ofFnKVerdict fun i : Fin n => x[(⟨if i.val + 1 < n then i.val + 1 else 0, by split <;> omega⟩ : Fin n)]
+
+#guard twice input == .i64In
+#guard next input == .i64In
+#guard nextN input == .i64
+
 /-! ### The children -/
 
 -- A case is a closed term: extracted, it would be computed when the program starts, not when the case runs.
@@ -69,6 +104,14 @@ def child (c : String) : IO Unit := do
     for p in [10 ^ 30, 10 ^ 30 + 1] do
       vs := vs.push (offRun p 4)
     IO.println s!"values: {vs}"
+    IO.println s!"interpreted: {← interpretedLaunches}"
+  | "tested" =>
+    IO.println s!"before: {← Host.Jit.testedLaunches}"
+    let mut vs : Array UInt64 := #[]
+    for p in [1, 2, 1, 0] do
+      vs := vs.push (offRun p 13)
+    IO.println s!"values: {vs}"
+    IO.println s!"tested: {← Host.Jit.testedLaunches}"
     IO.println s!"interpreted: {← interpretedLaunches}"
   | _ => throw <| IO.userError s!"no fallback case {c}"
 
@@ -103,6 +146,15 @@ def run : IO Unit := do
   let o ← spawn "interp" [("NUMLEAN_STRICT_COMPILED", "1"), ("NUMLEAN_ALLOW_SEMANTICS", "1")]
   unless o.exitCode == 0 && has o.stdout "values:" && has o.stderr "running the reference semantics" do
     fail s!"interp: the opt-in does not run a strict launch (exit {o.exitCode}):\n{o.stdout}{o.stderr}"
+  -- launches with bounds tests
+  let o ← spawn "tested" []
+  unless o.exitCode == 0 && has o.stdout "before: []" && has o.stdout "parameters and the C" && has o.stdout ", 3)]" &&
+      count o.stdout "parameters and the C" == 1 && has o.stdout "interpreted: []" && !has o.stderr "NumLean:" do
+    fail s!"tested: three launches with bounds tests are not counted once each, silently (exit {o.exitCode}):\n{o.stdout}{o.stderr}"
+  let o ← spawn "tested" [("NUMLEAN_JIT", "warn")]
+  unless o.exitCode == 0 && count o.stderr "runs with bounds tests" == 1 && has o.stdout ", 3)]" do
+    fail s!"tested: under NUMLEAN_JIT=warn not one line (exit {o.exitCode}):\n{o.stdout}{o.stderr}"
+  IO.println "Fallbacks: launches with bounds tests are counted and reported under NUMLEAN_JIT=warn"
   IO.println "Fallbacks: small interpreted launches are counted, reported under NUMLEAN_JIT=warn, stopped under NUMLEAN_STRICT_COMPILED=1"
 
 end NumLean.Tests.KernelLang.Host.Fallbacks
