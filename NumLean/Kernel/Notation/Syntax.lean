@@ -62,7 +62,9 @@ def horner : ElemKernel .real := kernel% (a : real) (m : int) [x, y] =>
 * **Staged expressions**: `sum% i in [0:d], e` is the sum of `e` over `i < d`, `vec% i in [0:n] => e` the vector
   with the components `e`, and `mat% i in [0:m], j in [0:n] => e` the matrix with the entries `e`. They are
   written out for the sizes (`Expr.sumFin`, `Expr.ofFn1`, `Expr.ofFn2`, `IR/Matrix.lean`), and a component at
-  such an index (`A[i, l]`) has no bounds test. A kernel function cannot be called inside them.
+  such an index (`A[i, l]`) has no bounds test. A body that calls a kernel function is computed by statements
+  before the expression: `vec% a in [0:d] => e` is a local `v : real[d]` filled by `for% a in [0:d] do v[a] := e`
+  (`mat%` by two staged loops), and `sum% a in [0:d], e` is `sum% a in [0:d], v[a]` of that local.
 
 **Operators.**
 

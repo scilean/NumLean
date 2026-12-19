@@ -420,7 +420,15 @@ partial def elabExpr (sc : Scope) (stx : TSyntax `kexpr) (exp : Option MTy) : KM
         for e in es do comps := comps.push (← elabChecked sc e .real)
       | _ => Macro.throwUnsupported
     let (nr, nc) : Term × Term := (quote rows.size, quote (ncol.getD 0))
-    return (← `((NumLean.KernelLang.Expr.vofFn ![$comps,*] : NumLean.KernelLang.Expr _ _ (NumLean.KernelLang.Ty.mat $nr $nc))), .mat nr nc)
+    -- `Expr.ofFn2` of the rows: at `Fin m → Fin n`, the type of `![…]`, so that the term is type-correct at
+    -- instance transparency (`simp` and `rw` match it); `Expr.vofFn` takes `Fin h(m, n).numel`
+    let ncNat := ncol.getD 0
+    let mut rowTs : Array Term := #[]
+    for k in [0:rows.size] do
+      let es := comps.extract (k * ncNat) ((k + 1) * ncNat)
+      rowTs := rowTs.push (← `(![$es,*]))
+    return (← `((NumLean.KernelLang.Expr.ofFn2 (m := $nr) (n := $nc) ![$rowTs,*] :
+      NumLean.KernelLang.Expr _ _ (NumLean.KernelLang.Ty.mat $nr $nc))), .mat nr nc)
   | `(kexpr| $f:ident($args,*)) => do
     let args := args.getElems
     let arity (k : Nat) : KM Unit :=
@@ -514,14 +522,17 @@ partial def elabExpr (sc : Scope) (stx : TSyntax `kexpr) (exp : Option MTy) : KM
     | `vec => do
       let comps ← args.mapM fun a => elabChecked sc a .real
       let nv : Term := quote args.size
-      return (← `((NumLean.KernelLang.Expr.vofFn ![$comps,*] : NumLean.KernelLang.Expr _ _ (NumLean.KernelLang.Ty.vec $nv))), .vec nv)
+      -- `Expr.ofFn1` at `Fin n`, the type of `![…]`: type-correct at instance transparency (`Expr.vofFn` takes
+      -- `Fin h(n).numel`, which is `n` only by unfolding `numel`)
+      return (← `((NumLean.KernelLang.Expr.ofFn1 (n := $nv) ![$comps,*] :
+        NumLean.KernelLang.Expr _ _ (NumLean.KernelLang.Ty.vec $nv))), .vec nv)
     -- not a built-in: a primitive in scope (a Lean value `f : Prim args ret`), an expression of the IR. A call of
     -- a kernel function (`KFun`) never reaches this point: `anfSeq` made it a statement.
     | n => do
       let some (_, isPrim, τ, callee) := (← get).fns.find? (·.1 == n)
         | Macro.throwErrorAt f s!"unknown function '{n}' (neither a built-in, nor a 'KFun' or a 'Prim' in scope)"
       unless isPrim do
-        Macro.throwErrorAt f s!"the kernel function '{n}' cannot be called inside 'sum%', 'vec%' or 'mat%': \
+        Macro.throwErrorAt f s!"the kernel function '{n}' is called where no statement can compute it before: \
           bind its result with 'let' before"
       if let some (_, decl) := (← get).fnDecls.find? (·.1 == n) then useBuiltin f decl
       let as ← args.mapM fun a => do
@@ -636,7 +647,9 @@ def elabLet (sc : Scope) (x : Ident) (ty? : Option (TSyntax `kty)) (e : TSyntax 
   let (e', τ) ← match ty? with
     | some ty => do
       let τ ← parseTy ty
-      pure (← elabChecked sc e τ, τ)
+      -- the declared type is ascribed: a broadcast `0` alone does not fix the dimensions of a vector
+      let e' ← elabChecked sc e τ
+      pure (← `(($e' : NumLean.KernelLang.Expr _ _ $(← tyTerm τ))), τ)
     | none => elabExpr sc e none
   let id ← newBinder x x.getId τ
   return ({ sc with locals := sc.locals.push (x.getId, τ, isMut), localIds := sc.localIds.push id }, e')
@@ -789,8 +802,27 @@ operation is total, so computing a call before the statement it occurs in is the
 def freshTemp : KM Ident :=
   modifyGet fun s => (mkIdent (Name.mkSimple s!"_kt{s.fresh}"), { s with fresh := s.fresh + 1 })
 
+/-- Whether the kernel notation of `stx` calls a kernel function (a `KFun`, not a primitive). -/
+partial def callsKFun (stx : Syntax) : KM Bool := do
+  let fns := (← get).fns
+  let rec go (stx : Syntax) : Bool :=
+    match stx with
+    | .node _ _ args =>
+      (match (⟨stx⟩ : TSyntax `kexpr) with
+        | `(kexpr| $f:ident($_,*)) => fns.any fun (n, isPrim, _, _) => n == f.getId && !isPrim
+        | _ => false) || args.any go
+    | _ => false
+  return go stx
+
+mutual
+
 /-- The expression with its calls of kernel functions replaced by locals; the statements that compute them are
-added to the state. -/
+added to the state.
+
+A staged expression whose body calls a kernel function is computed by statements: `vec% a in [0:d] => e` is
+the vector `v` after `let mut v : real[d] := 0` and `for% a in [0:d] do v[a] := e`, `mat%` the same with two
+staged loops, and `sum% a in [0:d], e` is `sum% a in [0:d], v[a]` of that vector (the order of the additions
+is kept). The calls inside are then made statements of the body of the staged loop. -/
 partial def anfSyn (stx : Syntax) : StateT (Array (TSyntax `kstmt)) KM Syntax := do
   match stx with
   | .node info kind args =>
@@ -798,9 +830,24 @@ partial def anfSyn (stx : Syntax) : StateT (Array (TSyntax `kstmt)) KM Syntax :=
     if kind == ``kexprFloorIn then
       return .node info kind (args.set! 7 (← anfSyn args[7]!))
     match (⟨stx⟩ : TSyntax `kexpr) with
-    | `(kexpr| sum% $_:ident in [$_:num : $_], $_) => return stx
-    | `(kexpr| vec% $_:ident in [$_:num : $_] => $_) => return stx
-    | `(kexpr| mat% $_:ident in [$_:num : $_], $_:ident in [$_:num : $_] => $_) => return stx
+    | `(kexpr| sum% $a:ident in [$z:num : $d], $body) =>
+      unless ← liftM (m := KM) (callsKFun body) do return stx
+      let v ← stagedVec a z d body
+      return (Unhygienic.run `(kexpr| sum% $a:ident in [$z:num : $d], $v:ident[$a:ident])).raw
+    | `(kexpr| vec% $a:ident in [$z:num : $d] => $body) =>
+      unless ← liftM (m := KM) (callsKFun body) do return stx
+      return (Unhygienic.run `(kexpr| $(← stagedVec a z d body):ident)).raw
+    | `(kexpr| mat% $a:ident in [$z:num : $dm], $b:ident in [$z2:num : $dn] => $body) =>
+      unless ← liftM (m := KM) (callsKFun body) do return stx
+      let t ← liftM (m := KM) freshTemp
+      let real := mkIdentFrom stx `real
+      let decl ← `(kstmt| let mut $t:ident : $real:ident[$dm, $dn] := 0)
+      let set ← `(kstmt| $t:ident[$a:ident, $b:ident] := $body)
+      let inner ← `(kstmt| for% $b:ident in [$z2:num : $dn] do $set:kstmt)
+      let loop ← `(kstmt| for% $a:ident in [$z:num : $dm] do $inner:kstmt)
+      let ss ← liftM (m := KM) (anfStmts #[decl, loop])
+      modify (· ++ ss)
+      return (Unhygienic.run `(kexpr| $t:ident)).raw
     | `(kexpr| ↑($_)) => return stx
     | `(kexpr| $f:ident($as,*)) =>
       let as' : Array (TSyntax `kexpr) ← as.getElems.mapM fun a => do return ⟨← anfSyn a⟩
@@ -819,11 +866,22 @@ partial def anfSyn (stx : Syntax) : StateT (Array (TSyntax `kstmt)) KM Syntax :=
     | _ => return .node info kind (← args.mapM anfSyn)
   | _ => return stx
 
-/-- `anfSyn` on an expression. -/
-def anfExpr (e : TSyntax `kexpr) : StateT (Array (TSyntax `kstmt)) KM (TSyntax `kexpr) := do
-  return ⟨← anfSyn e⟩
+/-- The statements `let mut v : real[d] := 0` and `for% a in [0:d] do v[a] := body` (with the calls of `body`
+made statements), added to the state; the new local `v`. -/
+partial def stagedVec (a : Ident) (z : TSyntax `num) (d : Term) (body : TSyntax `kexpr) :
+    StateT (Array (TSyntax `kstmt)) KM Ident := do
+  let t ← liftM (m := KM) freshTemp
+  let real := mkIdentFrom a `real
+  let decl ← `(kstmt| let mut $t:ident : $real:ident[$d] := 0)
+  let set ← `(kstmt| $t:ident[$a:ident] := $body)
+  let loop ← `(kstmt| for% $a:ident in [$z:num : $d] do $set:kstmt)
+  let ss ← liftM (m := KM) (anfStmts #[decl, loop])
+  modify (· ++ ss)
+  return t
 
-mutual
+/-- `anfSyn` on an expression. -/
+partial def anfExpr (e : TSyntax `kexpr) : StateT (Array (TSyntax `kstmt)) KM (TSyntax `kexpr) := do
+  return ⟨← anfSyn e⟩
 
 /-- A statement list with every call of a kernel function made a statement before the statement it occurs in. -/
 partial def anfStmts (ss : Array (TSyntax `kstmt)) : KM (Array (TSyntax `kstmt)) := do
@@ -892,18 +950,6 @@ In a work-group program the declarations of a step are private variables of the 
 step. The temporaries of a call (`anfStmt`) are not: they are locals of a block inside the step, which ends
 with the statement the call occurs in. -/
 
-/-- Whether the kernel notation of `stx` calls a kernel function (a `KFun`, not a primitive). -/
-partial def callsKFun (stx : Syntax) : KM Bool := do
-  let fns := (← get).fns
-  let rec go (stx : Syntax) : Bool :=
-    match stx with
-    | .node _ _ args =>
-      (match (⟨stx⟩ : TSyntax `kexpr) with
-        | `(kexpr| $f:ident($_,*)) => fns.any fun (n, isPrim, _, _) => n == f.getId && !isPrim
-        | _ => false) || args.any go
-    | _ => false
-  return go stx
-
 /-- The scope after the temporaries and the calls `pre` that `anfStmt` puts in front of a statement. -/
 partial def preScope (sc : Scope) : List (TSyntax `kstmt) → KM Scope
   | [] => pure sc
@@ -915,7 +961,11 @@ partial def preScope (sc : Scope) : List (TSyntax `kstmt) → KM Scope
     | `(kstmt| let $x:ident $[: $ty?]? := $e) => do
       let (sc', _) ← elabLet sc x ty? e false
       preScope sc' rest
-    | _ => Macro.throwErrorAt s "unsupported statement in front of a call of a kernel function"
+    | `(kstmt| let mut $x:ident $[: $ty?]? := $e) => do
+      let (sc', _) ← elabLet sc x ty? e
+      preScope sc' rest
+    -- the loop that fills the vector of a staged expression (`anfSyn`): it declares nothing
+    | _ => preScope sc rest
 
 /-- **A block**: the temporaries and the calls `pre` that `anfStmt` puts in front of a statement, as locals, and
 in their scope the statement that `last` gives. -/
@@ -930,7 +980,11 @@ partial def elabPre (sc : Scope) (last : Scope → KM Term) : List (TSyntax `kst
     | `(kstmt| let $x:ident $[: $ty?]? := $e) => do
       let (sc', e') ← elabLet sc x ty? e false
       `(NumLean.KernelLang.Stmt.letMut $e' $(← elabPre sc' last rest))
-    | _ => Macro.throwErrorAt s "unsupported statement in front of a call of a kernel function"
+    | `(kstmt| let mut $x:ident $[: $ty?]? := $e) => do
+      let (sc', e') ← elabLet sc x ty? e
+      `(NumLean.KernelLang.Stmt.letMut $e' $(← elabPre sc' last rest))
+    -- the loop that fills the vector of a staged expression (`anfSyn`)
+    | _ => do `(NumLean.KernelLang.Stmt.seq $(← elabStmt sc s) $(← elabPre sc last rest))
 
 end Elab
 

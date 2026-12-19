@@ -545,8 +545,10 @@ where
       stepT ← if t == stmts.back! then pure t else `(NumLean.KernelLang.Stmt.seq $t $stepT)
     let restT ← Elab.elabW cur usc rest
     let mut out : Term ← `($(wname `Prog.seq) ($(wname `Prog.step) $stepT) $restT)
-    for _ in [0:n] do
-      out ← `($(wname `Prog.letMut) (NumLean.KernelLang.Expr.zeroOf _) $out)
+    -- the innermost declaration is the last one; each at its type (a `real[d]` that only components are
+    -- written to has no other term that fixes `d`)
+    for l in [0:n] do
+      out ← `($(wname `Prog.letMut) (NumLean.KernelLang.Expr.zeroOf $(← tyTerm tys[n - 1 - l]!)) $out)
     return out
 
 open Elab in
