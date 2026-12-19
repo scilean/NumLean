@@ -326,6 +326,9 @@ by `Tests/Kernel/Host/Fallbacks.lean`).
   library (it uses the layouts of `Benchmarks/Kernel/Host/TableLayouts.lean`).
 * **NumLeanAD on a device**: its device test imports the former `NumLeanKernelOpenCL` and is not ported.
 * **K5 leftovers**:
+  * the kernel functions K5 could not write (buffer arguments, several results, the axis as an argument, function
+    arguments, shared statements, IR built by Lean, specifications at `RealModelOps`) are in
+    `docs/design/kernel-functions.md`, with K5's stage kernels written again in `Tests/Kernel/Notation/EulerStage.lean`;
   * a `kernel_def` command: the kernel reducible, so that the launch lemmas rewrite literal parameter tuples, and an
     equation lemma for its body (Lanyon's `kernel-unfold`) — one item, in the place of `@[reducible] def`;
     the equation lemma is `@[kernel_body]` (`k.body_eq`, `docs/design/kernel-vcgen.md`); the reducible kernel for the

@@ -349,7 +349,8 @@ open Elab in
 buffer arguments or the result is a tuple. -/
 def expandKernelFn (stx : Syntax) : KM Syntax :=
   match stx with
-  | `($[$doc?:docComment]? kernel_fn $name:ident $sbs:kfnStatic* $[$kbs?:kfnBufs]? $ps:kparam* : $ret:kfnRet where
+  | `($[$doc?:docComment]? kernel_fn $name:ident $sbs:kfnStatic* $[$kbs?:kfnBufs]? $ps:kparam* : $ret:kfnRet
+      $[$atM?:kfnAt]? where
       $f1:kfnField $spec:term
       $f2:kfnField $body:kseq
       $f3:kfnField $proof:term) => do
@@ -389,7 +390,17 @@ def expandKernelFn (stx : Syntax) : KM Syntax :=
       | `(kfnRet| ($t, $ts,*)) => (#[t] ++ ts.getElems).mapM fun t => parseTy t
       | `(kfnRet| $t:kty) => do pure #[← parseTy t]
       | _ => Macro.throwUnsupported
-    let isProc := !bufArgs.isEmpty || outs.size != 1
+    -- at a model: a `KProcM` (`Kernel/ModelProc.lean`), with the results as a tuple as for a `KProc`
+    let atModel ← match atM? with
+      | some a => match a with
+        | `(kfnAt| at $m:ident) => do
+          unless m.getId == `RealModelOps || m.getId == `NumLean.RealModelOps do
+            Macro.throwErrorAt m "a kernel function is specified at every model ('kernel_fn … where') or at the \
+              models RealModelOps ('kernel_fn … at RealModelOps where')"
+          pure true
+        | _ => Macro.throwUnsupported
+      | none => pure false
+    let isProc := atModel || !bufArgs.isEmpty || outs.size != 1
     let tys ← args.mapM fun (_, τ) => tyTerm τ
     let btys ← bufArgs.mapM fun (_, τ) => tyTerm τ
     let otys ← outs.mapM fun τ => tyTerm τ
@@ -437,6 +448,17 @@ def expandKernelFn (stx : Syntax) : KM Syntax :=
       impl ← `(let $u := $(← varListAt bsI i); $impl)
       specT ← `(let $u := $(← tupleAt bv i); $specT)
     let nameStr : Term := Syntax.mkStrLit name.getId.toString
+    let Rs := mkIdent `Rs
+    -- `KProcM` and `RealModelOps` are above this file (`Kernel/ModelProc.lean`, `Kernel/Model.lean`): their names,
+    -- resolved where the function is written
+    let kprocM := mkCIdent `NumLean.KernelLang.KProcM
+    let modelOps := mkCIdent `NumLean.RealModelOps
+    let defnModel ← `($[$doc?:docComment]? def $name $bs* :
+        $kprocM [$btys,*] [$tys,*] [$otys,*] :=
+      { name := $nameStr
+        spec := fun {$(mkIdent `R) $Rs : Type} [$modelOps $(mkIdent `R) $Rs] $bv $xs => $specT
+        impl := fun $bsI $xs $ds => $impl
+        correct := $proof })
     let defnProc ← `($[$doc?:docComment]? def $name $bs* :
         NumLean.KernelLang.KProc [$btys,*] [$tys,*] [$otys,*] :=
       { name := $nameStr
@@ -450,7 +472,7 @@ def expandKernelFn (stx : Syntax) : KM Syntax :=
         spec := fun $xs => $specT
         impl := fun $xs $d => $impl
         correct := $proof })
-    let defn := if isProc then defnProc else defnFn
+    let defn := if atModel then defnModel else if isProc then defnProc else defnFn
     -- the specification at a tuple of arguments, for `simp only [kernel_eval]` (the model is named `R`, as in
     -- the field `spec`, so that the specification may name it). The tuple is not indexed: its type
     -- `Ty.denote R τ × …` is a reducible match, which `simp` keys as the matcher in the lemma but reduces in the
@@ -470,7 +492,7 @@ def expandKernelFn (stx : Syntax) : KM Syntax :=
       argBs := argBs.push (← `(bracketedBinder| ($x : NumLean.KernelLang.Ty.denote $R $ty)))
     -- an argument or a static binder named `R` or `Rt` would shadow the model in the statement (or be shadowed by
     -- it): then no `spec_apply` (`simp only [f.spec]` or `rw` with `rfl` does the same)
-    let isModelName (n : Name) : Bool := n == `R || n == `Rt
+    let isModelName (n : Name) : Bool := n == `R || n == `Rt || n == `Rs
     let staticNamesModel := bs.any fun b =>
       (b.raw.find? fun s => s.isIdent && isModelName s.getId.eraseMacroScopes).isSome
     if args.any (fun (x, _) => isModelName x.getId) || bufArgs.any (fun (u, _) => isModelName u.getId) ||
@@ -494,13 +516,18 @@ def expandKernelFn (stx : Syntax) : KM Syntax :=
           ($fnApp).spec (R := $R) (no_index $btuple) (no_index $tuple) =
             ($specAt : NumLean.KernelLang.Env $R [$otys,*]) :=
         rfl)
+    let thmModel ← `(command|
+        @[kernel_eval] theorem $applyName $bs* {$R $Rs : Type} [$modelOps $R $Rs] $argBs* :
+          ($fnApp).spec (R := $R) (no_index $btuple) (no_index $tuple) =
+            ($specAt : NumLean.KernelLang.Env $R [$otys,*]) :=
+        rfl)
     let thmFn ← `(command|
         @[kernel_eval] theorem $applyName $bs* {$R : Type} [NumLean.ROps $R]
         {$Rt : {r : NumLean.Tensor.Rank} → NumLean.Tensor.Shape r → Type} [NumLean.SmallTensorOps $R $Rt]
         $argBs* :
           ($fnApp).spec (R := $R) (no_index $tuple) = ($spec : NumLean.KernelLang.Ty.denote $R $(otys[0]!)) :=
         rfl)
-    let thm := if isProc then thmProc else thmFn
+    let thm := if atModel then thmModel else if isProc then thmProc else thmFn
     return mkNullNode #[defn, thm]
   | _ => Macro.throwUnsupported
 
@@ -581,7 +608,9 @@ def Elab.fnTable (stx : Syntax) : TermElabM Elab.FnTable := do
           let e ← elabTerm g none
           let t ← whnf (← instantiateMVars (← inferType e))
           let decl := e.getAppFn.constName?
-          if t.getAppFn.isConstOf ``NumLean.KernelLang.KProc then
+          -- a `KProcM` (`Kernel/ModelProc.lean`, above this file: named by its name) is called as a `KProc`
+          if t.getAppFn.isConstOf ``NumLean.KernelLang.KProc ||
+              t.getAppFn.isConstOf `NumLean.KernelLang.KProcM then
             let some bufs ← Elab.tyList? t.getAppArgs[0]! | return none
             let some rets ← Elab.tyList? t.getAppArgs[2]! | return none
             let mut ks : Array Elab.MTy := #[]

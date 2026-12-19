@@ -287,9 +287,12 @@ list of buffers (`[u]`, `[u, v : int]`) is the buffer arguments. -/
 syntax kfnStatic := ("{" ident+ " : " term "}") <|> (notFollowedBy(atomic(kfnBufs)) "[" term "]")
 /-- The result type of a kernel function: one type, or a tuple `(real[m], real[m])` of several results. -/
 syntax kfnRet := kty <|> ("(" kty ", " kty,+ ")")
+/-- `at RealModelOps`: the specification is stated at the models `RealModelOps R Rs` (a `KProcM`,
+`Kernel/ModelProc.lean`), so that it may be a function of code generic in the model. -/
+syntax kfnAt := " at " ident
 /-- A kernel function: its specification, its implementation in the kernel notation, and the proof that they
 agree. -/
-syntax (name := kernelFn) (docComment)? "kernel_fn " ident kfnStatic* (kfnBufs)? kparam* " : " kfnRet " where"
+syntax (name := kernelFn) (docComment)? "kernel_fn " ident kfnStatic* (kfnBufs)? kparam* " : " kfnRet (kfnAt)? " where"
   ppLine withPosition(kfnField term) ppLine withPosition(kfnField kseq) ppLine withPosition(kfnField term) : command
 
 /-! ### Fragments

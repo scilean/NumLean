@@ -119,6 +119,7 @@ public import Tests.Kernel.Notation.EulerStage
 public import Tests.Kernel.Notation.FnArgNames
 public import Tests.Kernel.Notation.Fragments
 public import Tests.Kernel.Notation.LeanBuiltIR
+public import Tests.Kernel.Notation.ModelSpecs
 public import Tests.Kernel.Notation.Procs
 public import Tests.Kernel.Notation.Programs
 public import Tests.Kernel.Notation.StagedCalls
@@ -371,6 +372,7 @@ def groups : List (String × IO Unit) := [
   ("KernelLang.NotationFragments.run", NumLean.Tests.KernelLang.NotationFragments.run),
   ("KernelLang.NotationLeanBuiltIR.run", NumLean.Tests.KernelLang.NotationLeanBuiltIR.run),
   ("KernelLang.EulerStage.run", NumLean.Tests.KernelLang.EulerStage.run),
+  ("KernelLang.NotationModelSpecs.run", NumLean.Tests.KernelLang.NotationModelSpecs.run),
   ("KernelLang.InPlaceAxes.run", NumLean.Tests.KernelLang.InPlaceAxes.run),
   ("KernelLang.GroupStage.run", NumLean.Tests.KernelLang.GroupStage.run),
   ("KernelLang.ElemSplit.run", NumLean.Tests.KernelLang.ElemSplit.run),
