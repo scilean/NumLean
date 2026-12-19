@@ -30,7 +30,7 @@ where `Scan.index I L β i : I` is the entry `L (β, i)`; `≤` and `<` compare 
 The rows of a matrix are `L = Layout.id h(m, n)` (`b = h(m)`, `s = h(n)`), its columns `L = Layout.swap h(n) h(m)`, a
 vector `b = h()`; any permutation of the axes of any tensor is a layout (`Index/FinHTuple/Map.lean`).
 
-**The order of the additions is part of the definition** (`docs/design/scan.md`): blocks of `16` entries of the
+**The order of the additions is part of the definition** (`docs/design/scan.md`): blocks of `4` entries of the
 summed index; the block sums are folds of their entries; the offsets of the blocks are the exclusive scan of the
 block sums by the same algorithm one level down; an entry is the fold of the entries of its block before it, from
 the offset of its block. Every grouping depends on the sizes only, so the bits do not depend on the threads.
@@ -74,22 +74,22 @@ def ScanKind.extra : ScanKind → Nat
 namespace Scan
 
 /-- The number of blocks of `16` entries of `S` entries, the last one shorter: `⌈S / 16⌉`. -/
-def numBlocks (S : Nat) : Nat := (S + 15) / 16
+def numBlocks (S : Nat) : Nat := (S + 3) / 4
 
 /-! ### Proof obligations of the launches and of the recursion -/
 
-/-- The entry `u` of the block of `i`, with `u < i % 16 + e` and `e ≤ 1`, is an entry before or at `i`. (Proof
+/-- The entry `u` of the block of `i`, with `u < i % 4 + e` and `e ≤ 1`, is an entry before or at `i`. (Proof
 obligation of `Scan.blocks`, `Scan.blocks0`.) -/
-theorem Lemmas.block_lt {S i u e : Nat} (hi : i < S) (hu : u < i % 16 + e) (he : e ≤ 1) : i / 16 * 16 + u < S := by
+theorem Lemmas.block_lt {S i u e : Nat} (hi : i < S) (hu : u < i % 4 + e) (he : e ≤ 1) : i / 4 * 4 + u < S := by
   omega
 
 /-- The block of an entry is a block. (Proof obligation of `Scan.blocks`.) -/
-theorem Lemmas.blockIdx_lt {S i : Nat} (hi : i < S) : i / 16 < numBlocks S := by
+theorem Lemmas.blockIdx_lt {S i : Nat} (hi : i < S) : i / 4 < numBlocks S := by
   unfold numBlocks; omega
 
-/-- There are fewer blocks than entries when there are more than `16` entries. (The termination of
+/-- There are fewer blocks than entries when there are more than `4` entries. (The termination of
 `Tensor.scanRows`.) -/
-theorem Lemmas.numBlocks_lt {S : Nat} (h : ¬ S ≤ 16) : numBlocks S < S := by
+theorem Lemmas.numBlocks_lt {S : Nat} (h : ¬ S ≤ 4) : numBlocks S < S := by
   unfold numBlocks; omega
 
 /-- `ScanKind.extra` is `0` or `1`. (Proof obligation of the launches of `Tensor.scanRows`.) -/
@@ -100,42 +100,46 @@ variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTen
 
 /-! ### The launches of one level -/
 
-/-- **The block sums**: the entry `(β, c)` is the fold `0 + x[β, 16 c] + … + x[β, 16 c + 15]` of the entries of the
+/-- **The block sums**: the entry `(β, c)` is the fold `0 + x[β, 4 c] + … + x[β, 4 c + 3]` of the entries of the
 block `c` of the row `β` (the entries past `S` are `0`). One launch, a work item per block. -/
 @[inline, jit_precompile Float32, Float64]
 def blockSums {nb S : Nat} (x : R^[nb, S]) : R^[nb, numBlocks S] :=
   Tensor.ofFnK fun bc =>
-    Fin.foldl 16 (fun acc u =>
-      acc + if h : bc.2.val * 16 + u.val < S then x[bc.1, (⟨bc.2.val * 16 + u.val, h⟩ : Fin S)] else 0) 0
+    Fin.foldl 4 (fun acc u =>
+      acc + if h : bc.2.val * 4 + u.val < S then x[bc.1, (⟨bc.2.val * 4 + u.val, h⟩ : Fin S)] else 0) 0
 
-/-- **The entries of the blocks, from their offsets**: the entry `(β, i)` is the fold from `offs[β, i / 16]` of the
-`i % 16 + e` entries of its block from its start, `x[β, 16 (i / 16)], …`. With `e = 1` the entry itself is the last
-(inclusive), with `e = 0` the one before it (exclusive). One launch, a work item per entry. -/
+/-- **The entries of the blocks, from their offsets**: the entry `(β, i)` is the fold from `offs[β, i / 4]` of the
+four steps `u = 0, …, 3` of its block, the step `u` adding `x[β, 4 (i / 4) + u]` for the `i % 4 + e` first steps and
+`0` for the others. With `e = 1` the entry itself is the last added (inclusive), with `e = 0` the one before it
+(exclusive). Four steps of the same kind in every work item, with no branch on the position. One launch, a work item
+per entry. -/
 @[inline, jit_precompile Float32, Float64]
 def blocks {nb S : Nat} (e : Nat) (he : e ≤ 1) (x : R^[nb, S]) (offs : R^[nb, numBlocks S]) : R^[nb, S] :=
   Tensor.ofFnK fun bi =>
-    let o := offs[bi.1, (⟨bi.2.val / 16, Lemmas.blockIdx_lt bi.2.isLt⟩ : Fin (numBlocks S))]
-    Fin.foldl (bi.2.val % 16 + e) (fun acc u =>
-      acc + x[bi.1, (⟨bi.2.val / 16 * 16 + u.val, Lemmas.block_lt bi.2.isLt u.isLt he⟩ : Fin S)]) o
+    let o := offs[bi.1, (⟨bi.2.val / 4, Lemmas.blockIdx_lt bi.2.isLt⟩ : Fin (numBlocks S))]
+    Fin.foldl 4 (fun acc u =>
+      acc + if h : u.val < bi.2.val % 4 + e then
+        x[bi.1, (⟨bi.2.val / 4 * 4 + u.val, Lemmas.block_lt bi.2.isLt h he⟩ : Fin S)] else 0) o
 
-/-- **The entries of a row of one block**: `Scan.blocks` from the offset `0`, for rows of at most `16` entries. -/
+/-- **The entries of a row of one block**: `Scan.blocks` from the offset `0`, for rows of at most `4` entries. -/
 @[inline, jit_precompile Float32, Float64]
 def blocks0 {nb S : Nat} (e : Nat) (he : e ≤ 1) (x : R^[nb, S]) : R^[nb, S] :=
   Tensor.ofFnK fun bi =>
-    Fin.foldl (bi.2.val % 16 + e) (fun acc u =>
-        acc + x[bi.1, (⟨bi.2.val / 16 * 16 + u.val, Lemmas.block_lt bi.2.isLt u.isLt he⟩ : Fin S)]) 0
+    Fin.foldl 4 (fun acc u =>
+      acc + if h : u.val < bi.2.val % 4 + e then
+        x[bi.1, (⟨bi.2.val / 4 * 4 + u.val, Lemmas.block_lt bi.2.isLt h he⟩ : Fin S)] else 0) 0
 
 end Scan
 
 variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] [HasDefaultFlatRepr R Rs]
   [ArrayType Rs R] [KernelOps R]
 
-/-- **The prefix sums of every row of a row-major `R^[nb, S]`**, in the order of the definition: a row of at most `16`
+/-- **The prefix sums of every row of a row-major `R^[nb, S]`**, in the order of the definition: a row of at most `4`
 entries is one block (`Scan.blocks0`); a longer one is cut into blocks, whose offsets are the exclusive scan of the
-block sums by `scanRows` itself (`⌈S / 16⌉ < S` entries), and its entries are folded from them (`Scan.blocks`). The
+block sums by `scanRows` itself (`⌈S / 4⌉ < S` entries), and its entries are folded from them (`Scan.blocks`). The
 law over `ℝ` is `Tensor.Lemmas.getElem_scanRows_real` (`Kernel/ScanLemmas.lean`). -/
 def scanRows (k : ScanKind) {nb S : Nat} (x : R^[nb, S]) : R^[nb, S] :=
-  if h : S ≤ 16 then Scan.blocks0 k.extra (Scan.Lemmas.extra_le k) x
+  if h : S ≤ 4 then Scan.blocks0 k.extra (Scan.Lemmas.extra_le k) x
   else
     have : Scan.numBlocks S < S := Scan.Lemmas.numBlocks_lt h
     Scan.blocks k.extra (Scan.Lemmas.extra_le k) x (scanRows .exclusive (Scan.blockSums x))

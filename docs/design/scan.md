@@ -26,13 +26,14 @@ selections.
 Over the floats a prefix sum is not one number: every grouping of the additions gives other bits. A threaded scan
 cannot add left to right, so the grouping is fixed by the sizes alone, and is part of the definition:
 
-1. the summed index is cut into **blocks of `B = 16`** entries (the last one shorter);
-2. the **block sums** `P[β, c]` are the left chains `x₀ + x₁ + … + x₁₅` of the entries of the block `c`;
+1. the summed index is cut into **blocks of `B = 4`** entries (the last one shorter);
+2. the **block sums** `P[β, c]` are the left folds `((0 + x₀) + x₁) + … + x₃` of the entries of the block `c`
+   (`0` past the end of the row);
 3. the **offsets** `O[β, c]` are the **exclusive scan of `P` by this same algorithm**, one level down (the summed
-   axis has `⌈S / 16⌉ < S` entries; a summed axis of at most `16` entries is one block and needs no offsets);
-4. the entry `i = 16 c + t` is the left fold `((O[β, c] + x_{16c}) + x_{16c+1}) + … ` of the first `t + 1` entries of
-   its block (inclusive), or of the first `t` (exclusive: `O[β, c]` alone at `t = 0`), **starting from the offset**.
-   A summed axis of one block folds from `0`.
+   axis has `⌈S / 4⌉ < S` entries; a summed axis of at most `4` entries is one block and needs no offsets);
+4. the entry `i = 4 c + t` is the fold from `O[β, c]` of four steps `u = 0, …, 3`, the step `u` adding `x_{4c+u}`
+   for `u < t + 1` (inclusive) or `u < t` (exclusive) and `0` otherwise, **starting from the offset**. A summed axis of
+   one block folds from `0`.
 
 The number of blocks, the number of levels and every grouping depend on `S` and on the batch size only, so the bits
 are the same at any number of threads (each work item is one `(β, c)`, any thread may run it).
@@ -47,18 +48,21 @@ Every level is `Tensor.ofFnK` (`Kernel/OfFn.lean`): `compile_ofFn` translates th
 equal to it, so the law is a proof about Lean folds, not about a work-group program (there is no value lemma for a
 work-group launch yet). Per level, two launches:
 
-* the block sums `Scan.blockSums`: one work item per `(β, c)`, a fold of 16 loads (`0` past the end of the row);
-* the entries `Scan.blocks`: one work item per entry `(β, i)`, the fold of the `i % 16 (+ 1)` entries of its block
-  from the offset of the block (`Scan.blocks0` from `0`, for a row of one block).
+* the block sums `Scan.blockSums`: one work item per `(β, c)`, a fold of 4 loads (`0` past the end of the row);
+* the entries `Scan.blocks`: one work item per entry `(β, i)`, four steps from the offset of its block, each adding an
+  entry of the block or `0` (`Scan.blocks0` from `0`, for a row of one block).
 
-`Tensor.scanRows` is the recursion on the length of the rows (`⌈S / 16⌉` block sums, then the exclusive scan of those,
-then the entries): `⌈log₁₆ S⌉` levels, `2 ⌈log₁₆ S⌉ - 1` launches. Writing every entry from its own fold costs up to
-16 additions per entry (8.5 on average) instead of 1, but all the work items of a launch are independent and the
-output is written once, in place, in row-major order.
+`Tensor.scanRows` is the recursion on the length of the rows (`⌈S / 4⌉` block sums, then the exclusive scan of those,
+then the entries): `⌈log₄ S⌉` levels, `2 ⌈log₄ S⌉ - 1` launches.
 
-A first form stored each block as one small-tensor element `R^⟦16⟧` (one work item per block, the 16 entries of the
-chain): it does not elaborate (the code generator of the 16 unrolled chains hits its recursion limit, and every
-literal offset becomes a kernel parameter), and when `16 ∤ S` it needs a copy out of the padded blocks.
+**Why blocks of 4, and four steps.** A first form stored each block of 16 as one small-tensor element `R^⟦16⟧` (one
+work item per block): it does not elaborate (the code generator of the 16 unrolled chains hits its recursion limit,
+and every literal offset becomes a kernel parameter), and it needs a copy out of the padded blocks when `16 ∤ S`. The
+second form folded the `i % 16 (+ 1)` entries of the block of `16`: 8.5 additions per entry on average, and the trip
+count of the inner loop changes with every entry. Measured on one core (`hostScanBench parts 22`, best of three, under
+load): blocks of 16 283 to 376 ms, the variable fold over blocks of 4 124 to 236 ms, four fixed steps over blocks of 4
+124 to 144 ms (`docs/performance/scan.md`). The `+ 0` steps are part of the definition (over the floats `-0 + 0` is
+`+0`); over `ℝ` they change nothing.
 
 No launch reads a value on the host: the numbers of the launches are functions of the sizes. The entries are read in
 row-major `(β, i)` order: when the layout is the plain row-major one (`Layout.plain` of `L` linearised: the rows of a
@@ -106,10 +110,12 @@ offsets of a counting sort of given counts are also `Offsets.ofCounts`.
 
 ## Open
 
-* The in-block chain is computed once per entry (16 chains of length up to 16 per block, 136 additions, not 16): the
-  translator has no small-tensor accumulator with a component at a run-time index, and a work item of a per-element
-  kernel has one output. A work-group program with stores would compute each chain once, at the cost of its value
-  proof.
+* Every entry adds four values (some `0`) to its offset: the translator has no small-tensor accumulator with a
+  component at a run-time index, and a work item of a per-element kernel has one output, so a block cannot share its
+  chain. A work-group program with stores would compute each chain once, at the cost of its value proof (there is no
+  value lemma of a work-group launch).
+* The scan of 2^24 entries takes about 2.2 copies of the vector at default threads (measured under load): above the
+  2× of the budget. Fewer passes need a kernel that writes several entries per work item.
 * The integer prefix sums run on the host in one thread: integer launch outputs are out of scope here.
 * The blocked dot product rounds each product: `compile_ofFn` has no `fma` (a gap of the kernel language).
 * A sum of a matrix stored by columns (`Layout.isColDense`) is a contiguous range too, but still takes one group.

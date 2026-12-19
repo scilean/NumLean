@@ -34,9 +34,9 @@ theorem foldl_add_eq (n : Nat) (f : Nat → ℝ) (a : ℝ) :
     simp only [Fin.val_last, Fin.val_castSucc] at *
     rw [ih]; ring
 
-/-- The sums of `16` consecutive values, of the first `C` runs, are the sum of the first `16 C` values. -/
+/-- The sums of `4` consecutive values, of the first `C` runs, are the sum of the first `4 C` values. -/
 theorem sum_blocks (C : Nat) (g : Nat → ℝ) :
-    ∑ c ∈ Finset.range C, ∑ u ∈ Finset.range 16, g (c * 16 + u) = ∑ j ∈ Finset.range (C * 16), g j := by
+    ∑ c ∈ Finset.range C, ∑ u ∈ Finset.range 4, g (c * 4 + u) = ∑ j ∈ Finset.range (C * 4), g j := by
   induction C with
   | zero => simp
   | succ C ih =>
@@ -74,24 +74,26 @@ variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTen
 
 /-- An entry of `blockSums`, in every model: the fold of its block. -/
 theorem getElem_blockSums_eq {nb S : Nat} (x : R^[nb, S]) (β : Fin nb) (c : Fin (numBlocks S)) :
-    (blockSums x)[β, c] = Fin.foldl 16 (fun acc u =>
-      acc + if h : c.val * 16 + u.val < S then x[β, (⟨c.val * 16 + u.val, h⟩ : Fin S)] else 0) 0 := by
+    (blockSums x)[β, c] = Fin.foldl 4 (fun acc u =>
+      acc + if h : c.val * 4 + u.val < S then x[β, (⟨c.val * 4 + u.val, h⟩ : Fin S)] else 0) 0 := by
   unfold blockSums
   rw [Tensor.Lemmas.getElem_ofFnK]
 
-/-- An entry of `blocks`, in every model: the fold of its block from the offset. -/
+/-- An entry of `blocks`, in every model: the four steps of its block from the offset. -/
 theorem getElem_blocks_eq {nb S : Nat} (e : Nat) (he : e ≤ 1) (x : R^[nb, S]) (offs : R^[nb, numBlocks S])
     (β : Fin nb) (i : Fin S) :
-    (blocks e he x offs)[β, i] = Fin.foldl (i.val % 16 + e) (fun acc u =>
-        acc + x[β, (⟨i.val / 16 * 16 + u.val, Lemmas.block_lt i.isLt u.isLt he⟩ : Fin S)])
-      (offs[β, (⟨i.val / 16, Lemmas.blockIdx_lt i.isLt⟩ : Fin (numBlocks S))]) := by
+    (blocks e he x offs)[β, i] = Fin.foldl 4 (fun acc u =>
+        acc + if h : u.val < i.val % 4 + e then
+          x[β, (⟨i.val / 4 * 4 + u.val, Lemmas.block_lt i.isLt h he⟩ : Fin S)] else 0)
+      (offs[β, (⟨i.val / 4, Lemmas.blockIdx_lt i.isLt⟩ : Fin (numBlocks S))]) := by
   unfold blocks
   rw [Tensor.Lemmas.getElem_ofFnK]
 
-/-- An entry of `blocks0`, in every model: the fold of its block from `0`. -/
+/-- An entry of `blocks0`, in every model: the four steps of its block from `0`. -/
 theorem getElem_blocks0_eq {nb S : Nat} (e : Nat) (he : e ≤ 1) (x : R^[nb, S]) (β : Fin nb) (i : Fin S) :
-    (blocks0 e he x)[β, i] = Fin.foldl (i.val % 16 + e) (fun acc u =>
-        acc + x[β, (⟨i.val / 16 * 16 + u.val, Lemmas.block_lt i.isLt u.isLt he⟩ : Fin S)]) 0 := by
+    (blocks0 e he x)[β, i] = Fin.foldl 4 (fun acc u =>
+        acc + if h : u.val < i.val % 4 + e then
+          x[β, (⟨i.val / 4 * 4 + u.val, Lemmas.block_lt i.isLt h he⟩ : Fin S)] else 0) 0 := by
   unfold blocks0
   rw [Tensor.Lemmas.getElem_ofFnK]
 
@@ -103,33 +105,50 @@ variable {Rs : Type} {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps ℝ 
 /-- The row `β` of `x` as a function on the positions, `0` past its end. -/
 def G {nb S : Nat} (x : ℝ^[nb, S]) (β : Fin nb) (j : Nat) : ℝ := if h : j < S then x[β, (⟨j, h⟩ : Fin S)] else 0
 
-/-- The entries of the block `c` from its start, `u < n`, as a sum of the row. -/
-theorem sum_block {nb S : Nat} (x : ℝ^[nb, S]) (β : Fin nb) (c n : Nat) (h : ∀ u < n, c * 16 + u < S) :
-    ∑ u : Fin n, x[β, (⟨c * 16 + u.val, h u.val u.isLt⟩ : Fin S)] = ∑ u ∈ Finset.range n, G x β (c * 16 + u) := by
-  rw [← Fin.sum_univ_eq_sum_range (fun u => G x β (c * 16 + u)) n]
-  exact Finset.sum_congr rfl fun u _ => by simp [G, h u.val u.isLt]
+/-- The first `m ≤ 4` steps of the block `c`, of the four, as a sum of the row. -/
+theorem sum_block {nb S : Nat} (x : ℝ^[nb, S]) (β : Fin nb) (c m : Nat) (hm : m ≤ 4) (h : ∀ u < m, c * 4 + u < S) :
+    ∑ u : Fin 4, (if h' : u.val < m then x[β, (⟨c * 4 + u.val, h u.val h'⟩ : Fin S)] else 0)
+      = ∑ u ∈ Finset.range m, G x β (c * 4 + u) := by
+  have e : ∀ u : Fin 4, (if h' : u.val < m then x[β, (⟨c * 4 + u.val, h u.val h'⟩ : Fin S)] else 0)
+      = (fun v : Nat => if v < m then G x β (c * 4 + v) else 0) u.val := fun u => by
+    by_cases h' : u.val < m
+    · simp [h', G, h u.val h']
+    · simp [h']
+  rw [Finset.sum_congr rfl fun u _ => e u, Fin.sum_univ_eq_sum_range (fun v => if v < m then G x β (c * 4 + v) else 0)]
+  obtain ⟨d, hd⟩ : ∃ d, 4 = m + d := ⟨4 - m, by omega⟩
+  rw [show Finset.range 4 = Finset.range (m + d) from by rw [hd], Finset.sum_range_add]
+  have h2 : ∑ u ∈ Finset.range d, (if m + u < m then G x β (c * 4 + (m + u)) else 0) = 0 :=
+    Finset.sum_eq_zero fun u _ => by simp
+  rw [h2, add_zero]
+  exact Finset.sum_congr rfl fun j hj => by simp [Finset.mem_range.mp hj]
 
-/-- **The block sums over `ℝ`**: the sums of the `16` entries of the blocks, `0` past the end of the row. -/
+/-- **The block sums over `ℝ`**: the sums of the `4` entries of the blocks, `0` past the end of the row. -/
 theorem getElem_blockSums {nb S : Nat} (x : ℝ^[nb, S]) (β : Fin nb) (c : Fin (numBlocks S)) :
-    (blockSums x)[β, c] = ∑ u ∈ Finset.range 16, G x β (c.val * 16 + u) := by
+    (blockSums x)[β, c] = ∑ u ∈ Finset.range 4, G x β (c.val * 4 + u) := by
   rw [getElem_blockSums_eq]
-  have := foldl_add_eq 16 (G x β ∘ (c.val * 16 + ·)) 0
+  have := foldl_add_eq 4 (G x β ∘ (c.val * 4 + ·)) 0
   simp only [Function.comp, G] at this
   simp only [G]
   rw [this, zero_add]
 
-/-- **The entries of the blocks over `ℝ`**: the offset of the block and the sum of the `i % 16 + e` first entries of
+/-- **The entries of the blocks over `ℝ`**: the offset of the block and the sum of the `i % 4 + e` first entries of
 the block. -/
 theorem getElem_blocks {nb S : Nat} (e : Nat) (he : e ≤ 1) (x : ℝ^[nb, S]) (offs : ℝ^[nb, numBlocks S]) (β : Fin nb)
     (i : Fin S) :
-    (blocks e he x offs)[β, i] = offs[β, (⟨i.val / 16, Lemmas.blockIdx_lt i.isLt⟩ : Fin (numBlocks S))]
-      + ∑ u ∈ Finset.range (i.val % 16 + e), G x β (i.val / 16 * 16 + u) := by
-  rw [getElem_blocks_eq, foldl_add_eq_fin, sum_block x β (i.val / 16) _ fun u hu => Lemmas.block_lt i.isLt hu he]
+    (blocks e he x offs)[β, i] = offs[β, (⟨i.val / 4, Lemmas.blockIdx_lt i.isLt⟩ : Fin (numBlocks S))]
+      + ∑ u ∈ Finset.range (i.val % 4 + e), G x β (i.val / 4 * 4 + u) := by
+  rw [getElem_blocks_eq, foldl_add_eq_fin (f := fun u : Fin 4 => if h : u.val < i.val % 4 + e then
+      x[β, (⟨i.val / 4 * 4 + u.val, Lemmas.block_lt i.isLt h he⟩ : Fin S)] else 0),
+    sum_block x β (i.val / 4) _ (by have := Nat.mod_lt i.val (show 4 > 0 by omega); omega)
+      fun u hu => Lemmas.block_lt i.isLt hu he]
 
-/-- **The entries of a row of one block over `ℝ`**: the sum of the `i % 16 + e` first entries of the block. -/
+/-- **The entries of a row of one block over `ℝ`**: the sum of the `i % 4 + e` first entries of the block. -/
 theorem getElem_blocks0 {nb S : Nat} (e : Nat) (he : e ≤ 1) (x : ℝ^[nb, S]) (β : Fin nb) (i : Fin S) :
-    (blocks0 e he x)[β, i] = ∑ u ∈ Finset.range (i.val % 16 + e), G x β (i.val / 16 * 16 + u) := by
-  rw [getElem_blocks0_eq, foldl_add_eq_fin, sum_block x β (i.val / 16) _ fun u hu => Lemmas.block_lt i.isLt hu he, zero_add]
+    (blocks0 e he x)[β, i] = ∑ u ∈ Finset.range (i.val % 4 + e), G x β (i.val / 4 * 4 + u) := by
+  rw [getElem_blocks0_eq, foldl_add_eq_fin (f := fun u : Fin 4 => if h : u.val < i.val % 4 + e then
+      x[β, (⟨i.val / 4 * 4 + u.val, Lemmas.block_lt i.isLt h he⟩ : Fin S)] else 0),
+    sum_block x β (i.val / 4) _ (by have := Nat.mod_lt i.val (show 4 > 0 by omega); omega)
+      fun u hu => Lemmas.block_lt i.isLt hu he, zero_add]
 
 /-- **`scanRows` over `ℝ`**: the entry `(β, i)` is the sum of the first `i + e` entries of the row `β` (`e = 1` for the
 inclusive scan, `0` for the exclusive one). Strong induction on the length of the rows. -/
@@ -143,21 +162,21 @@ theorem scanRows_real (k : ScanKind) {nb : Nat} : ∀ (S : Nat) (x : ℝ^[nb, S]
     split
     · rename_i h
       rw [getElem_blocks0]
-      have h0 : i.val / 16 = 0 := by have := i.isLt; omega
-      have h1 : i.val % 16 = i.val := by have := i.isLt; omega
+      have h0 : i.val / 4 = 0 := by have := i.isLt; omega
+      have h1 : i.val % 4 = i.val := by have := i.isLt; omega
       simp only [h0, h1, zero_mul, zero_add]
     · rename_i h
       rw [getElem_blocks, ih _ (Lemmas.numBlocks_lt h) .exclusive]
       simp only [show ScanKind.exclusive.extra = 0 from rfl, add_zero]
-      have hb : ∀ c ∈ Finset.range (i.val / 16), G (blockSums x) β c
-          = ∑ u ∈ Finset.range 16, G x β (c * 16 + u) := fun c hc => by
+      have hb : ∀ c ∈ Finset.range (i.val / 4), G (blockSums x) β c
+          = ∑ u ∈ Finset.range 4, G x β (c * 4 + u) := fun c hc => by
         have hc' : c < numBlocks S := by
           have := Finset.mem_range.mp hc; have := Lemmas.blockIdx_lt i.isLt; omega
         simp only [G, hc', dite_true]
         exact getElem_blockSums x β ⟨c, hc'⟩
       rw [Finset.sum_congr rfl hb, sum_blocks, ← Finset.sum_range_add]
       congr 2
-      have := Nat.div_add_mod i.val 16
+      have := Nat.div_add_mod i.val 4
       omega
 
 end NumLean.Tensor.Scan.Internal
