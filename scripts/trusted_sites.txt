@@ -91,6 +91,7 @@ NumLean/Kernel/Host/Jit/Launch.lean Prepared.testedThen unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean Stored.done extern=1 unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean ctxWord extern=1 unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean describe unsafe=2
+NumLean/Kernel/Host/Jit/Launch.lean describeText unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean findEntry unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean finish extern=1 unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean givenName unsafe=1

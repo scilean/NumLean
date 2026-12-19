@@ -147,7 +147,9 @@ No single declaration states this, so it is written here.
   `NUMLEAN_JIT=warn`, and returns `f ()`; under `NUMLEAN_STRICT_COMPILED=1` it is `runSemanticsImpl`. Sound for the
   same reason. `runSemanticsLargeBy` (the default `KernelOps`) is `runSemanticsLarge` with a description that is an
   action, `defaultWhat k : BaseIO String`, which reads the function that the host's JIT puts there when it is initialised
-  (`setKernelLabel`, stored erased: `defaultWhatImpl` casts it back). Only messages and counts depend on it.
+  (`setKernelLabel`, stored erased: `defaultWhatImpl` casts it back). Only messages and counts depend on it. The host's
+  description of an unnamed kernel (`Host.Jit.describeText`, `unsafe`: it counts the texts it builds) is kept per kernel
+  object by the memo (`describe`, tag `3`), a pure function of the kernel.
 * **Read:** `NumLean/Kernel/Run/Semantics.lean`. Every launch without compiled code goes through it
   (`Host.semantics`; the default `KernelOps`): above `semanticsSmall` work items `runSemantics`, below it
   `runSemanticsSmall`.

@@ -15,9 +15,9 @@ The paths of a launch that give the right value slowly are reported (`docs/desig
 fall-backs"). Each case runs in a child process (this test program, `NUMLEAN_TEST_FALLBACK_CHILD=<case>`), since the
 environment and the counts are those of a process:
 
-* `interp`: a launch of four work items that the host's test refuses (an offset of `10 ^ 30`), twice. The child prints
+* `interp`: a launch of four work items that the host's test refuses (an offset of `10 ^ 30`), five times. The child prints
   `interpretedLaunches` before (empty: the test program interprets nothing when it starts) and after: one description,
-  two launches. Without settings nothing is printed on standard error; under
+  five launches, and the C of the kernel printed for the description once (`Host.Jit.describedCount`). Without settings nothing is printed on standard error; under
   `NUMLEAN_JIT=warn` one line, at the first launch; under `NUMLEAN_STRICT_COMPILED=1` the child stops with the reason
   and the variable (exit code `1`), and with `NUMLEAN_ALLOW_SEMANTICS=1` beside it runs with the line of the opt-in.
 
@@ -27,8 +27,8 @@ environment and the counts are those of a process:
 
 * `paths`: launches with bounds tests in place on tuples (`launch_one_in`) and on operands (`launch_on`), three of each
   kernel, each counted by its own fast path after the first.
-* `default`: `lostSquare`, generic without `[KernelOps R]`, at `Float`: the default `KernelOps`, twice. Counted under the
-  kernel (named as the host names it), one line under `NUMLEAN_JIT=warn`, a stop under `NUMLEAN_STRICT_COMPILED=1`.
+* `default`: `lostSquare`, generic without `[KernelOps R]`, at `Float`: the default `KernelOps`, five times. Counted under
+  the kernel (named as the host names it, described once), one line under `NUMLEAN_JIT=warn`, a stop under `NUMLEAN_STRICT_COMPILED=1`.
 
 The kernels of this module (`kernels_of%`), the verdicts of `offK` and of three `Tensor.ofFnK` call sites (`Tensor.ofFnKVerdict`) are checked when this module is
 compiled. The type of `Host.Jit.cpuSupports` is pinned when this module is compiled (gap `nf-cpu-supports`, closed by
@@ -117,7 +117,8 @@ def mine : List (Lean.Name × Kernel) :=
 
 #guard mine.map (·.1) ==
   [`NumLean.Tests.KernelLang.Host.Fallbacks.offRun, `NumLean.Tests.KernelLang.Host.Fallbacks.privTriple]
-#guard (mine.map (fun (_, k) => k.toHostC .f64 .i32)).head? == some (offK.toKernel.toHostC .f64 .i32)
+#guard mine.map (fun (_, k) => k.toHostC .f64 .i32) ==
+  [offK.toKernel.toHostC .f64 .i32, (ElemKernel.toKernel privTriple.ofFnK_1).toHostC .f64 .i32]
 
 /-- error: kernels_of%: the kernels of 1 declarations cannot be read closed -/
 #guard_msgs (substring := true) in
@@ -178,9 +179,12 @@ def child (c : String) : IO Unit := do
     IO.println s!"before: {← interpretedLaunches}"
     let mut vs : Array UInt64 := #[]
     -- two offsets, so that the compiler does not share one launch between the two
-    for p in [10 ^ 30, 10 ^ 30 + 1] do
+    let d0 ← Host.Jit.describedCount
+    for p in [10 ^ 30, 10 ^ 30 + 1, 10 ^ 30 + 2, 10 ^ 30 + 3, 10 ^ 30 + 4] do
       vs := vs.push (offRun p 4)
     IO.println s!"values: {vs}"
+    -- the C of the kernel is printed for its description once, not at each of the five launches
+    IO.println s!"described: {(← Host.Jit.describedCount) - d0}"
     IO.println s!"interpreted: {← interpretedLaunches}"
   | "tested" =>
     IO.println s!"before: {← Host.Jit.testedLaunches}"
@@ -209,9 +213,11 @@ def child (c : String) : IO Unit := do
   | "default" =>
     IO.println s!"before: {← interpretedLaunches}"
     let mut vs : Array UInt64 := #[]
-    for s in [1, 2] do
+    let d0 ← Host.Jit.describedCount
+    for s in [1, 2, 3, 4, 5] do
       vs := vs.push (digest (lostSquare (ys s)))
     IO.println s!"values: {vs}"
+    IO.println s!"described: {(← Host.Jit.describedCount) - d0}"
     IO.println s!"interpreted: {← interpretedLaunches}"
   | _ => throw <| IO.userError s!"no fallback case {c}"
 
@@ -232,9 +238,10 @@ def run : IO Unit := do
   let fail (m : String) : IO Unit := throw <| IO.userError s!"Fallbacks: {m}"
   -- interpreted launches
   let o ← spawn "interp" []
-  unless o.exitCode == 0 && has o.stdout "before: []" && has o.stdout "(host), 2)]" && count o.stdout "(host)" == 1 &&
+  unless o.exitCode == 0 && has o.stdout "before: []" && has o.stdout "(host), 5)]" && count o.stdout "(host)" == 1 &&
+      has o.stdout "described: 1\n" &&
       !has o.stderr "NumLean:" do
-    fail s!"interp: two small refused launches are not counted once each, silently (exit {o.exitCode}):\n{o.stdout}{o.stderr}"
+    fail s!"interp: five small refused launches are not counted once each, described once, silently (exit {o.exitCode}):\n{o.stdout}{o.stderr}"
   let o ← spawn "interp" [("NUMLEAN_JIT", "warn")]
   unless o.exitCode == 0 && count o.stderr "runs the reference semantics" == 1 &&
       has o.stderr "(host) runs the reference semantics" && has o.stderr "not below 2^63" do
@@ -261,9 +268,10 @@ def run : IO Unit := do
   -- the default `KernelOps`, found by a generic definition without `[KernelOps R]`
   let dflt := "(the default `KernelOps`)"
   let o ← spawn "default" []
-  unless o.exitCode == 0 && has o.stdout "before: []" && has o.stdout s!"{dflt}, 2)]" && count o.stdout dflt == 1 &&
+  unless o.exitCode == 0 && has o.stdout "before: []" && has o.stdout s!"{dflt}, 5)]" && count o.stdout dflt == 1 &&
+      has o.stdout "described: 1\n" &&
       has o.stdout "parameters and the C" && !has o.stderr "NumLean:" do
-    fail s!"default: two launches of the default KernelOps are not counted under their kernel (exit {o.exitCode}):\n{o.stdout}{o.stderr}"
+    fail s!"default: five launches of the default KernelOps are not counted under their kernel, described once (exit {o.exitCode}):\n{o.stdout}{o.stderr}"
   let o ← spawn "default" [("NUMLEAN_JIT", "warn")]
   unless o.exitCode == 0 && count o.stderr "runs the reference semantics" == 1 &&
       has o.stderr s!"{dflt} runs the reference semantics" && has o.stderr "no backend for this scalar" do

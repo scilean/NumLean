@@ -143,7 +143,8 @@ def smallRunMessage (what why : String) : String :=
   s!"NumLean: {what} runs the reference semantics (the interpreter, many times slower than compiled code): {why}; " ++
   s!"counted in `interpretedLaunches`, a stop with {strictCompiledVar}=1"
 
-/-- Count a launch under `what` (computed here); the result: it is the first of its description. -/
+/-- Count a launch under `what` (computed here, at every launch: a description must be cheap to give again, as
+`Host.Jit.describe`, which keeps the text of a kernel per kernel object); the result: it is the first of its description. -/
 def countInterpreted (what why : Unit → String) : BaseIO Bool := do
   let w := what ()
   interpretedRef.modifyGet fun m => match m.get? w with
@@ -183,12 +184,11 @@ Logically `f ()`. `why` is the reason without the size; the stop adds it. -/
   else runSemantics what (largeWhy work why) f
 
 /-- **The implementation of `runSemanticsLargeBy`** (trusted): `runSemanticsLarge` with the description that the action
-`what` gives, read once. Logical definition: `f ()`. Sound as `runSemanticsLarge`: the action decides only what is printed
+`what` gives, read only where the description is used (the count, a line, a stop). Logical definition: `f ()`. Sound as `runSemanticsLarge`: the action decides only what is printed
 and counted. -/
 unsafe def runSemanticsLargeByImpl {α : Type} (work : Nat) (what : BaseIO String) (why : Unit → String)
     (f : Unit → α) : α :=
-  let w := unsafeBaseIO what
-  runSemanticsLarge work (fun _ => w) why f
+  runSemanticsLarge work (fun _ => unsafeBaseIO what) why f
 
 /-- **`runSemanticsLarge` with a description that is an action**: for a backend whose description of a kernel is a state of
 the process (the default `KernelOps`, which names a kernel as the host's JIT does once it is loaded,

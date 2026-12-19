@@ -236,7 +236,10 @@ a kernel of a few work items at a scalar without compiled code ends the `lean` p
 
 **What is counted where.** `interpretedLaunches` is kept in Lean by the small branch of `runSemanticsLarge` (every
 backend: the host's refusals and the default `KernelOps`), keyed by the description of the launch: `the kernel X (host)`
-or `the kernel X (the default `KernelOps`)`, `X` its name when `Kernel.memo` gave it one, else the end of its C. The
+or `the kernel X (the default `KernelOps`)`, `X` its name when `Kernel.memo` gave it one, else the end of its C and a hash of the whole C. The description is
+asked at every launch, so it must be cheap: the text of an unnamed kernel is printed once per kernel object and kept in
+the memo of the runtime (`Host.Jit.describe`, tag `3`; printing the C costs about as much as a small interpreted launch,
+review 2 of this node measured 85 µs; `Tests/Kernel/Host/Fallbacks.lean` asserts one text over five launches). The
 default `KernelOps` is below the host, so it asks for the description in `BaseIO` (`defaultWhat`, `runSemanticsLargeBy`),
 and the host's JIT puts its own (`setKernelLabel`) when it is initialised. `testedLaunches` has the same keys. `testedLaunches` is a word of the cell of each prepared kernel (`c/numlean_jit.c`), counted on
 the fast paths of the C with one relaxed atomic add; the first tested launch of a cell takes the general way, where

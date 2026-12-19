@@ -363,17 +363,34 @@ set_option linter.numlean.jitSites false in
       "compiler, or its compilation failed"
     else whySemantics k params ins gdims ms proved)
 
+/-- The number of texts that `describeText` built in this process (for a test: once per kernel object, not per launch). -/
+initialize describedRef : IO.Ref Nat ← IO.mkRef 0
+
+/-- **How many kernels were described by their C** in this process (`describe`): a test asserts that the text of a kernel
+that runs the interpreter many times is built once. -/
+def describedCount : BaseIO Nat := describedRef.get
+
+/-- The description of a kernel object that nothing names: the end of its C, where the formula and the stores are, and a
+hash of the whole C, so that two kernels with one end are two descriptions. It prints the C of the kernel, as costly as
+an interpreted launch: `describe` keeps it per kernel object. Counted in `describedCount`; the value is the result of the
+action, so that the compiler keeps the count. -/
+@[noinline, nospecialize] unsafe def describeText (k : Kernel) : String := unsafeBaseIO do
+  describedRef.modify (· + 1)
+  let full := k.toHostCRange .f64 .i64 []
+  let words := (full.split Char.isWhitespace).toStringList.filter (!·.isEmpty)
+  let c := " ".intercalate words
+  return s!"with {k.sig.bufs.length} buffers, {k.sig.params.length} parameters and the C `" ++
+    (if c.length > 400 then "… " else "") ++ s!"{c.takeEnd 400}` (hash {hash full})"
+
 /-- **The kernel `k` in a message**: the name it has in the program (`name`, or the one of `Kernel.memo`), or else, for a
-kernel object that nothing names, the end of its C, where the formula and the stores are. `unsafe`: it reads
-`Kernel.memoNameOf`. -/
+kernel object that nothing names, `describeText`, computed once per kernel object (the memo of the runtime, tag `3`: by
+the address of a lasting object, else by its structure), so that the count of an interpreted launch
+(`interpretedLaunches`), which asks it at every launch, does not print the C each time. `unsafe`: it reads
+`Kernel.memoNameOf` and the memo. -/
 @[noinline, nospecialize] unsafe def describe (k : Kernel) (name : String) : String :=
   let given := givenName k name
   if !given.isEmpty then s!"`{given}`"
-  else
-    let words := ((k.toHostCRange .f64 .i64 []).split Char.isWhitespace).toStringList.filter (!·.isEmpty)
-    let c := " ".intercalate words
-    s!"with {k.sig.bufs.length} buffers, {k.sig.params.length} parameters and the C `" ++
-      (if c.length > 400 then "… " else "") ++ s!"{c.takeEnd 400}`"
+  else memoForImpl k 3 describeText
 
 -- the default `KernelOps` names a kernel as the host does (`setKernelLabel`), from the start of a program that has the JIT
 initialize setKernelLabel (unsafe fun k => describe k "")

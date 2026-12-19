@@ -367,7 +367,8 @@ def defaultWhy : Unit → String := fun _ =>
   "there is no backend for this scalar (no instance of `KernelOps` but the default, the interpreter)"
 
 /-- **How the default `KernelOps` names a kernel**, erased (`Kernel → String` is no `Type` an `IO.Ref` holds): none, its
-shape, until the host's JIT puts its own (`Host.Jit.describe`: the name, or the end of the C) here when its module is
+shape (the number of buffers and parameters: one description, and one count, for every kernel of a shape; a program without
+the host's JIT only), until the host's JIT puts its own (`Host.Jit.describe`: the name, or the end of the C) here when its module is
 initialised (`setKernelLabel`). -/
 initialize kernelLabelRef : IO.Ref (Option NonScalar) ← IO.mkRef none
 
