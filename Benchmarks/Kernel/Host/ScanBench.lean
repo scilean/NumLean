@@ -1,0 +1,70 @@
+/-
+Copyright (c) 2026 NumLean contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import NumLean
+public import NumLean.Kernel.Scan
+public import Benchmarks.Kernel.Host.Common
+public import Tests.Kernel.Scan
+
+/-!
+# Timings of `Tensor.scan` on the host, against a copy of the same memory
+
+Not a test: `lake exe hostScanBench [REPS] [LOG2N]` builds and runs it (`.lake/build/bin/hostScanBench`), at the threads
+of the process (`NUMLEAN_THREADS`). At `Float64`:
+
+* `scan excl`, `scan incl`: the exclusive and the inclusive scan of a vector of `2^LOG2N` entries (default `24`);
+* `copy`: the copy of the same vector by the compiled launch `Ops.copySlice` (the threads of the update), and by one
+  `memcpy` (`ArrayType.copySlice` of two contiguous layouts);
+* `rows`, `cols`: the scans of the rows and of the columns of a `2^(LOG2N/2) x 2^(LOG2N/2)` matrix;
+* `scan excl 1024`: a short vector.
+
+`hostScanBench test` runs the checks of `Tests/Kernel/Scan.lean` (also its child processes).
+-/
+
+@[expose] public section
+
+namespace NumLean.Benchmarks.Host.ScanBench
+
+open NumLean.KernelLang NumLean NumLean.Tensor NumLean.Benchmarks.Host NumLean.Tests.KernelLang.Scan
+
+/-- A row: the time of one call of `f` on `x`. -/
+def row {n : Nat} (name : String) (reps : Nat) (x : Float^[n]) (f : Float^[n] → Float^[n]) : IO Float := do
+  let (t, y, _) ← timeCall reps x f
+  IO.println s!"{name} {n}: {showNs t}   ({first id y})"
+  return t
+
+def main (args : List String) : IO Unit := do
+  if args.head? == some "test" then
+    NumLean.Tests.KernelLang.Scan.run
+    return
+  let reps := (args.head? >>= String.toNat?).getD 5
+  let lg := (args[1]? >>= String.toNat?).getD 24
+  let n := 2 ^ lg + (← IO.rand 0 0)
+  let x : Float^[n] := mk id n 3
+  -- the result is fed back: the scan of a scan grows, but its time does not depend on the values
+  let te ← row "scan excl" reps x fun x => x.scan .exclusive (vecL n) (vecL_bij n)
+  let ti ← row "scan incl" reps x fun x => x.scan .inclusive (vecL n) (vecL_bij n)
+  let lc : Layout h(n) h(n) := Layout.contiguous1D 0 (by omega)
+  have hlc : lc.Injective := FinHTupleMap.Lemmas.injective_contiguous1D _ _
+  let dst : Float^[n] := mk id n 5
+  let tk ← row "copy kernel" reps x fun x => KernelLang.Ops.copySlice x lc dst lc hlc
+  let tm ← row "copy memcpy" reps x fun x => ArrayType.copySlice x lc dst lc hlc
+  IO.println s!"scan excl / copy kernel {fmt2 (te / tk)}, / memcpy {fmt2 (te / tm)}; scan incl / copy kernel {fmt2 (ti / tk)}"
+  let m := 2 ^ (lg / 2)
+  let A : Float^[m, m] := Tensor.ofFn fun ij => rval (ij.1.val * m + ij.2.val)
+  let (tr, _, _) ← timeCall reps A fun A => A.scan .exclusive (rowsL m m) (rowsL_bij m m)
+  let (tc, _, _) ← timeCall reps A fun A => A.scan .exclusive (colsL m m) (colsL_bij m m)
+  IO.println s!"rows {m}x{m}: {showNs tr}, cols: {showNs tc}"
+  let s : Float^[1024] := mk id 1024 3
+  discard <| row "scan excl" reps s fun x => x.scan .exclusive (vecL 1024) (vecL_bij 1024)
+
+end NumLean.Benchmarks.Host.ScanBench
+
+def main (args : List String) : IO Unit := do
+  if let some c ← IO.getEnv "NUMLEAN_TEST_SCAN_CHILD" then
+    NumLean.Tests.KernelLang.Scan.child c
+    return
+  NumLean.Benchmarks.Host.ScanBench.main args

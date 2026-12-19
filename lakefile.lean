@@ -296,6 +296,9 @@ lean_exe hostScatterAddBench where
 lean_exe hostCopyBench where
   root := `Benchmarks.Kernel.Host.CopyBench
 
+lean_exe hostScanBench where
+  root := `Benchmarks.Kernel.Host.ScanBench
+
 lean_exe hostMapBench where
   root := `Benchmarks.Kernel.Host.MapBench
 
