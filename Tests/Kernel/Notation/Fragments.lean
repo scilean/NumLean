@@ -85,19 +85,19 @@ kernel_fn sumNbK [u] (j : int) : real where
 
 /-- error: unknown kernel fragment 'nope' (declared with 'kernel_frag') -/
 #guard_msgs in
-def unknownK : ElemKernel .real := kernel% [u] =>
+example : ElemKernel .real := kernel% [u] =>
   splice% nope(u)
   return 0.0
 
 /-- error: the fragment 'cellAt3' takes 2 name(s) ([j, u]), this gives 1 -/
 #guard_msgs in
-def arityK : ElemKernel .real := kernel% [u] =>
+example : ElemKernel .real := kernel% [u] =>
   splice% cellAt3(u)
   return 0.0
 
 /-- error: unknown variable 'w' -/
 #guard_msgs in
-def innerK : ElemKernel .real := kernel% [u] =>
+example : ElemKernel .real := kernel% [u] =>
   splice% readAt(gid, w)
   return r
 

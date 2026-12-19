@@ -123,7 +123,7 @@ theorem stageK_triple {eposts : EStack⟨⟩} (c : Ctx R stageK.sig) :
 
 /-- error: 'sumDiffK' has 2 results: bind them with 'let (x, …) := sumDiffK(…)' -/
 #guard_msgs in
-def twoInExpr : ElemKernel .real := kernel% [u] => return sumDiffK(u[gid], 1.0) + 1.0
+example : ElemKernel .real := kernel% [u] => return sumDiffK(u[gid], 1.0) + 1.0
 
 /-- error: the function has 2 results: return them as a tuple, return (e₁, …) -/
 #guard_msgs in
