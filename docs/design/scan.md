@@ -122,8 +122,18 @@ offsets of a counting sort of given counts are also `Offsets.ofCounts`.
   value lemma of a work-group launch).
 * The scan of 2^24 entries takes about 2.2 copies of the vector at default threads (measured under load): above the
   2× of the budget. Fewer passes need a kernel that writes several entries per work item.
+* **Small scans are slow**: an exclusive scan of 1024 entries takes about 13 µs (5 launches at blocks of 4: 4 levels
+  of block sums and entries), a serial loop about 1 µs. Measured after the review (`hostScanBench parts`, load 9): a
+  launch costs about 0.2 µs, and what grows is the entry pass `Scan.blocks`, about 6 to 7 ns per entry at every size
+  (0.33 µs at 4 entries, 7.6 µs at 1024, 25 µs at 4096), against 0.64 ns per entry for the copy kernel. A one-launch
+  form for short rows (every entry the left fold of its row, rows of at most 64 entries) was tried and measured: 13.0
+  against 13.4 µs at 1024, 3.7 against 3.6 µs at 64, so it was not kept. The lever is the code of the entry pass, the same
+  one as for the budget at 2^24: a work item that writes the entries of a block (several outputs per work item) instead
+  of an entry that rereads its block.
 * The integer prefix sums run on the host in one thread: integer launch outputs are out of scope here.
-* The blocked dot product rounds each product: `compile_ofFn` has no `fma` (a gap of the kernel language).
+* The blocked dot product rounds each product: `compile_ofFn` has no `fma` (a gap of the kernel language). So from
+  `2^18` entries on a row-major `Tensor.dot` has other bits than the one group (which fuses), and a typical error
+  of the products rounded: within the same class bound, but a change of the bits and of the typical accuracy.
 * A sum of a matrix stored by columns (`Layout.isColDense`) is a contiguous range too, but still takes one group.
 * A layout other than the row-major one costs a gather and a scatter; a kernel that reads through the layout would
   save both passes, but `compile_ofFn` reads a tensor at the flat position of an index of a literal rank only.
