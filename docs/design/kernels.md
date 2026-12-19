@@ -223,13 +223,13 @@ C at 1 thread) and proved its independence, but not its value: the only route to
   `SharedHolds` (they hold what the second step stored), which comes from **the owner of a position**
   (`Prog.Lemmas.get_sh_step_of_owner`: in a safe step the value one work item stores is what the array holds). The
   safety of that step is the same `Stmt.StepSafe` that the independence proof needs. The pattern is that of the lane
-  programs of `Lib/Reduce.lean` (`Reduce.Internal.lanes_out`), made generic. A `WP` for `Prog` was the alternative:
+  programs of `Lib/Reduce.lean` (`Lemmas.lanes_out`, `Lib/ReduceLemmas.lean`), made generic. A `WP` for `Prog` was the alternative:
   it is the general tool, but a `vcgen` over the vector of all work items is what made the hand proof slow; the shape
   lemma covers the stencils and tilings of the downstream projects, and longer programs compose it.
 * **The independence of a tile program from its keys** (`Kernel.Lemmas.independent_of_tileKeys`): a group `g` that
   stores the `w` scalars of the cells `g (L - 1) + lid` for `lid < L - 1` is independent, given race-free steps. The
   keys come from the same group equation as the value, so the value proof gives the independence in a few lines.
-* **The keys of a step from its stores alone** (`Stmt.sharedStoreKeys`, `Stmt.Lemmas.sharedKeysAll_writes`): the
+* **The keys of a step from its stores alone** (`Stmt.storeKeys`, `Stmt.Lemmas.sharedKeysAll_writes`): the
   race-freedom of a step that computes and stores in one statement no longer evaluates the computation.
 * **Several outputs per element** are a per-element kernel whose element is a small array of `m` reals, split
   across `m` outputs (`ElemKernel.toKernelSplit`, `ElemKernel.runSplit`, `runSplitInPlace`): the work item `i` stores
@@ -239,7 +239,9 @@ C at 1 thread) and proved its independence, but not its value: the only route to
   the shared reads loaded three times).
 * **A kernel of a family, launched in O(1)**: `Kernel.memo fam a` (already there) keys the memo by the family and
   its argument, so `(Kernel.memo stageG L).runNew …` is the launch of `stageG L` that does not walk the kernel at
-  every call; it is reducible, so the proof of `stageG L` is the proof of the launch.
+  every call (30 µs against 0.69 ms at 256 cells, `Benchmarks/GroupStageBenchmark.lean`, indicative); it is reducible,
+  so the proof of `stageG L` is the proof of the launch. No `Kernel.prepare`: the memo already is the prepared
+  kernel, keyed by the family and its argument.
 
 ## No silent fall-backs
 
@@ -327,6 +329,11 @@ by `Tests/Kernel/Host/Fallbacks.lean`).
     `fromFin (Fin.cast _ (toFin (i, j, k))) = ((i, j), k)` (Lanyon `GAPS.md`, launch-lemmas refined for two axes);
   * the in-place check on axes for ranks above 2;
   * the read `(⊞ k => g k)[t]` of a builder over `Fin m` at a `t : FinHTuple h(m)` has no `simp` lemma.
+  * work-group programs: group-uniform private variables are lowered as per-item arrays (SciLeanAMR 27, a change of
+    the trusted lowering with a uniformity analysis); the reduced stage of `Tests/Kernel/Run/GroupStage.lean` runs with
+    bounds tests (periodic indices `(j - 2 + 2n) % n` have no bound) and was 1.4–1.6× its per-element form at `10^6`
+    cells under load; the value lemma covers the shape *compute, share, use*, not programs with loops of the group
+    around steps (a `WP` for `Prog`); `ElemKernel.runSplit` splits elements of reals only (not of small arrays).
 * **`Ty.width` and `Ty.outWidth`** are two widths of an element type; one should go.
 * **The 32-bit index text** computes an index with the wrap of the semantics and is not vectorised; the host runs the
   64-bit text (`docs/performance/host.md`, "The integers of the C").

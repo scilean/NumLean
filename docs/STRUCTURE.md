@@ -161,6 +161,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Kernel/IR/Basic.lean`: The kernel IR: expressions, statements and per-element kernels
     - `Kernel/IR/Builtin.lean`: The core names of the kernel language that have no counterpart in NumLean
     - `Kernel/IR/ElemKernel.lean`: A per-element kernel is a kernel
+    - `Kernel/IR/ElemSplit.lean`: A per-element kernel with several outputs
     - `Kernel/IR/Eval.lean`: The semantics, polymorphic in the model
     - `Kernel/IR/Index.lean`: Multi-indices, as derived forms
     - `Kernel/IR/Interval.lean`: Intervals of integers
@@ -175,7 +176,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Kernel/IR/Ty.lean`: The types, variables and signature of the kernel language
     - `Kernel/IR/Uses.lean`: What a tree reads and calls
     - `Kernel/IR/WP.lean`: Hoare triples about statements, for Lean's `vcgen`
-    - `Kernel/IR/Internal/`: tier 3, 7 files
+    - `Kernel/IR/Internal/`: tier 3, 8 files
   - `Kernel/Lib/`: Lib: kernels and the functions to call from kernels
     - `Kernel/Lib/Floor.lean`: The floor of a real whose range the caller proves: `floorIn lo hi`
     - `Kernel/Lib/Gather.lean`: Gathering the entries of a layout
@@ -256,6 +257,8 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Kernel/Run/Buffers.lean`: The inputs of a launch: tensors as buffers
     - `Kernel/Run/Cached.lean`: Families of kernels, built once
     - `Kernel/Run/ElemKernel.lean`: A per-element kernel on tensors: one launch of its kernel
+    - `Kernel/Run/ElemSplit.lean`: A per-element kernel with several outputs on tensors
+    - `Kernel/Run/Group.lean`: The values of a work-group, by work item
     - `Kernel/Run/InPlace.lean`: Proving that a launch may store into a buffer it reads, step by step
     - `Kernel/Run/Independent.lean`: What a launch demands: independent stores, and loads that an update in place allows
     - `Kernel/Run/JitUnfold.lean`: Which declarations launch kernels, and `@[jit_unfold]`
@@ -266,7 +269,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Kernel/Run/Semantics.lean`: The reference semantics at run time: a stop, or an opt-in
     - `Kernel/Run/StoreKernel.lean`: Store kernels: work items that store to computed locations
     - `Kernel/Run/Stores.lean`: Lists of stores
-    - `Kernel/Run/Internal/`: tier 3, 6 files
+    - `Kernel/Run/Internal/`: tier 3, 8 files
     - `Kernel/Run/StoreKernel/`: Store kernels: work items that store to computed locations
       - `Kernel/Run/StoreKernel/Run.lean`: Store kernels on tensors
 - `Loop/`: Loops: folds, ranges and the `for_all` notation
