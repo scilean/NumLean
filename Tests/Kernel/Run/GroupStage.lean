@@ -142,7 +142,7 @@ theorem step0_eval (L : Nat) (n : Int) (h τ : R) (u : BufView R .real) (gdims :
       = item L n u g lid ρ.2.2.2.2.2.2.2.2.2.2.1 := by
   delta stageG.step0
   simp only [Stmt.eval, Expr.eval, Env.get, Env.set, stepCtx, Env.append, Bufs.append, Bufs.get, faceK.correct, eval_cell3]
-  simp only [Expr.eval, Env.get, Vars.vals, IBin.eval]
+  simp only [Env.get, Vars.vals, IBin.eval]
   rfl
 
 @[reducible] def stSig : Sig := { params := [.int, .real, .real], bufs := [.real], outs := [.real] }
@@ -231,10 +231,10 @@ theorem step2_writes (L : Nat) (n : Int) (h τ : R) (u : BufView R .real) (gdims
     · rw [e2, show (3 * (l : Int) + 2) = ((3 * l + 2 : Nat) : Int) by push_cast; ring,
         BufView.Lemmas.read_natCast _ _ (by rw [hsz]; omega), hval l hl 2 (by decide)]
   delta stageG.step2
-  simp only [Stmt.writes, Stmt.eval, Expr.eval, Env.get, Env.set, stepCtx, IBin.eval, item, Cmp.evalInt, Bufs.get,
+  simp only [Stmt.writes, Stmt.eval, Expr.eval, Env.get, stepCtx, IBin.eval, item, Cmp.evalInt, Bufs.get,
     Bufs.append, Env.append, eval_loads3, Expr.loadN]
   by_cases c1 : (lid.val : Int) < (L : Int) - 1 <;> by_cases c2 : (g : Int) * ((L : Int) - 1) + lid.val < n <;>
-    simp only [c1, c2, decide_true, decide_false, cond_true, cond_false, and_self, and_false, false_and, if_true, if_false]
+    simp only [c1, c2, decide_true, decide_false, Bool.cond_true, Bool.cond_false, and_self, and_false, false_and, ite_true, ite_false]
   · rw [hread lid.val (3 * (lid.val : Int)) (3 * (lid.val : Int) + 1) (3 * (lid.val : Int) + 2) lid.isLt rfl rfl rfl,
       hread (lid.val + 1) (3 * (lid.val : Int) + 3) (3 * (lid.val : Int) + 4) (3 * (lid.val : Int) + 5) (by omega)
         (by push_cast; ring) (by push_cast; ring) (by push_cast; ring)]
@@ -255,10 +255,10 @@ theorem step1_safe (L : Nat) (params : Env R [.int, .real, .real]) (u : BufView 
   refine Prog.Lemmas.stepSafe_of_disjoint _ _ _ _ _ _ ?_ ?_
   · intro δ sh ρ lid
     rw [Stmt.Lemmas.sharedKeysAll_writes]
-    simp [stageG.step1, Stmt.storeKeys, Stmt.eval, Expr.eval, stepCtx, Env.get, IBin.eval, Var.idx]
+    simp [stageG.step1, Stmt.storeKeys, Expr.eval, stepCtx, Env.get, IBin.eval, Var.idx]
   · intro δ sh ρ ρ' lid lid' k hk hk'
     rw [Stmt.Lemmas.sharedKeysAll_writes] at hk hk'
-    simp [stageG.step1, Stmt.storeKeys, Stmt.eval, Expr.eval, stepCtx, Env.get, IBin.eval, Var.idx] at hk hk'
+    simp [stageG.step1, Stmt.storeKeys, Expr.eval, stepCtx, Env.get, IBin.eval, Var.idx] at hk hk'
     apply Fin.ext
     rcases hk with rfl | rfl | rfl <;> simp only [Prod.ext_iff] at hk' <;> omega
 
@@ -319,8 +319,24 @@ theorem stageG_stepsSafe (L : Nat) (params : Env R [.int, .real, .real]) (u : Bu
     (stageG L).body.AllSteps (fun s => Stmt.StepSafe (R := R) (S := stSig) L [groups] params (u, ()) g s) := by
   rw [stageG.body_eq]
   simp only [Prog.AllSteps]
-  refine ⟨stepSafe_of_noShared _ _ _ _ _ _ (by simp [stageG.step0, Stmt.sharedStores]), step1_safe L params u groups g,
-    stepSafe_of_noShared _ _ _ _ _ _ (by simp [stageG.step2, Stmt.sharedStores]), trivial⟩
+  obtain ⟨n, h, τ, ⟨⟩⟩ := params
+  refine ⟨fun δ sh pv => ?_, step1_safe L _ u groups g,
+    stepSafe_of_noShared _ _ _ _ _ _ (by
+      simp [stageG.step2, Stmt.sharedStores, Stmt.storesTo, Var.idx, show (stageG L).shared.length = 1 from rfl]),
+    trivial⟩
+  convert List.nodup_nil
+  exact List.flatMap_eq_nil_iff.mpr fun lid _ =>
+    (congrArg (Write.sharedKeysAll (S := stSig) (shared := [.real]))
+      (step0_writes L n h τ u [groups] g sh lid.val pv[lid])).trans rfl
+
+/-- The destinations of the stores of the work items of a group are the tile keys of three scalars per cell. -/
+theorem tileKeys_itemOuts (L : Nat) (n : Int) (h τ : R) (u : BufView R .real) (g : Nat) :
+    (((List.finRange L).flatMap (itemOuts L n h τ u g)).flatMap (Write.scalarsAt 0)).map Prod.fst
+      = (List.finRange L).flatMap (Kernel.tileKeys L 3 n g) := by
+  rw [List.flatMap_assoc, List.map_flatMap]
+  refine List.flatMap_congr fun lid _ => ?_
+  unfold itemOuts Kernel.tileKeys
+  split_ifs <;> simp [oW, Write.scalarsAt, Var.idx, List.range_succ]
 
 /-- **The launch of `stageG L` is independent**, for every input, number of groups and size of the output: the
 tile keys of the group equation (`Kernel.Lemmas.independent_of_tileKeys`). -/
@@ -328,10 +344,8 @@ theorem stageG_independent (L : Nat) (n : Int) (h τ : R) (u : BufView R .real) 
     (stageG L).Independent (R := R) (n, (h, (τ, ()))) (u, ()) [groups] m := by
   refine Kernel.Lemmas.independent_of_tileKeys _ _ _ L 3 n groups m
     (fun g _ => raceFree_of_allSteps _ _ _ _ g _ (stageG_stepsSafe L _ u groups g) () _) (fun g => ?_)
-  rw [stageG_group, List.flatMap_assoc, List.map_flatMap]
-  refine List.flatMap_congr fun lid _ => ?_
-  unfold itemOuts Kernel.tileKeys
-  split_ifs <;> simp [oW, Write.scalarsAt, Var.idx, List.range_succ]
+  rw [stageG_group]
+  exact tileKeys_itemOuts L n h τ u g
 
 section Launch
 variable {Rs : Type} [HasDefaultFlatRepr R Rs] [ArrayType Rs R] [KernelOps R]
@@ -359,12 +373,12 @@ theorem stageG_value (L : Nat) (hL : 2 ≤ L) (n : Nat) (h τ : R) (ins : Ins R 
     have c2 : (((d / 3 / (L - 1) : Nat) : Int) * ((L : Int) - 1) + ((d / 3 % (L - 1) : Nat) : Int)) < (n : Int) := by
       rw [hJ]; omega
     have c2' : ((d / 3 : Nat) : Int) < (n : Int) := by omega
-    simp only [itemOuts, c1, c2, and_self, if_true, hJ, c2', true_and]
+    simp only [itemOuts, c1, and_self, ite_true, hJ, c2']
     obtain hK | hK | hK : d % 3 = 0 ∨ d % 3 = 1 ∨ d % 3 = 2 := by omega
     · simp only [hK, Nat.cast_zero, Int.add_zero]; exact List.mem_cons_self ..
     · simp only [hK, Nat.cast_one]; exact List.mem_cons_of_mem _ (List.mem_cons_self ..)
     · simp only [hK, Nat.cast_ofNat]; exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-  · simp only [oW, Write.scalarsAt, Var.idx, if_true, List.mem_singleton, Prod.mk.injEq, and_true]
+  · simp only [oW, Write.scalarsAt, Var.idx, ite_true, List.mem_singleton, Prod.mk.injEq, and_true]
     omega
 /-- The stage by the work-group program: `n` cells of three scalars, groups of `L` work items. The independence is
 `stageG_independent`, so no hypothesis is left to the caller. -/
@@ -394,6 +408,16 @@ end Launch
 
 end
 
+/--
+info: 'NumLean.Tests.KernelLang.GroupStage.getElem_stageRun' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms getElem_stageRun
+
+/--
+info: 'NumLean.Tests.KernelLang.GroupStage.stageG_independent' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms stageG_independent
+
 /-- The stores of the reference semantics of `stageG L` against the elements of `stageK`, at `Float64`. -/
 def mismatches (L n : Nat) : Nat := Id.run do
   let xs : Array Float64 := Array.ofFn fun i : Fin (3 * n) => Util.g64 5 i.val
@@ -401,7 +425,7 @@ def mismatches (L n : Nat) : Nat := Id.run do
   let h : Float64 := 0.125
   let τ : Float64 := 0.01
   let ws := (stageG L).outStores (R := Float64) ((n : Int), (h, (τ, ()))) (u, ()) [groupCount L n] 0
-  let want : List (Int × Float64) := (List.range (3 * n)).map fun d =>
+  let want : List (Int × Float64) := (List.range (3 * n)).map fun d : Nat =>
     ((d : Int), Ty.scalar (.vec 3) (stageK.evalAt (R := Float64) ((n : Int), (h, (τ, ()))) (u, ()) (d / 3) [n]) (d % 3))
   if ws.length != want.length then return ws.length + want.length + 1
   return (ws.zip want).foldl (fun acc (w, r) => if w.1 == r.1 && w.2.toBits == r.2.toBits then acc else acc + 1) 0

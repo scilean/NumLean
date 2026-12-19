@@ -71,6 +71,11 @@ theorem yeeBStep_get (nx ny : Nat) (ax ay : R) (ins : Ins R yeeB.sig.bufs)
 
 end Launch
 
+/--
+info: 'NumLean.Tests.KernelLang.ElemSplit.yeeBStep_get' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms yeeBStep_get
+
 /-- The half step in plain Lean, the component `c` at the cell `g`. -/
 def ref (nx ny : Nat) (ax ay : Float64) (f : Nat → Nat → Float64) (c g : Nat) : Float64 :=
   let i := g / ny
