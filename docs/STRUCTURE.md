@@ -33,6 +33,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
   - `Index/UntypedIndex.lean`: Untyped indices
   - `Index/FinHTuple/`: Bounded hierarchical tuples
     - `Index/FinHTuple/Map.lean`: `FinHTupleMap`: bounded affine maps between hierarchical tuples
+    - `Index/FinHTuple/Permute.lean`: The associators of the products of shapes: `FinHTupleMap.assoc`, `assocInv`
   - `Index/HTuple/`: Hierarchical tuples
     - `Index/HTuple/Algebra.lean`: Operations and algebra of `HTuple`
     - `Index/HTuple/Map.lean`: Affine maps between hierarchical tuples
@@ -283,7 +284,8 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Loop/Range/RcoLoops.lean`: `for_all` over `Std.Rco` ranges and folds over product ranges
 - `Mathlib/`: Mathlib: results that Mathlib does not have
   - `Mathlib/AdjointSpace/`: Adjoint spaces
-  - `Mathlib/Algebra/`: not tiered, 1 file
+  - `Mathlib/Algebra/`: not tiered, 2 files
+    - `Mathlib/Algebra/BigOperators/`: not tiered, 1 file
     - `Mathlib/Algebra/Star/`: not tiered, 1 file
   - `Mathlib/Analysis/`: not tiered, 8 files
     - `Mathlib/Analysis/Complex/`: not tiered, 1 file
