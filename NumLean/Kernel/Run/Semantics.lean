@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import Init.System.IO
+public import Std.Data.HashMap
 
 /-!
 # The reference semantics at run time: a stop, or an opt-in
@@ -21,9 +22,13 @@ names the launch, the reason and the opt-in, unless the opt-in is given:
   environment variable `NUMLEAN_ALLOW_SEMANTICS=1`, prints a line on standard error and computes `f ()`;
   without it, prints `semanticsStop what why` on standard error and **exits the process with code 1**.
 * `runSemanticsLarge work what why f`: the same for the backend that is the interpreter itself (the default
-  `KernelOps` instance, `instKernelOpsDefault`, `Kernel/Run/Launch.lean`): a launch of at most `semanticsSmall` work
-  items runs the semantics silently (tests, `#eval` of small examples, a kernel run on the host without a backend);
-  a larger one is a fall-back as above.
+  `KernelOps` instance, `instKernelOpsDefault`, `Kernel/Run/Launch.lean`) and for the host's refusals: a launch of at
+  most `semanticsSmall` work items runs the semantics (tests, `#eval` of small examples, a kernel run on the host
+  without a backend), `runSemanticsSmall`; a larger one is a fall-back as above.
+* `runSemanticsSmall what why f`: logically `f ()`. It is not silent (`docs/design/kernels.md`, "No silent
+  fall-backs"): every launch is counted under `what ()` (`interpretedLaunches`, in `BaseIO`); under `NUMLEAN_JIT=warn`
+  the first one of each `what` prints `smallRunMessage` on standard error; and with `NUMLEAN_STRICT_COMPILED=1` it is a
+  fall-back as `runSemantics` (a stop, unless `NUMLEAN_ALLOW_SEMANTICS=1`).
 
 What is not gated: the size dispatch of the host (`Host.Choice`, `Host/Dispatch.lean`), which runs NumLean's own
 generic loops below a tuned size (fast compiled Lean code, not the interpreter), and the compiled kernels' own
@@ -41,7 +46,9 @@ fall-back there ends the process of `lean` with the message (the module fails to
 worker stops and shows the message). Give the opt-in to `lake build` (`NUMLEAN_ALLOW_SEMANTICS=1 lake build`, or to
 the editor's environment) to evaluate such terms anyway.
 
-The trusted part is `runSemanticsImpl` (an `implemented_by`, `scripts/trusted_sites.txt`).
+The count is a state of the process, read in `BaseIO` (`interpretedLaunches`): no value of the logic depends on it,
+as on the variables. The trusted parts are `runSemanticsImpl` and `runSemanticsSmallImpl` (`implemented_by`,
+`scripts/trusted_sites.txt`).
 -/
 
 @[expose] public section
@@ -96,14 +103,77 @@ compiled code does not contain the interpreter. -/
 @[noinline, implemented_by runSemanticsImpl]
 def runSemantics {α : Type} (what : Unit → String) (why : Unit → String) (f : Unit → α) : α := f ()
 
-/-- **The size up to which the interpreter runs silently** as a backend of its own (`runSemanticsLarge`): `2 ^ 16`
-work items, a fraction of a second of the interpreter for the kernels of the library. -/
+/-- **The size up to which the interpreter runs without a stop** as a backend of its own (`runSemanticsLarge`):
+`2 ^ 16` work items, a fraction of a second of the interpreter for the kernels of the library. -/
 def semanticsSmall : Nat := 2 ^ 16
 
-/-- **A launch by the interpreter as a backend** (the default `KernelOps` instance): `f ()`, silently when the
-launch has at most `semanticsSmall` work items (`work`), otherwise `runSemantics`. Logically `f ()`. -/
+/-- **The environment variable of the strict mode**: `NUMLEAN_STRICT_COMPILED=1` makes a small launch by the
+interpreter (`runSemanticsSmall`) a fall-back as a large one: a stop, unless `NUMLEAN_ALLOW_SEMANTICS=1`. -/
+def strictCompiledVar : String := "NUMLEAN_STRICT_COMPILED"
+
+/-- **Whether the strict mode is on**: `NUMLEAN_STRICT_COMPILED` is `1`. Read at every small launch by the interpreter. -/
+def strictCompiled : BaseIO Bool := do
+  return (← IO.getEnv strictCompiledVar) == some "1"
+
+/-- **The interpreted launches of the process**: per description of a launch (`what` of `runSemanticsSmall`), the
+number of launches of at most `semanticsSmall` work items that ran the interpreter, and the reason of the first. -/
+initialize interpretedRef : IO.Ref (Std.HashMap String (Nat × String)) ← IO.mkRef {}
+
+/-- **The launches that ran the interpreter** since the start of the process, each description with the number of
+its launches, the most frequent first (ties by the description): a test or a benchmark asserts it empty after a
+run of compiled code. Launches of more than `semanticsSmall` work items are not here: they stop the program, or run
+with a line of their own under `NUMLEAN_ALLOW_SEMANTICS=1`. -/
+def interpretedLaunches : BaseIO (List (String × Nat)) := do
+  let m ← interpretedRef.get
+  let l := m.toList.map fun (w, (n, _)) => (w, n)
+  return (l.toArray.qsort fun a b => a.2 > b.2 || (a.2 == b.2 && a.1 < b.1)).toList
+
+/-- The reason of the first interpreted launch of each description, as `interpretedLaunches` orders them. -/
+def interpretedReasons : BaseIO (List (String × String)) := do
+  let m ← interpretedRef.get
+  return ((m.toList.map fun (w, (_, r)) => (w, r)).toArray.qsort fun a b => a.1 < b.1).toList
+
+/-- Forget the interpreted launches counted so far (for a test that counts the launches of one phase). -/
+def resetInterpretedLaunches : BaseIO Unit := interpretedRef.set {}
+
+/-- The line printed at the first interpreted launch of a description under `NUMLEAN_JIT=warn`. -/
+def smallRunMessage (what why : String) : String :=
+  s!"NumLean: {what} runs the reference semantics (the interpreter, many times slower than compiled code): {why}; " ++
+  s!"counted in `interpretedLaunches`, a stop with {strictCompiledVar}=1"
+
+/-- Count a launch under `what` (computed here); the result: it is the first of its description. -/
+def countInterpreted (what why : Unit → String) : BaseIO Bool := do
+  let w := what ()
+  interpretedRef.modifyGet fun m => match m.get? w with
+    | some (n, r) => (false, m.insert w (n + 1, r))
+    | none => (true, m.insert w (1, why ()))
+
+/-- **The implementation of `runSemanticsSmall`** (trusted). Logical definition: `runSemanticsSmall what why f = f ()`.
+In the strict mode it is `runSemanticsImpl`; otherwise it counts the launch (`countInterpreted`), prints
+`smallRunMessage` at the first launch of a description under `NUMLEAN_JIT=warn`, and returns `f ()`. **Sound because**
+it returns `f ()` or nothing, as `runSemanticsImpl`. -/
+unsafe def runSemanticsSmallImpl {α : Type} (what : Unit → String) (why : Unit → String) (f : Unit → α) : α :=
+  if unsafeBaseIO strictCompiled then
+    runSemanticsImpl what (fun _ => s!"{why ()} ({strictCompiledVar}=1: a launch of any size stops)") f
+  else
+    let first := unsafeBaseIO (countInterpreted what why)
+    if first && unsafeBaseIO (return (← IO.getEnv "NUMLEAN_JIT") == some "warn") then
+      dbgTrace (smallRunMessage (what ()) (why ())) f
+    else f ()
+
+/-- **A small launch that runs the reference semantics `f ()`**, of at most `semanticsSmall` work items: `what` names
+the launch, `why` the reason. Logically `f ()`; at run time counted, reported under `NUMLEAN_JIT=warn`, and a stop
+under `NUMLEAN_STRICT_COMPILED=1` (see the module documentation). Not inlined, as `runSemantics`. -/
+@[noinline, implemented_by runSemanticsSmallImpl]
+def runSemanticsSmall {α : Type} (what : Unit → String) (why : Unit → String) (f : Unit → α) : α := f ()
+
+/-- **A launch by the interpreter as a backend** (the default `KernelOps` instance, the host's refusals): `f ()` by
+`runSemanticsSmall` when the launch has at most `semanticsSmall` work items (`work`), otherwise `runSemantics`.
+Logically `f ()`. `why` is the reason without the size; the stop adds it. -/
 @[inline] def runSemanticsLarge {α : Type} (work : Nat) (what : Unit → String) (why : Unit → String)
     (f : Unit → α) : α :=
-  if work ≤ semanticsSmall then f () else runSemantics what why f
+  if work ≤ semanticsSmall then runSemanticsSmall what why f
+  else runSemantics what (fun _ => s!"{why ()}; and the launch has {work} work items, more than {semanticsSmall} " ++
+    "(`semanticsSmall`), up to which the interpreter runs without a stop") f
 
 end NumLean.KernelLang

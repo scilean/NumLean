@@ -207,6 +207,7 @@ public import Tests.Kernel.Host.Copy
 public import Tests.Kernel.Host.GemvMatRun
 public import Tests.Kernel.Host.Tuning
 public import Tests.Kernel.Host.SemanticsStop
+public import Tests.Kernel.Host.Fallbacks
 public import Tests.Kernel.Host.Floor
 public import Tests.Kernel.Host.CallerIR
 public import Tests.Kernel.Host.EvalCompiled
@@ -439,7 +440,8 @@ def groups : List (String × IO Unit) := [
   ("KernelLang.Host.ScatterAdd.run", NumLean.Tests.KernelLang.Host.ScatterAdd.run),
   ("KernelLang.Host.Copy.run", NumLean.Tests.KernelLang.Host.Copy.run),
   ("KernelLang.Host.SemanticsStop.run", NumLean.Tests.KernelLang.Host.SemanticsStop.run),
-  ("KernelLang.Host.Floor.run", NumLean.Tests.KernelLang.Host.Floor.run)]
+  ("KernelLang.Host.Floor.run", NumLean.Tests.KernelLang.Host.Floor.run),
+  ("KernelLang.Host.Fallbacks.run", NumLean.Tests.KernelLang.Host.Fallbacks.run)]
 
 /-- **The groups that run the reference semantics on purpose** (a launch without compiled code, which stops a
 program unless `NUMLEAN_ALLOW_SEMANTICS=1`, `NumLean/Kernel/Run/Semantics.lean`): each runs in a child process with
@@ -479,6 +481,10 @@ def main : IO UInt32 := do
   -- a case of `@[jit_precompile]` (`Tests/Kernel/Host/JitPrecompile.lean`)
   if let some c ← IO.getEnv "NUMLEAN_TEST_JITPRE_CHILD" then
     NumLean.Tests.KernelLang.Host.JitPrecompile.child c
+    return 0
+  -- a case of the reported fall-backs (`Tests/Kernel/Host/Fallbacks.lean`)
+  if let some c ← IO.getEnv "NUMLEAN_TEST_FALLBACK_CHILD" then
+    NumLean.Tests.KernelLang.Host.Fallbacks.child c
     return 0
   -- a child of the group without the JIT (`Tests/Kernel/Host/JitOff.lean`)
   if let some c ← IO.getEnv "NUMLEAN_TEST_JITOFF_CHILD" then

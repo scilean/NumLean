@@ -21,8 +21,10 @@ namespace NumLean.Tests.KernelLang.OfFnPow
 
 section Generic
 
+-- `[KernelOps R]`: without it the launches of the section find the default instance, the interpreter, at every scalar
+-- (`interpretedLaunches` counted them when the test program started)
 variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
-  [HasDefaultFlatRepr R Rs] [ArrayType Rs R]
+  [HasDefaultFlatRepr R Rs] [ArrayType Rs R] [KernelOps R]
 
 /-- Squares, cubes and a fifth power, in every model. -/
 def powers {n : Nat} (x : R^[n]) : R^[n] := Tensor.ofFnK fun i => x[i] ^ 2 + x[i] ^ 3 - x[i] ^ 5

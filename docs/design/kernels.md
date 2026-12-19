@@ -208,8 +208,54 @@ downstream code: `docs/migrations/2026-12-kdsl-fix.md`):
   transparency, where no lemma about `Tensor.toTensors` matched in a generic model);
   `Tensor.Lemmas.getElem_toTensors_ofFn` (`Tests/SmallTensor/RowsGeneric.lean`).
 
+## No silent fall-backs
+
+A launch that does not run what its author expects (the interpreter instead of compiled code, the C with bounds tests
+instead of the C without, a kernel compiled at the first launch instead of with its module) gives the same value, so
+no test of values sees it: only its time does, and a slow path found by timing has cost days downstream (Lanyon's
+Maxwell and Euler 2D, SciLeanAMR's gap 22). So each such path is reported in one of three ways, chosen by what can
+know of it and when:
+
+| fall-back | where it is decided | reported |
+| --- | --- | --- |
+| a launch of more than `semanticsSmall` work items without compiled code | at run time (`runSemanticsLarge`) | a stop, unless `NUMLEAN_ALLOW_SEMANTICS=1` (above) |
+| a launch of at most `semanticsSmall` work items without compiled code, or whose numbers the host's test refuses | at run time (`runSemanticsSmall`, `Run/Semantics.lean`) | counted per launch description (`interpretedLaunches`); a line on standard error at the first one of each under `NUMLEAN_JIT=warn`; **a stop** as above under `NUMLEAN_STRICT_COMPILED=1` |
+| a launch of compiled code whose bounds conditions fail, so that the C with bounds tests runs | at run time, by the C test of the launch | counted per kernel (`Host.Jit.testedLaunches`); a line at the first one of each kernel under `NUMLEAN_JIT=warn`; the verdict of an `ofFnK` call site is a value (`Tensor.ofFnKVerdict`) |
+| a definition whose kernels compile at their first launch (the JIT) | at elaboration (`linter.numlean.jitSites`) | a warning, unless the definition has `@[jit_precompile …]`, `@[jit_unfold]`, or says that the JIT is meant: `@[jit_at_launch]` |
+| which kernels a library launches | at elaboration | `kernels_of% p`, the closed kernels that the declarations under `p` launch, for a test that asks each for compiled code |
+
+**Why counts and lines, not stops, for the small ones.** A small interpreted launch is the intended backend at `ℝ`
+and in `#eval` of small examples, and a launch with bounds tests is correct and only slower: a stop would break code
+that is right. The count is what a test or a benchmark asserts (`interpretedLaunches = []`,
+`testedLaunches = []` after a run); the line is what a person reads; the strict mode is for a program that must
+never interpret (a host scalar whose dictionary is lost, SciLeanAMR's gap 22). The counts are a state of the process,
+read in `BaseIO`: no value of the logic depends on them.
+
+**What is counted where.** `interpretedLaunches` is kept in Lean by the small branch of `runSemanticsLarge` (every
+backend: the host's refusals and the default `KernelOps`), keyed by the description of the launch (the kernel by its
+name when it has one). `testedLaunches` is a word of the cell of each prepared kernel (`c/numlean_jit.c`), counted on
+the fast paths of the C with one relaxed atomic add; the first tested launch of a cell takes the general way, where
+Lean registers the kernel by its description and prints the line. Only launches with verdict `1` count: a refused
+launch is an interpreted one.
+
+**The verdict of a call site.** `Tensor.ofFnKVerdict f c` is `Host.verdict` at the parameters and buffers that
+`compile_ofFn` built for `Tensor.ofFnK f c`, over the axes of the index type: what the logic says the launch runs (the
+C test of a launch is `Host.verdict` or safer). A test of a call site restates `f`, not the tuples of its parameters.
+
+**What `kernels_of%` reads.** Every constant under the prefix that launches (`JitUnfold.coverage`), not one that is
+looked through (`@[jit_unfold]`, the call sites of `compile_ofFn`): its definition is read as `@[jit_precompile]`
+reads it (`Host.Jit.kernelsOf`), so it also sees a kernel launched by hand. A kernel that is not closed (it depends on
+a parameter of the declaration) is an error that names the declaration; `without q` leaves out the prefix `q`.
+
+Gaps closed here: Lanyon `lny-silent-interp`, `lny-bounds-verdict` (the verdict and the count; the tighter bound of a
+selected index stays open), `lny-kernels-of`; SciLeanAMR 129 (the per-definition silencer; one attribute for a whole
+namespace stays open), and `nf-cpu-supports`, closed before (`Host.Jit.cpuSupports : String → BaseIO Bool`, pinned
+by `Tests/Kernel/Host/Fallbacks.lean`).
+
 ## Open
 
+* **Fall-backs**: the guard of a selection is not used by the bounds analysis (`select(i + 1 < n, i + 1, 0)` is bounded
+  by the hull of its branches, Lanyon's Maxwell); one attribute for every map of a namespace (SciLeanAMR 129).
 * **NumLeanOpenCL and preconditions**: its `launch`/`launchNew` must refuse a kernel with `hasPre` (semantics with a
   message) and override `launchPre`/`launchNewPre` with its compiled text, before SciLeanAMR runs a `floorIn` kernel
   on a device. Also open: a launch that takes the caller's

@@ -355,9 +355,7 @@ set_option linter.numlean.jitSites false in
   (if !issues.isEmpty then s!"it has no compiled code, because the code generator does not print {"; ".intercalate issues}"
     else if !coded then "it has no compiled code: no module of the program registered it, and NUMLEAN_JIT=off, no C " ++
       "compiler, or its compilation failed"
-    else whySemantics k params ins gdims ms proved) ++
-  s!"; and the launch has {axesSize gdims * k.groupSize} work items, more than {semanticsSmall} (`semanticsSmall`), " ++
-    "which the interpreter runs silently"
+    else whySemantics k params ins gdims ms proved)
 
 /-- **The kernel `k` in a message**: the name it has in the program (`name`, or the one of `Kernel.memo`), or else, for a
 kernel object that nothing names, the end of its C, where the formula and the stores are. `unsafe`: it reads
@@ -372,7 +370,8 @@ kernel object that nothing names, the end of its C, where the formula and the st
       (if c.length > 400 then "… " else "") ++ s!"{c.takeEnd 400}`"
 
 /-- **The launch that does not run compiled code**, from the contents `outs` of the outputs: the interpreter, which
-stops the program above `semanticsSmall` work items (`runSemanticsLarge`), naming the kernel and the reason. -/
+stops the program above `semanticsSmall` work items and is counted below (`runSemanticsLarge`), naming the kernel and the
+reason. -/
 @[noinline, nospecialize] unsafe def Prepared.refused {k : Kernel} (c : Prepared k) (hs : HostScalar R Rs)
     (params : Env R k.sig.params) (ins : Ins R k.sig.bufs) (gdims : List Nat) {ms : List Nat}
     (outs : Outs R ms) (proved : Bool) : Outs R ms :=
