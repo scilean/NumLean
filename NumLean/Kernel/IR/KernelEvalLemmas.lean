@@ -89,55 +89,35 @@ variable {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensor
 
 /-! ### The vector operations of the kernel -/
 
-omit [ROps R] in
-/-- Small vectors with the same components are equal. -/
-theorem vec_ext {m : ℕ} {x y : SmallTensor R h(m)} (h : ∀ (k : ℕ) (hk : k < m), x[k] = y[k]) : x = y := by
-  ext t
-  rw [← show FinHTuple.ix1 (FinHTuple.toFin1 t) = t by
-    rw [FinHTuple.Lemmas.toFin1_eq_toFin, FinHTuple.Lemmas.ix1_eq_ofFin, FinHTuple.Lemmas.ofFin_toFin]]
-  simpa using h _ (FinHTuple.toFin1 t).2
-
-omit [ROps R] in
-/-- Component `k` of a vector given by its flat components. -/
-theorem getElem_ofFlat_vec {m : ℕ} (f : Fin m → R) (k : ℕ) (hk : k < m) :
-    (SmallTensor.ofFlat (s := h(m)) f)[k] = f ⟨k, hk⟩ := by
-  simp [SmallTensor.ofFlat]
-  rfl
-
-omit [ROps R] in
-/-- Component `k` of a vector is its flat component `k`. -/
-theorem getElem_eq_getFlat_vec {m : ℕ} (x : SmallTensor R h(m)) (k : ℕ) (hk : k < m) :
-    x[k] = SmallTensor.getFlat x ⟨k, hk⟩ := by
-  conv_lhs => rw [← SmallTensor.Lemmas.ofFlat_getFlat x]
-  exact getElem_ofFlat_vec _ k hk
-
 /-- The kernel's sum of two vectors is NumLean's. -/
 @[kernel_eval] theorem vzip_add {m : ℕ} (x y : SmallTensor R h(m)) : vzip RBin.add.eval x y = x + y :=
-  vec_ext fun k hk => by
-    erw [getElem_ofFlat_vec _ k hk]
-    rw [SmallTensor.Lemmas.getElem_add_nat, getElem_eq_getFlat_vec x k hk, getElem_eq_getFlat_vec y k hk]
+  SmallTensor.Lemmas.ext_nat fun k hk => by
+    erw [SmallTensor.Lemmas.getElem_ofFlat_nat _ k hk]
+    rw [SmallTensor.Lemmas.getElem_add_nat, SmallTensor.Lemmas.getElem_eq_getFlat_nat x k hk,
+      SmallTensor.Lemmas.getElem_eq_getFlat_nat y k hk]
     rfl
 
 /-- The kernel's difference of two vectors is NumLean's. -/
 @[kernel_eval] theorem vzip_sub {m : ℕ} (x y : SmallTensor R h(m)) : vzip RBin.sub.eval x y = x - y :=
-  vec_ext fun k hk => by
-    erw [getElem_ofFlat_vec _ k hk]
-    rw [SmallTensor.Lemmas.getElem_sub_nat, getElem_eq_getFlat_vec x k hk, getElem_eq_getFlat_vec y k hk]
+  SmallTensor.Lemmas.ext_nat fun k hk => by
+    erw [SmallTensor.Lemmas.getElem_ofFlat_nat _ k hk]
+    rw [SmallTensor.Lemmas.getElem_sub_nat, SmallTensor.Lemmas.getElem_eq_getFlat_nat x k hk,
+      SmallTensor.Lemmas.getElem_eq_getFlat_nat y k hk]
     rfl
 
 /-- The kernel's product of a real and a vector (`a * y`, the real broadcast) is `a • y`. -/
 @[kernel_eval] theorem vzip_mul_const {m : ℕ} (a : R) (y : SmallTensor R h(m)) :
     vzip RBin.mul.eval (SmallTensor.const a) y = a • y :=
-  vec_ext fun k hk => by
-    erw [getElem_ofFlat_vec _ k hk]
-    simp [getElem_eq_getFlat_vec _ k hk, RBin.eval, SmallTensor.getFlat]
+  SmallTensor.Lemmas.ext_nat fun k hk => by
+    erw [SmallTensor.Lemmas.getElem_ofFlat_nat _ k hk]
+    simp [SmallTensor.Lemmas.getElem_eq_getFlat_nat _ k hk, RBin.eval, SmallTensor.getFlat]
     rfl
 
 /-- The kernel's negation of a vector is NumLean's. -/
 @[kernel_eval] theorem vmap_neg {m : ℕ} (y : SmallTensor R h(m)) : vmap RUn.neg.eval y = -y :=
-  vec_ext fun k hk => by
-    erw [getElem_ofFlat_vec _ k hk]
-    simp [getElem_eq_getFlat_vec _ k hk, RUn.eval, SmallTensor.getFlat]
+  SmallTensor.Lemmas.ext_nat fun k hk => by
+    erw [SmallTensor.Lemmas.getElem_ofFlat_nat _ k hk]
+    simp [SmallTensor.Lemmas.getElem_eq_getFlat_nat _ k hk, RUn.eval, SmallTensor.getFlat]
     rfl
 
 end Lemmas

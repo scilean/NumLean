@@ -57,20 +57,6 @@ def fluxOf (γ : R) (U : SmallTensor R h(3)) : SmallTensor R h(3) :=
 def maxSpeedOf (γ : R) (U : SmallTensor R h(3)) : R :=
   ROps.abs (U[1] / U[0]) + ROps.sqrt (γ * pressureOf γ U / U[0])
 
-omit [ROps R] in
-/-- Small vectors with the same components are equal. -/
-theorem vec_ext {m : ℕ} {x y : SmallTensor R h(m)} (h : ∀ (k : ℕ) (hk : k < m), x[k] = y[k]) : x = y := by
-  ext t
-  rw [← show FinHTuple.ix1 (FinHTuple.toFin1 t) = t by
-    rw [FinHTuple.Lemmas.toFin1_eq_toFin, FinHTuple.Lemmas.ix1_eq_ofFin, FinHTuple.Lemmas.ofFin_toFin]]
-  simpa using h _ (FinHTuple.toFin1 t).2
-
-omit [ROps R] in
-theorem getElem_ofFlat1 {m : ℕ} (f : Fin m → R) (k : ℕ) (hk : k < m) :
-    (SmallTensor.ofFlat (s := h(m)) f)[k] = f ⟨k, hk⟩ := by
-  simp [SmallTensor.ofFlat]
-  rfl
-
 theorem vcomp3 (v : SmallTensor R h(3)) : vcomp v 0 = v[0] ∧ vcomp v 1 = v[1] ∧ vcomp v 2 = v[2] :=
   ⟨Expr.Lemmas.vcomp_vec v 0, Expr.Lemmas.vcomp_vec v 1, Expr.Lemmas.vcomp_vec v 2⟩
 
@@ -98,7 +84,7 @@ kernel_fn rusanovK {m : Nat} (fa fb a b : real[m]) (sa sb : real) : real[m] wher
     intro R _ Rt _ S Γ c ρ xs d
     refine Stmt.Lemmas.eval_assign_eq ?_
     rw [Expr.Lemmas.eval_ofFn1]
-    refine vec_ext fun k hk => ?_
+    refine SmallTensor.Lemmas.ext_nat fun k hk => ?_
     simp [Expr.eval, RBin.eval, Vars.vals, litNatVal, Expr.Lemmas.eval_vecGet, rusanovOf]
 
 /-- The Euler flux `(m, m u + p, (E + p) u)`. -/
@@ -112,8 +98,8 @@ kernel_fn fluxK (γ : real) (U : real[3]) : real[3] where
     intro R _ Rt _ S Γ c ρ xs d
     simp only [Stmt.eval, Env.set, Env.get, Expr.eval]
     congr 1
-    refine vec_ext fun k hk => ?_
-    erw [getElem_ofFlat1 _ k hk]
+    refine SmallTensor.Lemmas.ext_nat fun k hk => ?_
+    erw [SmallTensor.Lemmas.getElem_ofFlat_nat _ k hk]
     interval_cases k <;>
       simp [Expr.eval, Env.get, RBin.eval, fluxOf, vec3Of, pressureOf, Vars.vals, litNatVal, vcomp3]
 

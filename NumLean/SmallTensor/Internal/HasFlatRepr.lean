@@ -106,6 +106,18 @@ it is `i.val.rowMajorIndex s`. -/
   ext i
   simp [getFlat, ofFlat]
 
+/-- Component `k` of a vector given by its flat components. -/
+theorem Lemmas.getElem_ofFlat_nat {m : ℕ} (f : Fin m → R) (k : ℕ) (hk : k < m) :
+    (ofFlat (s := h(m)) f : R^⟦m⟧)[k] = f ⟨k, hk⟩ := by
+  simp [ofFlat]
+  rfl
+
+/-- Component `k` of a vector is its flat component `k`. -/
+theorem Lemmas.getElem_eq_getFlat_nat {m : ℕ} (x : R^⟦m⟧) (k : ℕ) (hk : k < m) :
+    x[k] = getFlat x ⟨k, hk⟩ := by
+  conv_lhs => rw [← Lemmas.ofFlat_getFlat x]
+  exact Lemmas.getElem_ofFlat_nat _ k hk
+
 /-! ### The reader -/
 
 /-- Run-time body of `readFlat`: `ofFn` of the `USize` loads at `off + flatIndex i`, the offset
