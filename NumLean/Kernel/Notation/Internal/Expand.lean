@@ -302,6 +302,17 @@ def Elab.tupleAt (t : Term) (i : Nat) : MacroM Term := do
   for _ in [0:i] do out ← `(($out).2)
   `(($out).1)
 
+/-- The binders of the definition from the static parameters `{x : t}` and `[t]` of a `kernel_fn`. -/
+def Elab.staticBinders (sbs : Array Syntax) : MacroM (Array (TSyntax ``Lean.Parser.Term.bracketedBinder)) :=
+  sbs.mapM fun b =>
+    match (⟨b⟩ : TSyntax ``kfnStatic) with
+    | `(kfnStatic| {$xs* : $ty}) => `(bracketedBinder| {$xs* : $ty})
+    | _ =>
+      -- an instance `[t]` (not matched by a quotation: `[$t]` would read as a list of buffers)
+      match Elab.bracketTerm? b with
+      | some t => `(bracketedBinder| [$(⟨t⟩)])
+      | none => Macro.throwUnsupported
+
 open Elab in
 /-- The definition that `kernel_fn` declares: a `KFun` (arguments and one result), or a `KProc` when the header has
 buffer arguments or the result is a tuple. -/
@@ -312,14 +323,7 @@ def expandKernelFn (stx : Syntax) : KM Syntax :=
       $f2:kfnField $body:kseq
       $f3:kfnField $proof:term) => do
     -- the static parameters are the binders of the definition
-    let bs : Array (TSyntax ``Lean.Parser.Term.bracketedBinder) ← sbs.mapM fun b =>
-      match b with
-      | `(kfnStatic| {$xs* : $ty}) => `(bracketedBinder| {$xs* : $ty})
-      | _ =>
-        -- an instance `[t]` (not matched by a quotation: `[$t]` would read as a list of buffers)
-        match Elab.bracketTerm? b with
-        | some t => `(bracketedBinder| [$(⟨t⟩)])
-        | none => Macro.throwUnsupported
+    let bs ← staticBinders (sbs.map (·.raw))
     let fieldName (f : TSyntax ``kfnField) : MacroM Name :=
       match f with
       | `(kfnField| $x:ident :=) => pure x.getId
@@ -442,18 +446,28 @@ def expandKernelFn (stx : Syntax) : KM Syntax :=
         staticNamesModel then
       return mkNullNode #[defn]
     let applyName := mkIdentFrom name (name.getId ++ `spec_apply)
+    -- the function at its static parameters, named: a function argument `{p : KFun …}` is not found by unification
+    let mut namedArgs : Array (TSyntax ``Lean.Parser.Term.namedArgument) := #[]
+    for b in sbs do
+      if let `(kfnStatic| {$xs* : $_}) := b then
+        for x in xs do
+          if x.raw.isIdent then
+            let xi : Ident := ⟨x.raw⟩
+            namedArgs := namedArgs.push (← `(Lean.Parser.Term.namedArgument| ($xi:ident := $xi)))
+    let fnApp : Term := if namedArgs.isEmpty then name else
+      ⟨mkNode ``Lean.Parser.Term.app #[name, mkNullNode (namedArgs.map (·.raw))]⟩
     let thmProc ← `(command|
         @[kernel_eval] theorem $applyName $bs* {$R : Type} [NumLean.ROps $R]
         {$Rt : {r : NumLean.Tensor.Rank} → NumLean.Tensor.Shape r → Type} [NumLean.SmallTensorOps $R $Rt]
         $argBs* :
-          ($name).spec (R := $R) (no_index $btuple) (no_index $tuple) =
+          ($fnApp).spec (R := $R) (no_index $btuple) (no_index $tuple) =
             ($specAt : NumLean.KernelLang.Env $R [$otys,*]) :=
         rfl)
     let thmFn ← `(command|
         @[kernel_eval] theorem $applyName $bs* {$R : Type} [NumLean.ROps $R]
         {$Rt : {r : NumLean.Tensor.Rank} → NumLean.Tensor.Shape r → Type} [NumLean.SmallTensorOps $R $Rt]
         $argBs* :
-          ($name).spec (R := $R) (no_index $tuple) = ($spec : NumLean.KernelLang.Ty.denote $R $(otys[0]!)) :=
+          ($fnApp).spec (R := $R) (no_index $tuple) = ($spec : NumLean.KernelLang.Ty.denote $R $(otys[0]!)) :=
         rfl)
     let thm := if isProc then thmProc else thmFn
     return mkNullNode #[defn, thm]

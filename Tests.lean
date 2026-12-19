@@ -119,6 +119,7 @@ public import Tests.Kernel.Notation.FnArgNames
 public import Tests.Kernel.Notation.Procs
 public import Tests.Kernel.Notation.Programs
 public import Tests.Kernel.Notation.StagedCalls
+public import Tests.Kernel.Notation.StaticFns
 public import Tests.Kernel.Notation.Tokens
 public import Tests.Kernel.Notation.VecTerms
 public import Tests.Kernel.Notation.WorkgroupCalls
@@ -363,6 +364,7 @@ def groups : List (String × IO Unit) := [
   ("KernelLang.Host.JitPrecompile.run", NumLean.Tests.KernelLang.Host.JitPrecompile.run),
   ("KernelLang.Host.JitPrecompile.KFunCall.run", NumLean.Tests.KernelLang.Host.JitPrecompile.KFunCall.run),
   ("KernelLang.NotationProcs.run", NumLean.Tests.KernelLang.NotationProcs.run),
+  ("KernelLang.NotationStaticFns.run", NumLean.Tests.KernelLang.NotationStaticFns.run),
   ("KernelLang.InPlaceAxes.run", NumLean.Tests.KernelLang.InPlaceAxes.run),
   ("KernelLang.GroupStage.run", NumLean.Tests.KernelLang.GroupStage.run),
   ("KernelLang.ElemSplit.run", NumLean.Tests.KernelLang.ElemSplit.run),

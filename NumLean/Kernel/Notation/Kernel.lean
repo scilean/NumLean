@@ -15,7 +15,8 @@ The two entry points of the kernel notation:
 
 * `kernel% (params) [buffers] : type => body` is a term of type `ElemKernel out`, and
   `kernel% (params) [buffers] -> [outputs] … => body` a term of type `Kernel` (a program with stores);
-* `kernel_fn name {static} (args) : type where spec := … impl := … correct := …` declares a `KFun`.
+* `kernel_fn name {static} [buffers] (args) : type where spec := … impl := … correct := …` declares a `KFun`, or a
+  `KProc` when it has buffers or several results.
 
 What can be written in them is in `Notation/Syntax.lean` (the grammar and its documentation). The front end that
 produces the IR is in `Notation/Internal/`.
@@ -30,7 +31,9 @@ open NumLean.Tensor
 open Lean
 open Lean.Elab Lean.Elab.Command in
 @[command_elab kernelFn] meta def elabKernelFn : CommandElab := fun stx => do
-  let tbl ← liftTermElabM (Elab.fnTable stx)
+  -- the functions are looked up under the static parameters: one may be a function argument, `{p : KFun …}`
+  let bs ← liftMacroM (Elab.staticBinders stx[3].getArgs)
+  let tbl ← runTermElabM fun _ => Term.elabBinders bs fun _ => Elab.fnTable stx
   let (cmd, info) ← liftMacroM ((expandKernelFn stx).run { fns := tbl.fns, fnDecls := tbl.decls, procs := tbl.procs })
   elabCommand cmd
   -- the names of functions and core operations in the implementation refer to their definitions (the variables
