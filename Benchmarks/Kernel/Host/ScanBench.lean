@@ -53,7 +53,43 @@ def sumRow (reps lg : Nat) : IO Unit := do
   let (te, (_, dc), _) ← timeCall reps st fun (x, a) => (x, a + (KernelLang.Ops.dotByChunksDense x lc y lc)[(0 : Fin 1)])
   IO.println s!"sum 2^{lg}: blocks {showNs tb}, one group {showNs tc} ({fmt2 (tc / tb)}x)   dot: blocks {showNs td}, one group {showNs te} ({fmt2 (te / td)}x)   [{sb} {sc} {db} {dc}]"
 
+/-- The rows of the budget at `2^lg` entries: `Tensor.sum`, `Tensor.dot` (what user code runs), the dispatch of the host
+specification `sumByBlocksDense` and the one group `sumByChunksDense` it replaced. -/
+def budgetRow (reps lg : Nat) : IO Unit := do
+  let n := 2 ^ lg + (← IO.rand 0 0)
+  let x : Float^[n] := mk id n 3
+  let y : Float^[n] := mk id n 7
+  let lc : Layout h(n) h(n) := Layout.contiguous1D 0 (by omega)
+  let st : Float^[n] × Float := (x, 0)
+  let (tp, _, _) ← timeCall reps st fun (x, a) => (x, a + x.sum)
+  let (tb, _, _) ← timeCall reps st fun (x, a) => (x, a + (KernelLang.Ops.sumByBlocksDense x lc)[(0 : Fin 1)])
+  let (tc, _, _) ← timeCall reps st fun (x, a) => (x, a + (KernelLang.Ops.sumByChunksDense x lc)[(0 : Fin 1)])
+  let (dp, _, _) ← timeCall reps st fun (x, a) => (x, a + Tensor.dot x y)
+  let (db, _, _) ← timeCall reps st fun (x, a) => (x, a + (KernelLang.Ops.dotByBlocksDense x lc y lc)[(0 : Fin 1)])
+  let (dc, _, _) ← timeCall reps st fun (x, a) => (x, a + (KernelLang.Ops.dotByChunksDense x lc y lc)[(0 : Fin 1)])
+  IO.println s!"sum 2^{lg}: Tensor.sum {showNs tp}, sumByBlocksDense {showNs tb}, one group {showNs tc} (one group / Tensor.sum {fmt2 (tc / tp)})"
+  IO.println s!"dot 2^{lg}: Tensor.dot {showNs dp}, dotByBlocksDense {showNs db}, one group {showNs dc} (one group / Tensor.dot {fmt2 (dc / dp)})"
+
+/-- The launches of the scan of one row of `2^lg` entries, one by one. -/
+def partsRow (reps lg : Nat) : IO Unit := do
+  let n := 2 ^ lg + (← IO.rand 0 0)
+  let x : Float^[1, n] := Tensor.ofFn fun ij => (ij.2.val % 7).toFloat
+  let p0 : Float^[1, Scan.numBlocks n] := Tensor.replicate 0
+  let (ts, _, _) ← timeCall reps (x, p0) fun (x, _) => (x, Scan.blockSums x)
+  let offs : Float^[1, Scan.numBlocks n] := Tensor.replicate 1
+  let (tb, _, _) ← timeCall reps x fun x => Scan.blocks 0 (by omega) x offs
+  let (tr, _, _) ← timeCall reps x fun x => scanRows .exclusive x
+  IO.println s!"2^{lg}: blockSums {showNs ts}, blocks {showNs tb}, scanRows {showNs tr}"
+
 def main (args : List String) : IO Unit := do
+  if args.head? == some "parts" then
+    partsRow 3 ((args[1]? >>= String.toNat?).getD 24)
+    return
+  if args.head? == some "budget" then
+    let reps := (args[1]? >>= String.toNat?).getD 5
+    budgetRow reps 10
+    budgetRow reps 24
+    return
   if args.head? == some "sums" then
     let reps := (args[1]? >>= String.toNat?).getD 3
     for lg in ((args[2]? >>= String.toNat?).map ([·])).getD [10, 14, 17, 20, 24] do sumRow reps lg

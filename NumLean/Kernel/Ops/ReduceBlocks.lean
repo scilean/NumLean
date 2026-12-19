@@ -68,17 +68,18 @@ theorem Lemmas.rowMajor_bound {q : Rank} {shape : Shape q} {m : Nat} (l : Layout
     rw [ho] at hp
     omega
 
-/-- A layout takes the blocked sums: row-major, of at least `Blocks.min` entries. -/
+/-- A layout takes the blocked sums: of at least `Blocks.min` entries (tested first: one comparison for a small
+call), row-major. -/
 def worth {q : Rank} {shape : Shape q} {m : Nat} (l : Layout shape h(m)) : Bool :=
-  Layout.isRowMajor l && decide (Blocks.min ≤ shape.numel)
+  decide (Blocks.min ≤ shape.numel) && Layout.isRowMajor l
 
 /-- A layout that takes the blocked sums fits its storage. -/
 theorem Lemmas.worth_bound {q : Rank} {shape : Shape q} {m : Nat} (l : Layout shape h(m)) (h : worth l = true) :
     (l.offset.toScalar : Nat) + shape.numel ≤ m := by
   simp only [worth, Bool.and_eq_true, decide_eq_true_eq] at h
-  have h2 := h.2
+  have h2 := h.1
   have : 0 < Blocks.min := by decide
-  exact rowMajor_bound l h.1 (by omega)
+  exact rowMajor_bound l h.2 (by omega)
 
 end Blocks
 

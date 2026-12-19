@@ -191,8 +191,8 @@ theorem sum_blocks_layout2 {M : Type} [AddCommMonoid M] {q : Rank} {shape : Shap
           ⟨(ymap.offset.toScalar : Nat) + (c.val * 4096 + i.val), Blocks.Lemmas.pos_lt (Blocks.Lemmas.worth_bound ymap hy) i.isLt⟩
       = ∑ j : FinHTuple shape, F ⟨(xmap j.val).toScalar, FinHTupleMap.Lemmas.eval_toScalar_lt_fin xmap j⟩
           ⟨(ymap j.val).toScalar, FinHTupleMap.Lemmas.eval_toScalar_lt_fin ymap j⟩ := by
-  have hrx : Layout.isRowMajor xmap = true := by simp only [Blocks.worth, Bool.and_eq_true] at hx; exact hx.1
-  have hry : Layout.isRowMajor ymap = true := by simp only [Blocks.worth, Bool.and_eq_true] at hy; exact hy.1
+  have hrx : Layout.isRowMajor xmap = true := by simp only [Blocks.worth, Bool.and_eq_true] at hx; exact hx.2
+  have hry : Layout.isRowMajor ymap = true := by simp only [Blocks.worth, Bool.and_eq_true] at hy; exact hy.2
   have hbx := Blocks.Lemmas.worth_bound xmap hx
   have hby := Blocks.Lemmas.worth_bound ymap hy
   let F' : Nat → M := fun k => if h : (xmap.offset.toScalar : Nat) + k < n ∧ (ymap.offset.toScalar : Nat) + k < m then
@@ -227,7 +227,7 @@ theorem sumByBlocks_real {q : Rank} {shape : Shape q} {n : Nat} (xs : ℝ^[n]) (
     (foldSums (blockSums shape.numel (xmap.offset.toScalar : Nat) (Blocks.Lemmas.worth_bound xmap h) xs))[(0 : Fin 1)]
       = ∑ j : FinHTuple shape, xs.atLayout xmap j := by
   have hr : Layout.isRowMajor xmap = true := by
-    simp only [Blocks.worth, Bool.and_eq_true] at h; exact h.1
+    simp only [Blocks.worth, Bool.and_eq_true] at h; exact h.2
   rw [getElem_foldSums, foldl_add_real]
   simp only [getElem_blockSums, foldl_add_real]
   have e1 := sum_blocks shape.numel (fun k => ext0 (fun i : Fin n => xs[i]) ((xmap.offset.toScalar : Nat) + k))
@@ -267,7 +267,7 @@ theorem depth_le {N : Nat} (h : Blocks.min ≤ N) : Blocks.count N - 1 + (4096 -
 
 theorem worth_min {q : Rank} {shape : Shape q} {n : Nat} (xmap : Layout shape h(n)) (h : Blocks.worth xmap = true) :
     Blocks.min ≤ shape.numel := by
-  simp only [Blocks.worth, Bool.and_eq_true, decide_eq_true_eq] at h; exact h.2
+  simp only [Blocks.worth, Bool.and_eq_true, decide_eq_true_eq] at h; exact h.1
 
 theorem sumByBlocks_error_le {q : Rank} {shape : Shape q} {n : Nat} (xs : R^[n]) (xmap : Layout shape h(n))
     (h : Blocks.worth xmap = true) :
