@@ -109,6 +109,8 @@ public import Tests.Kernel.IR.PublicImports
 public import Tests.Kernel.IR.SubstAt
 public import Tests.Kernel.IR.SubstAtOf
 public import Tests.Kernel.IR.Vcgen
+public import Tests.Kernel.IR.VcgenEuler
+public import Tests.Kernel.IR.VcgenEulerFns
 public import Tests.Kernel.Notation.Delab
 public import Tests.Kernel.Notation.EditorInfo
 public import Tests.Kernel.Notation.Errors
