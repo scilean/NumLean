@@ -11,6 +11,7 @@ Nothing changes a value; what changes is what a program reports and what a test 
 | a launch of compiled code whose bounds conditions failed ran the C with bounds tests, silently | counted per kernel: `NumLean.KernelLang.Host.Jit.testedLaunches : BaseIO (List (String × Nat))`; a line at the first one under `NUMLEAN_JIT=warn` | a benchmark asserts `(← Host.Jit.testedLaunches) = []`; Lanyon's tuples copied from `#print` can go |
 | the stop of a large launch said "… which the interpreter runs silently" | "… up to which the interpreter runs without a stop" | a test that matched the old words |
 | `defaultWhy k gdims : Unit → String` | `defaultWhy : Unit → String` (the size is added by `runSemanticsLarge`) | nothing, unless code called it |
+| the stop of a large launch of the default `KernelOps` said "a launch of a kernel by the default `KernelOps`" | "the kernel X (the default `KernelOps`)", `X` as the host names a kernel | a test that matched the old words |
 | `Host.Jit.whyRefused` ended with the size of the launch | the reason only; `runSemanticsLarge` adds the size to a stop | nothing |
 | a cell of the JIT had 8 slots | 9: slot `8` counts the launches with bounds tests | nothing |
 

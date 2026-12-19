@@ -229,11 +229,16 @@ and in `#eval` of small examples, and a launch with bounds tests is correct and 
 that is right. The count is what a test or a benchmark asserts (`interpretedLaunches = []`,
 `testedLaunches = []` after a run); the line is what a person reads; the strict mode is for a program that must
 never interpret (a host scalar whose dictionary is lost, SciLeanAMR's gap 22). The counts are a state of the process,
-read in `BaseIO`: no value of the logic depends on them.
+read in `BaseIO`: no value of the logic depends on them. The strict mode holds at every scalar, also for the default
+`KernelOps` at `ℝ`: under `NUMLEAN_STRICT_COMPILED=1 lake build` every `#eval`, `#guard` or `native_decide` that launches
+a kernel of a few work items at a scalar without compiled code ends the `lean` process, as a large one does without
+`NUMLEAN_ALLOW_SEMANTICS=1`. Give the variable to the programs, not to the build.
 
 **What is counted where.** `interpretedLaunches` is kept in Lean by the small branch of `runSemanticsLarge` (every
-backend: the host's refusals and the default `KernelOps`), keyed by the description of the launch (the kernel by its
-name when it has one). `testedLaunches` is a word of the cell of each prepared kernel (`c/numlean_jit.c`), counted on
+backend: the host's refusals and the default `KernelOps`), keyed by the description of the launch: `the kernel X (host)`
+or `the kernel X (the default `KernelOps`)`, `X` its name when `Kernel.memo` gave it one, else the end of its C. The
+default `KernelOps` is below the host, so it asks for the description in `BaseIO` (`defaultWhat`, `runSemanticsLargeBy`),
+and the host's JIT puts its own (`setKernelLabel`) when it is initialised. `testedLaunches` has the same keys. `testedLaunches` is a word of the cell of each prepared kernel (`c/numlean_jit.c`), counted on
 the fast paths of the C with one relaxed atomic add; the first tested launch of a cell takes the general way, where
 Lean registers the kernel by its description and prints the line. Only launches with verdict `1` count: a refused
 launch is an interpreted one.
@@ -242,7 +247,7 @@ launch is an interpreted one.
 `compile_ofFn` built for `Tensor.ofFnK f c`, over the axes of the index type: what the logic says the launch runs (the
 C test of a launch is `Host.verdict` or safer). A test of a call site restates `f`, not the tuples of its parameters.
 
-**What `kernels_of%` reads.** Every constant under the prefix that launches (`JitUnfold.coverage`), not one that is
+**What `kernels_of%` reads.** Every constant under the prefix (a private one by the name it has in the source) that launches (`JitUnfold.coverage`), not one that is
 looked through (`@[jit_unfold]`, the call sites of `compile_ofFn`): its definition is read as `@[jit_precompile]`
 reads it (`Host.Jit.kernelsOf`), so it also sees a kernel launched by hand. A kernel that is not closed (it depends on
 a parameter of the declaration) is an error that names the declaration; `without q` leaves out the prefix `q`.
