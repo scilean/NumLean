@@ -60,7 +60,7 @@ instance Idx.instRowMajor {lo hi : Int} :
     TensorIndexType.RowMajor (Idx lo hi) (hi - lo).toNat .leaf (.leaf (hi - lo).toNat) where
   toFin_eq_rowMajorIndex i := by
     simp [TensorIndexTypeOfRank.tensorEquiv, FinHTuple.equivFin, IndexType.equivFin,
-      HTuple.rowMajorIndex]
+      HTuple.rowMajorIndex, HTuple.numel]
 
 /-- A raw `Int` index `k` with `lo ≤ k < hi` names the `Idx lo hi` with that value. -/
 instance Idx.instUntypedIndex {lo hi : Int} :

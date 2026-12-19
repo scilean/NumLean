@@ -24,8 +24,12 @@ namespace NumLean
 
 namespace HTuple
 
+/-- The number of indices of one axis is its extent. Proved by a rewrite, not `rfl`, on purpose: `simp` then
+rewrites `h(n).numel` where it stands alone, but not inside the implicit arguments of a term whose instances mention
+it (as `Tensor.ofFn f : Tensor (R^⟦n⟧) I` does through `HasFlatRepr (R^⟦n⟧) Ks h(n).numel`); a rewrite there would
+leave a term that is type-correct only at default transparency, on which `rw` and `simp` find no lemma. -/
 @[simp]
-theorem Lemmas.numel_leaf (n : Nat) : (h(n) : HTuple Nat .leaf).numel = n := rfl
+theorem Lemmas.numel_leaf (n : Nat) : (h(n) : HTuple Nat .leaf).numel = n := by rw [HTuple.numel]
 
 open NumLean.HTuple.Lemmas
 

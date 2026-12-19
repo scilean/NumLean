@@ -344,7 +344,7 @@ theorem getElem_cgerFlatMat_dest {I J an xn yn : Nat} (alpha : SmallTensor R h(2
     omega
   rw [e, hv] at key
   refine key.trans ?_
-  simp [Ty.scalar, c.isLt]
+  simp [Ty.scalar, c.isLt, HTuple.numel]
 
 /-- **A scalar of `cgerFlatMat` outside the layout of `A` is the scalar of `A`.** -/
 theorem getElem_cgerFlatMat_other {I J an xn yn : Nat} (alpha : SmallTensor R h(2))

@@ -57,8 +57,9 @@ lemmas of small arrays (`ElemKernel.Lemmas.getElem_runFlatInPlace`) state. -/
     Ty.scalar (.arr s) v c = SmallTensor.getFlat v ⟨c, hc⟩ := by
   simp [Ty.scalar, hc]
 
-/-- **The scalar `k` of a vector `real[n]` is its component `k`**, with no side condition (`simp`). -/
-@[simp] theorem Ty.Lemmas.scalar_vec {n : Nat} (v : SmallTensor R h(n)) (k : Fin n) :
+/-- **The scalar `k` of a vector `real[n]` is its component `k`**, with no side condition (`simp`, before
+`scalar_arr`). -/
+@[simp high] theorem Ty.Lemmas.scalar_vec {n : Nat} (v : SmallTensor R h(n)) (k : Fin n) :
     Ty.scalar (.vec n) v k.val = v[k] := by
   have hk : k.val < (h(n) : Shape _).numel := k.isLt
   rw [Ty.Lemmas.scalar_arr v k.val hk]

@@ -12,7 +12,8 @@ public import NumLean.SmallTensor.OperationsLemmas
 
 The theorems about `SmallTensor/Convert.lean`, in the namespace `NumLean.SmallTensor.Lemmas`: the entries
 of the conversions and their round trips, and the entries of the zero tensor of small tensors made from a flat fill
-(`Tensor.Lemmas.getElem_ofFlat_replicate_zero`).
+(`Tensor.Lemmas.getElem_ofFlat_replicate_zero`); `Tensor.Lemmas.getElem_toTensors_ofFn`: the rows of a tensor of small vectors made
+by `ofFn`, read as a tensor of tensors.
 -/
 
 @[expose] public section
@@ -178,6 +179,15 @@ theorem _root_.NumLean.Tensor.Lemmas.getElem_toTensors (t : Tensor (SmallTensor 
   have h1 : (toFin j).1 = (flatIndex (TensorIndexType.toFinHTuple j)).1 := by
     rw [← toFin_fromFinHTuple_eq_flatIndex (J := J), TensorIndexType.fromFinHTuple_toFinHTuple]
   exact ArrayType.get_congr _ (by rw [h1]; exact congrArg (fun m => (toFin i).1 * m + _) hJ) _ _
+
+/-- **The component `k` of the row `i` of a tensor of small vectors made by `ofFn`, as a tensor of tensors**, is the
+component `k` of `f i`, in every model. -/
+theorem _root_.NumLean.Tensor.Lemmas.getElem_toTensors_ofFn {n m : Nat} (f : Fin n → SmallTensor R h(m)) (i : Fin n)
+    (k : Fin m) :
+    (Tensor.toTensors (Tensor.ofFn f : Tensor (SmallTensor R h(m)) (Fin n)) : Tensor (Tensor R (Fin m)) (Fin n))[i][k] =
+      (f i)[k] := by
+  rw [Tensor.Lemmas.getElem_toTensors, getElem_toTensor, Tensor.Lemmas.getElem_ofFn]
+  rfl
 
 /-- The tensor of small tensors made of the flat tensor `Tensor.replicate 0` (one fill of `nI * numel s` scalars, the
 storage shared) has the zero small tensor at every entry. It is how a zero start is made for a tensor of small tensors:

@@ -41,6 +41,7 @@ public import Tests.SmallTensor.Axioms
 public import Tests.SmallTensor.FmmMigration
 public import Tests.SmallTensor.Set
 public import Tests.SmallTensor.SimpNF
+public import Tests.SmallTensor.RowsGeneric
 public import Tests.SmallTensor.Sum
 public import Tests.Scalar.ComplexFunctions
 public import Tests.Tensor.ComplexTensorMapEval

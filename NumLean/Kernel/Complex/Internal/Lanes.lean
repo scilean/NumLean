@@ -547,7 +547,7 @@ omit [ROps R] in
 theorem Internal.scalarsAt_pair (i : Int) (v : SmallTensor R h(2)) :
     Write.scalarsAt 0 ({ τ := .vec 2, target := .here, idx := i, val := v } : Write R [Ty.vec 2])
       = (List.range 2).map fun c : Nat => ((2 : Int) * i + (c : Int), Cx.part c v) := by
-  simp [Write.scalarsAt, Var.idx, List.finRange, List.range, List.range.loop, Cx.part, Cx.re, Cx.im]
+  simp [Write.scalarsAt, Var.idx, List.finRange, List.range, List.range.loop, Cx.part, Cx.re, Cx.im, HTuple.numel]
 
 omit [ROps R] in
 /-- **Stores of pairs at the indices of their groups are independent**, for every output size. -/
