@@ -28,7 +28,8 @@ layout `L : Layout (b.prod s) shape`, and computes for every batch index `β` th
 where `Scan.index I L β i : I` is the entry `L (β, i)`; `≤` and `<` compare the row-major positions in `s`.
 
 The rows of a matrix are `L = Layout.id h(m, n)` (`b = h(m)`, `s = h(n)`), its columns `L = Layout.swap h(n) h(m)`, a
-vector `b = h()`; any permutation of the axes of any tensor is a layout (`Index/FinHTuple/Map.lean`).
+vector `b = h()`; any permutation of the axes of any tensor is a layout from the swap, the associators
+(`Index/FinHTuple/Permute.lean`), `pair` and `comp`, and bijective by `grind` from its parts.
 
 **The order of the additions is part of the definition** (`docs/design/scan.md`): blocks of `4` entries of the
 summed index; the block sums are folds of their entries; the offsets of the blocks are the exclusive scan of the

@@ -76,25 +76,14 @@ def matCase (k : ScanKind) (m n : Nat) : IO Unit := do
     let ref := naive k ((List.finRange m).map fun i => x[i, j])
     check (((List.finRange m).map fun i => yc[i, j].toBits) == ref.map Float.toBits) s!"cols {repr k} {m}x{n} col {j}"
 
-/-- The middle axis of an `a x b x c` tensor: the batch is `(a, c)`, the sum runs along `b`. -/
+/-- The middle axis of an `a x b x c` tensor: the batch is `(a, c)`, the sum runs along `b`. A permutation of the
+axes by the combinators of `Index/FinHTuple/Permute.lean`: `((i, k), j) ↦ (i, (k, j)) ↦ (i, (j, k))`. -/
 def midL (a b c : Nat) : Layout ((h(a).prod h(c)).prod h(b)) h(a, b, c) :=
-  let π := FinHTupleMap.fstMap (h(a).prod h(c)) h(b)
-  ((FinHTupleMap.fstMap h(a) h(c)).comp π).prod
-    ((FinHTupleMap.sndMap (h(a).prod h(c)) h(b)).prod ((FinHTupleMap.sndMap h(a) h(c)).comp π))
+  ((FinHTupleMap.id h(a)).pair (Layout.swap h(c) h(b))).comp (FinHTupleMap.assoc h(a) h(c) h(b))
 
+/-- Its bijectivity, from those of its parts: no proof by hand. -/
 theorem midL_bij (a b c : Nat) : (midL a b c).Bijective := by
-  constructor
-  · intro ⟨.prod (.prod i k) j, hi⟩ ⟨.prod (.prod i' k') j', hi'⟩ h
-    have h' := congrArg FinHTuple.val h
-    simp [midL, FinHTupleMap.evalFin, FinHTupleMap.Lemmas.eval_prod, FinHTupleMap.Lemmas.eval_fst,
-      FinHTupleMap.Lemmas.eval_snd, FinHTupleMap.Lemmas.id_eval, FinHTupleMap.Lemmas.eval_comp] at h'
-    apply FinHTuple.Lemmas.ext
-    simp [h'.1, h'.2.1, h'.2.2]
-  · intro ⟨.prod i (.prod j k), h⟩
-    exact ⟨⟨.prod (.prod i k) j, ⟨⟨h.1, h.2.2⟩, h.2.1⟩⟩, by
-      apply FinHTuple.Lemmas.ext
-      simp [midL, FinHTupleMap.evalFin, FinHTupleMap.Lemmas.eval_prod, FinHTupleMap.Lemmas.eval_fst,
-        FinHTupleMap.Lemmas.eval_snd, FinHTupleMap.Lemmas.id_eval, FinHTupleMap.Lemmas.eval_comp]⟩
+  unfold midL; grind
 
 /-- The scan of the middle axis of an `a x b x c` tensor at `Float64` against the fold. -/
 def midCase (k : ScanKind) (a b c : Nat) : IO Unit := do

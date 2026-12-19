@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import NumLean.Index.Internal.LayoutInjective
+public import NumLean.Index.FinHTuple.Permute
 
 /-!
 # Bijectivity of the layouts that permute or drop trivial axes
@@ -14,7 +15,11 @@ the two components of a product (`Layout.swap s t`, the transpose) and the proje
 shape `h()` (a tensor read with no batch axis, or no axis behind it) are bijections. `grind ←` lemmas, next to those of
 `Index/Internal/LayoutInjective.lean`:
 
-* `FinHTupleMap.Lemmas.bijective_swap`, `bijective_sndMap_unit`, `bijective_fstMap_unit`.
+* `FinHTupleMap.Lemmas.bijective_swap`, `bijective_sndMap_unit`, `bijective_fstMap_unit`;
+* `FinHTupleMap.Lemmas.bijective_assoc`, `bijective_assocInv` (`Index/FinHTuple/Permute.lean`).
+
+With `bijective_pair`, `bijective_comp` and `bijective_id`, every permutation of the axes built from these is a
+bijection by `grind` or one term, as the middle axis of `Tests/Kernel/Scan.lean`.
 -/
 
 @[expose] public section
@@ -64,6 +69,39 @@ theorem Lemmas.bijective_fstMap_unit (s : HTuple Nat p) : (fstMap s h()).Bijecti
   · intro ⟨a, h⟩
     exact ⟨⟨.prod a .unit, ⟨h, trivial⟩⟩, by
       apply FinHTuple.Lemmas.ext; simp [evalFin, Lemmas.eval_fst, Lemmas.id_eval]⟩
+
+/-- **The associator is a bijection.** -/
+@[grind ←]
+theorem Lemmas.bijective_assoc {q r : HTuple.Profile} (s : HTuple Nat p) (t : HTuple Nat q) (u : HTuple Nat r) :
+    (assoc s t u).Bijective := by
+  constructor
+  · intro ⟨.prod (.prod a b) c, ha⟩ ⟨.prod (.prod a' b') c', ha'⟩ h
+    have h' := congrArg FinHTuple.val h
+    simp [assoc, evalFin, Lemmas.eval_prod, Lemmas.eval_fst, Lemmas.eval_snd, Lemmas.id_eval,
+      Lemmas.eval_comp] at h'
+    apply FinHTuple.Lemmas.ext
+    simp [h'.1, h'.2.1, h'.2.2]
+  · intro ⟨.prod a (.prod b c), h⟩
+    exact ⟨⟨.prod (.prod a b) c, ⟨⟨h.1, h.2.1⟩, h.2.2⟩⟩, by
+      apply FinHTuple.Lemmas.ext
+      simp [assoc, evalFin, Lemmas.eval_prod, Lemmas.eval_fst, Lemmas.eval_snd, Lemmas.id_eval, Lemmas.eval_comp]⟩
+
+/-- **The inverse associator is a bijection.** -/
+@[grind ←]
+theorem Lemmas.bijective_assocInv {q r : HTuple.Profile} (s : HTuple Nat p) (t : HTuple Nat q) (u : HTuple Nat r) :
+    (assocInv s t u).Bijective := by
+  constructor
+  · intro ⟨.prod a (.prod b c), ha⟩ ⟨.prod a' (.prod b' c'), ha'⟩ h
+    have h' := congrArg FinHTuple.val h
+    simp [assocInv, evalFin, Lemmas.eval_prod, Lemmas.eval_fst, Lemmas.eval_snd, Lemmas.id_eval,
+      Lemmas.eval_comp] at h'
+    apply FinHTuple.Lemmas.ext
+    simp [h'.1.1, h'.1.2, h'.2]
+  · intro ⟨.prod (.prod a b) c, h⟩
+    exact ⟨⟨.prod a (.prod b c), ⟨h.1.1, ⟨h.1.2, h.2⟩⟩⟩, by
+      apply FinHTuple.Lemmas.ext
+      simp [assocInv, evalFin, Lemmas.eval_prod, Lemmas.eval_fst, Lemmas.eval_snd, Lemmas.id_eval,
+        Lemmas.eval_comp]⟩
 
 end FinHTupleMap
 

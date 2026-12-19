@@ -17,9 +17,11 @@ out[L (β, i)] = ∑ j < i, x[L (β, j)]      (exclusive; ≤ for the inclusive 
 
 One operation covers the prefix sums of the rows of a matrix (`L = Layout.id h(m, n)`, read as `b = h(m)`,
 `s = h(n)`), of its columns (`L = Layout.swap h(n) h(m)`), of a vector (`b = h()`), and of any tensor over any
-selection of its axes (any permutation of the axes is a `FinHTupleMap`: `fst`, `snd`, `prod`, `comp`,
-`Index/FinHTuple/Map.lean`). No layout constructor was added: the swap and the products of projections are the
-selections.
+selection of its axes. Any permutation of the axes is a composite of the swap `Layout.swap`, the associators
+`FinHTupleMap.assoc`, `assocInv` (`Index/FinHTuple/Permute.lean`, added after the review), the products of maps
+`pair` and `comp`, and its bijectivity follows from those of the parts (`grind`, the `grind ←` lemmas of
+`Index/Internal/LayoutInjective.lean` and `LayoutPermute.lean`). For example the middle axis `b` of `h(a, b, c)`:
+`((id h(a)).pair (Layout.swap h(c) h(b))).comp (assoc h(a) h(c) h(b))`, bijective by `unfold; grind`.
 
 ## The order is the definition
 
