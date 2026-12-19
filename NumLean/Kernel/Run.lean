@@ -9,12 +9,15 @@ public import NumLean.Kernel.Run.BuffersLemmas
 public import NumLean.Kernel.Run.Cached
 public import NumLean.Kernel.Run.ElemKernel
 public import NumLean.Kernel.Run.ElemKernelLemmas
+public import NumLean.Kernel.Run.Group
+public import NumLean.Kernel.Run.GroupLemmas
 public import NumLean.Kernel.Run.InPlace
 public import NumLean.Kernel.Run.InPlaceLemmas
 public import NumLean.Kernel.Run.Independent
 public import NumLean.Kernel.Run.IndependentLemmas
 public import NumLean.Kernel.Run.Internal.ElemKernel
 public import NumLean.Kernel.Run.Internal.ElemKernelInPlace
+public import NumLean.Kernel.Run.Internal.Group
 public import NumLean.Kernel.Run.Internal.GroupState
 public import NumLean.Kernel.Run.Internal.Layout
 public import NumLean.Kernel.Run.Internal.StoreKernel
@@ -110,5 +113,6 @@ The launches of a per-element kernel and of a store kernel take an optional kern
 The lemma files: `LaunchLemmas` (the laws of the launches), `IndependentLemmas` (race-freedom, independence, the
 state of a work-group step by step, proved in `Internal/GroupState`), `InPlaceLemmas`, `StoreKernelLemmas`,
 `StoreKernel/RunLemmas`, `ElemKernelLemmas`, `LayoutLemmas`, `StoresLemmas`, `BuffersLemmas`, `SharedLemmas` (the
-stores of a step, one by one).
+stores of a step, one by one), `GroupLemmas` (the value of a work-group by work item: the owner of a shared
+position, the steps *compute, share, use*; `Group` holds what they speak of).
 -/
