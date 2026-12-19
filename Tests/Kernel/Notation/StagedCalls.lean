@@ -17,7 +17,8 @@ occurs in: a local vector (a matrix for `mat%`) filled by a staged loop whose bo
 its components for `sum%`. Each kernel below is run next to the same kernel with the calls bound by `let`s,
 written by hand; the results agree bit for bit.
 
-* `vecK`, `sumK`, `matK`: one call in the body of `vec%`, `sum%`, `mat%` of a per-element kernel;
+* `vecK`, `sumK`, `matK`: one call in the body of `vec%`, `sum%`, `mat%` of a per-element kernel; `sumK` also against
+  plain Lean, the sum of the calls in the order of `Expr.sumFin` (`sumRef`), since its twin has the form of the lowering;
 * `nestedK`: a call inside a `sum%` inside a `vec%`, and a call in the argument of a call in a `vec%`;
 * `wgSumK`: a call inside a `sum%` in a store of a work-group program; its hand-written twin `wgSumH` has a private
   variable `v : real[3]` that only components are written to.
@@ -118,6 +119,14 @@ def bits (t : Float64^[N]) : Array UInt64 := t.data.toArray.map (·.toBits)
 
 #guard bits (vecK.run () (↑u, ()) (Fin N)) == bits (vecH.run () (↑u, ()) (Fin N))
 #guard bits (sumK.run () (↑u, ()) (Fin N)) == bits (sumH.run () (↑u, ()) (Fin N))
+/-- `sumK` in plain Lean: the sum of the calls `sq2(u[g + k], 0.5)`, `k < 4`, in the order of `Expr.sumFin`
+(`((s 0 + s 1) + s 2) + s 3`); a load past the end is `0`. -/
+def sumRef : Float64^[N] := Tensor.ofFn fun g =>
+  let ld (j : Nat) : Float64 := if h : j < N then u[(⟨j, h⟩ : Fin N)] else 0
+  let s (k : Nat) : Float64 := ld (g.val + k) * ld (g.val + k) + 0.5
+  ((s 0 + s 1) + s 2) + s 3
+
+#guard bits (sumK.run () (↑u, ()) (Fin N)) == bits sumRef
 #guard bits (matK.run () (↑u, ()) (Fin N)) == bits (matH.run () (↑u, ()) (Fin N))
 #guard bits (nestedK.run () (↑u, ()) (Fin N)) == bits (nestedH.run () (↑u, ()) (Fin N))
 
