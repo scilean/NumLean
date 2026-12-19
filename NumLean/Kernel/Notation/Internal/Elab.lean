@@ -93,6 +93,9 @@ structure Scope where
   /-- The arguments of a kernel function (`kernel_fn`): each name stands for a Lean term that is a local of the
   caller (`Var Γ τ`), below the locals of the function. -/
   fnArgs : Array (Name × Term × MTy) := #[]
+  /-- In a kernel function with buffer arguments: the Lean term of each buffer of `bufs` (a `Var S.bufs τ` of the
+  caller's signature); empty in a kernel, where buffer `b` is the variable `b` of the signature. -/
+  bufTerms : Array Term := #[]
   /-- In a work-group program: the number of work items of a group, as a Lean term. -/
   group : Option Term := none
   /-- Names that stand for an integer expression of the position in the launch (the index of the group, and its
@@ -120,6 +123,9 @@ structure KInfo where
   fns : Array (Name × Bool × MTy × Term) := #[]
   /-- The declarations of those functions (for hover and go-to-definition). -/
   fnDecls : Array (Name × Name) := #[]
+  /-- The kernel procedures in scope that the kernel calls (`KProc`: buffer arguments, several results): the number
+  of buffer arguments, the types of the results, and the callee. -/
+  procs : Array (Name × Nat × Array MTy × Term) := #[]
   /-- The number of temporaries made so far. -/
   fresh : Nat := 0
 
@@ -202,6 +208,11 @@ def thereN : Nat → Term → MacroM Term
 def varTerm : Nat → MacroM Term
   | 0 => `(NumLean.KernelLang.Var.here)
   | i + 1 => do `(NumLean.KernelLang.Var.there $(← varTerm i))
+
+/-- The term of the input buffer number `b` of the scope: the variable of the signature in a kernel, the buffer
+argument in a kernel function. -/
+def bufVar (sc : Scope) (b : Nat) : MacroM Term :=
+  if h : b < sc.bufTerms.size then pure sc.bufTerms[b] else varTerm b
 
 /-- The local with the name `n`, innermost first: its de Bruijn index, its type and whether it is mutable. -/
 def findLocal (sc : Scope) (n : Name) : Option (Nat × MTy × Bool) := Id.run do
@@ -354,7 +365,7 @@ partial def elabExpr (sc : Scope) (stx : TSyntax `kexpr) (exp : Option MTy) : KM
     if let `(kexpr| $x:ident) := a then
       if (findLocal sc x.getId).isNone && (findParam sc x.getId).isNone then
         if let some (b, τ) := findBuf sc x.getId then
-          useBinder x (sc.bufIds[b]!)
+          if let some id := sc.bufIds[b]? then useBinder x id
           let rank := sc.bufRanks.getD b 1
           unless idx.size == 1 || idx.size == rank do
             Macro.throwErrorAt a s!"'{x.getId}' has {rank} axes: it takes {rank} indices, or one (the row-major position)"
@@ -366,10 +377,10 @@ partial def elabExpr (sc : Scope) (stx : TSyntax `kexpr) (exp : Option MTy) : KM
               | _ => false
           if atAxes then
             for (i, (_, p)) in idx.zip sc.axes do useBinder i (sc.localIds[p]!)
-            return (← `(NumLean.KernelLang.Expr.loadN $(← varTerm b)
+            return (← `(NumLean.KernelLang.Expr.loadN $(← bufVar sc b)
               [NumLean.KernelLang.Expr.gaxis 2 0, NumLean.KernelLang.Expr.gaxis 2 1]), τ)
           let is ← idx.mapM fun i => elabChecked sc i .int
-          return (← `(NumLean.KernelLang.Expr.loadN $(← varTerm b) [$is,*]), τ)
+          return (← `(NumLean.KernelLang.Expr.loadN $(← bufVar sc b) [$is,*]), τ)
     let (a', τ) ← elabExpr sc a none
     -- an index that is the variable of a staged loop or sum is known when the kernel is built: no bounds test
     let stagedIdx (i : TSyntax `kexpr) : Option Ident :=
@@ -488,8 +499,8 @@ partial def elabExpr (sc : Scope) (stx : TSyntax `kexpr) (exp : Option MTy) : KM
       arity 1
       let `(kexpr| $x:ident) := args[0]! | Macro.throwErrorAt args[0]! "len takes the name of an input buffer"
       let some (b, _) := findBuf sc x.getId | Macro.throwErrorAt x s!"'{x.getId}' is not an input buffer"
-      useBinder x (sc.bufIds[b]!)
-      return (← `(NumLean.KernelLang.Expr.len $(← varTerm b)), .int)
+      if let some id := sc.bufIds[b]? then useBinder x id
+      return (← `(NumLean.KernelLang.Expr.len $(← bufVar sc b)), .int)
     | `select => do
       arity 3
       let c ← elabChecked sc args[0]! .bool
@@ -514,21 +525,21 @@ partial def elabExpr (sc : Scope) (stx : TSyntax `kexpr) (exp : Option MTy) : KM
       arity 2
       let `(kexpr| $x:ident) := args[0]! | Macro.throwErrorAt args[0]! "extent takes the name of an input buffer"
       let some (b, _) := findBuf sc x.getId | Macro.throwErrorAt x s!"'{x.getId}' is not an input buffer"
-      useBinder x (sc.bufIds[b]!)
-      return (← `(NumLean.KernelLang.Expr.dim $(← varTerm b) $(← staticNat sc args[1]!)), .int)
+      if let some id := sc.bufIds[b]? then useBinder x id
+      return (← `(NumLean.KernelLang.Expr.dim $(← bufVar sc b) $(← staticNat sc args[1]!)), .int)
     | `vload => do
       -- `vload(x, n, i)`: the vector of the `n` elements `x[n i], …, x[n i + n - 1]` of a buffer of reals
       arity 3
       let `(kexpr| $x:ident) := args[0]! | Macro.throwErrorAt args[0]! "vload takes the name of a buffer of reals"
       let some (b, τ) := findBuf sc x.getId | Macro.throwErrorAt x s!"'{x.getId}' is not a buffer"
       unless τ matches .real do Macro.throwErrorAt x s!"vload: the elements of '{x.getId}' are not reals"
-      useBinder x (sc.bufIds[b]!)
+      if let some id := sc.bufIds[b]? then useBinder x id
       -- the width: a numeral, the variable of a staged loop, or a Lean number `↑(n)`
       let nv : Term ← match args[1]! with
         | `(kexpr| ↑($t)) => `(($t : Nat))
         | w => staticNat sc w
       let i ← elabChecked sc args[2]! .int
-      return (← `(NumLean.KernelLang.Expr.loadv $(← varTerm b) $nv $i), .vec nv)
+      return (← `(NumLean.KernelLang.Expr.loadv $(← bufVar sc b) $nv $i), .vec nv)
     | `oextent => do
       -- `oextent(a)`: the extent of axis `a` of the launch
       arity 1
@@ -655,6 +666,47 @@ def elabCall (sc : Scope) (r f : Ident) (as : Array Ident) : KM (Scope × Term) 
     tuple ← `(($(← varTerm i), $tuple))
   return (sc', ← `(($callee).impl $tuple NumLean.KernelLang.Var.here))
 
+/-- The call `kproc% (r₁, …) := f[u, …](a, …)` of a kernel procedure: the scope with the new locals `r₁, …` (the
+last one innermost), and the statement that writes the results into them (the buffers are buffers of the scope,
+the arguments are locals). -/
+def elabProcCall (sc : Scope) (rs : Array Ident) (f : Ident) (bs as : Array Ident) : KM (Scope × Term) := do
+  let some (_, nb, rets, callee) := (← get).procs.find? (·.1 == f.getId)
+    | Macro.throwErrorAt f s!"unknown kernel procedure '{f.getId}'"
+  unless bs.size == nb do
+    Macro.throwErrorAt f s!"'{f.getId}' takes {nb} buffer argument(s) first, but {bs.size} are given"
+  unless rs.size == rets.size do
+    Macro.throwErrorAt f s!"'{f.getId}' has {rets.size} result(s), but {rs.size} name(s) are bound"
+  if let some (_, decl) := (← get).fnDecls.find? (·.1 == f.getId) then useBuiltin f decl
+  let mut bl : Term ← `(NumLean.KernelLang.VarList.nil)
+  for b in bs.reverse do
+    let some (i, _) := findBuf sc b.getId
+      | Macro.throwErrorAt b s!"'{b.getId}' is not an input buffer: the first {nb} argument(s) of '{f.getId}' are buffers"
+    if let some id := sc.bufIds[i]? then useBinder b id
+    bl ← `(NumLean.KernelLang.VarList.cons $(← bufVar sc i) $bl)
+  -- the list is over the buffers of the signature, `S.bufs`, as written (not the list it reduces to): `kernel_body`
+  -- then writes `k.sig` there, the term the lemmas of `VarList` meet in a proof about `k`
+  bl ← `(($bl : NumLean.KernelLang.VarList (NumLean.KernelLang.Sig.bufs _) _))
+  let mut sc' := sc
+  for (r, τ) in rs.zip rets do
+    let id ← newBinder r r.getId τ
+    sc' := { sc' with locals := sc'.locals.push (r.getId, τ, false), localIds := sc'.localIds.push id }
+  let mut xl : Term ← `(NumLean.KernelLang.VarList.nil)
+  for a in as.reverse do
+    let some (i, _, _) := findLocal sc' a.getId | Macro.throwErrorAt a s!"'{a.getId}' is not a local"
+    xl ← `(NumLean.KernelLang.VarList.cons $(← varTerm i) $xl)
+  let mut dl : Term ← `(NumLean.KernelLang.VarList.nil)
+  for j in [0:rs.size] do
+    dl ← `(NumLean.KernelLang.VarList.cons $(← varTerm j) $dl)
+  return (sc', ← `(($callee).impl $bl $xl $dl))
+
+/-- `k` declarations `let mut _ := 0` around `t`, of statements (`Stmt.letMut`) or of a body (`Body.letMut`). -/
+def declareN (k : Nat) (t : Term) (isBody : Bool := false) : MacroM Term := do
+  let mut out := t
+  for _ in [0:k] do
+    out ← if isBody then `(NumLean.KernelLang.Body.letMut (NumLean.KernelLang.Expr.zeroOf _) $out)
+      else `(NumLean.KernelLang.Stmt.letMut (NumLean.KernelLang.Expr.zeroOf _) $out)
+  return out
+
 /-- The declared variable of `let (mut)? x (: ty)? := e`: the new scope and the IR of `e`. -/
 def elabLet (sc : Scope) (x : Ident) (ty? : Option (TSyntax `kty)) (e : TSyntax `kexpr) (isMut : Bool := true) :
     KM (Scope × Term) := do
@@ -765,6 +817,9 @@ partial def elabStmts (sc : Scope) : List (TSyntax `kstmt) → KM Term
     | `(kstmt| kcall% $r:ident := $f:ident($as,*)) => do
       let (sc', call) ← elabCall sc r f as.getElems
       `(NumLean.KernelLang.Stmt.letMut (NumLean.KernelLang.Expr.zeroOf _) (NumLean.KernelLang.Stmt.seq $call $(← elabStmts sc' rest)))
+    | `(kstmt| kproc% ($rs,*) := $f:ident[$bs,*]($as,*)) => do
+      let (sc', call) ← elabProcCall sc rs.getElems f bs.getElems as.getElems
+      declareN rs.getElems.size (← `(NumLean.KernelLang.Stmt.seq $call $(← elabStmts sc' rest)))
     | `(kstmt| let mut $x:ident $[: $ty?]? := $e) => do
       let (sc', e') ← elabLet sc x ty? e
       `(NumLean.KernelLang.Stmt.letMut $e' $(← elabStmts sc' rest))
@@ -786,6 +841,9 @@ partial def elabBody (sc : Scope) (out : MTy) (ref : Syntax) : List (TSyntax `ks
     | `(kstmt| kcall% $r:ident := $f:ident($as,*)) => do
       let (sc', call) ← elabCall sc r f as.getElems
       `(NumLean.KernelLang.Body.letMut (NumLean.KernelLang.Expr.zeroOf _) (NumLean.KernelLang.Body.seq $call $(← elabBody sc' out s rest)))
+    | `(kstmt| kproc% ($rs,*) := $f:ident[$bs,*]($as,*)) => do
+      let (sc', call) ← elabProcCall sc rs.getElems f bs.getElems as.getElems
+      declareN rs.getElems.size (← `(NumLean.KernelLang.Body.seq $call $(← elabBody sc' out s rest))) true
     | `(kstmt| return $e) => do
       unless rest.isEmpty do Macro.throwErrorAt s "'return' must be the last statement of the kernel"
       `(NumLean.KernelLang.Body.ret $(← elabChecked sc e out))
@@ -819,16 +877,38 @@ def freshTemp : KM Ident :=
 /-- Whether the kernel notation of `stx` calls a kernel function (a `KFun`, not a primitive). -/
 partial def callsKFun (stx : Syntax) : KM Bool := do
   let fns := (← get).fns
+  let procs := (← get).procs
   let rec go (stx : Syntax) : Bool :=
     match stx with
     | .node _ _ args =>
       (match (⟨stx⟩ : TSyntax `kexpr) with
-        | `(kexpr| $f:ident($_,*)) => fns.any fun (n, isPrim, _, _) => n == f.getId && !isPrim
+        | `(kexpr| $f:ident($_,*)) =>
+          fns.any (fun (n, isPrim, _, _) => n == f.getId && !isPrim) || procs.any (·.1 == f.getId)
         | _ => false) || args.any go
     | _ => false
   return go stx
 
 mutual
+
+/-- The call `kproc% (r₁, …) := f[u, …](t, …)` of a kernel procedure with the arguments `as` (the first `nb` are
+names of buffers, the others expressions, each computed into a temporary); the temporaries are added to the
+state. -/
+partial def procCall (rs : Array Ident) (f : Ident) (as : Array (TSyntax `kexpr)) (nb : Nat) :
+    StateT (Array (TSyntax `kstmt)) KM (TSyntax `kstmt) := do
+  unless nb ≤ as.size do
+    Macro.throwErrorAt f s!"'{f.getId}' takes {nb} buffer argument(s) first, but {as.size} argument(s) are given"
+  let mut bs : Array Ident := #[]
+  for a in as.extract 0 nb do
+    match a with
+    | `(kexpr| $b:ident) => bs := bs.push b
+    | _ => Macro.throwErrorAt a s!"the first {nb} argument(s) of '{f.getId}' are names of input buffers"
+  let mut tmps : Array Ident := #[]
+  for a in as.extract nb as.size do
+    let a' : TSyntax `kexpr := ⟨← anfSyn a⟩
+    let t ← liftM (m := KM) freshTemp
+    modify (·.push (Unhygienic.run `(kstmt| let $t:ident := $a')))
+    tmps := tmps.push t
+  return Unhygienic.run `(kstmt| kproc% ($rs,*) := $f:ident[$bs,*]($tmps,*))
 
 /-- The expression with its calls of kernel functions replaced by locals; the statements that compute them are
 added to the state.
@@ -864,6 +944,12 @@ partial def anfSyn (stx : Syntax) : StateT (Array (TSyntax `kstmt)) KM Syntax :=
       return (Unhygienic.run `(kexpr| $t:ident)).raw
     | `(kexpr| ↑($_)) => return stx
     | `(kexpr| $f:ident($as,*)) =>
+      if let some (_, nb, rets, _) := (← getThe KInfo).procs.find? (·.1 == f.getId) then
+        unless rets.size == 1 do
+          Macro.throwErrorAt f s!"'{f.getId}' has {rets.size} results: bind them with 'let (x, …) := {f.getId}(…)'"
+        let r ← liftM (m := KM) freshTemp
+        modify (·.push (← procCall #[r] f as.getElems nb))
+        return (Unhygienic.run `(kexpr| $r:ident)).raw
       let as' : Array (TSyntax `kexpr) ← as.getElems.mapM fun a => do return ⟨← anfSyn a⟩
       let isKFun := (← getThe KInfo).fns.any fun (n, isPrim, _, _) => n == f.getId && !isPrim
       if isKFun then
@@ -954,6 +1040,17 @@ partial def anfStmt (s : TSyntax `kstmt) : StateT (Array (TSyntax `kstmt)) KM (T
   | `(kstmt| return $e) => do
     let e' ← anfExpr e
     `(kstmt| return $e')
+  | `(kstmt| return ($e, $es,*)) => do
+    let e' ← anfExpr e
+    let es' ← es.getElems.mapM anfExpr
+    `(kstmt| return ($e', $es',*))
+  | `(kstmt| let ($xs,*) := $f:ident($as,*)) => do
+    let some (_, nb, _, _) := (← getThe KInfo).procs.find? (·.1 == f.getId)
+      | Macro.throwErrorAt f s!"'{f.getId}' is not a kernel function with several results: \
+          'let (x, …) := f(…)' binds the results of one"
+    procCall xs.getElems f as.getElems nb
+  | `(kstmt| let ($_,*) := $e) =>
+    Macro.throwErrorAt e "'let (x, …) := …' binds the results of a call of a kernel function with several results"
   | _ => return s
 
 end
@@ -971,6 +1068,9 @@ partial def preScope (sc : Scope) : List (TSyntax `kstmt) → KM Scope
     match s with
     | `(kstmt| kcall% $r:ident := $f:ident($as,*)) => do
       let (sc', _) ← elabCall sc r f as.getElems
+      preScope sc' rest
+    | `(kstmt| kproc% ($rs,*) := $f:ident[$bs,*]($as,*)) => do
+      let (sc', _) ← elabProcCall sc rs.getElems f bs.getElems as.getElems
       preScope sc' rest
     | `(kstmt| let $x:ident $[: $ty?]? := $e) => do
       let (sc', _) ← elabLet sc x ty? e false
@@ -991,6 +1091,9 @@ partial def elabPre (sc : Scope) (last : Scope → KM Term) : List (TSyntax `kst
       let (sc', call) ← elabCall sc r f as.getElems
       `(NumLean.KernelLang.Stmt.letMut (NumLean.KernelLang.Expr.zeroOf _)
           (NumLean.KernelLang.Stmt.seq $call $(← elabPre sc' last rest)))
+    | `(kstmt| kproc% ($rs,*) := $f:ident[$bs,*]($as,*)) => do
+      let (sc', call) ← elabProcCall sc rs.getElems f bs.getElems as.getElems
+      declareN rs.getElems.size (← `(NumLean.KernelLang.Stmt.seq $call $(← elabPre sc' last rest)))
     | `(kstmt| let $x:ident $[: $ty?]? := $e) => do
       let (sc', e') ← elabLet sc x ty? e false
       `(NumLean.KernelLang.Stmt.letMut $e' $(← elabPre sc' last rest))

@@ -233,33 +233,81 @@ def expandKernel (stx : Syntax) : KM Term := do
   | _ => Macro.throwUnsupported
 
 open Elab in
-/-- The body of a kernel function as a statement: the statements of the body, then the result is written into
-the destination `dest` (a local of the caller, below the locals of the function). -/
-partial def Elab.elabFnBody (sc : Scope) (out : MTy) (dest : Term) (ref : Syntax) :
+/-- The body of a kernel function as a statement: the statements of the body, then the results are written into
+the destinations `dests` (locals of the caller, below the locals of the function). One result is assigned from its
+expression; several (`return (e₁, e₂, …)`) are computed into locals of their own first and then assigned in order,
+so that a destination that is also an argument does not change a later result. -/
+partial def Elab.elabFnBody (sc : Scope) (outs : Array MTy) (dests : Array Term) (ref : Syntax) :
     List (TSyntax `kstmt) → KM Term
   | [] => Macro.throwErrorAt ref "the implementation must end with 'return e'"
   | s :: rest =>
     match s with
+    | `(kstmt| return ($e, $es,*)) => do
+      unless rest.isEmpty do Macro.throwErrorAt s "'return' must be the last statement"
+      let es := #[e] ++ es.getElems
+      unless es.size == outs.size do
+        Macro.throwErrorAt s s!"the function has {outs.size} result(s), this returns {es.size}"
+      let k := es.size
+      let mut sc' := sc
+      let mut vals : Array Term := #[]
+      for (e, τ) in es.zip outs do
+        vals := vals.push (← elabChecked sc' e τ)
+        sc' := { sc' with locals := sc'.locals.push (Name.mkSimple s!"_ret{vals.size}", τ, false),
+                          localIds := sc'.localIds.push 0 }
+      let mut asg : Term ← `(NumLean.KernelLang.Stmt.skip)
+      for j in [0:k] do
+        let a ← `(NumLean.KernelLang.Stmt.assign $(← thereN sc'.locals.size dests[k - 1 - j]!)
+          (NumLean.KernelLang.Expr.var $(← varTerm j)))
+        asg ← if j == 0 then pure a else `(NumLean.KernelLang.Stmt.seq $a $asg)
+      let mut out := asg
+      for j in [0:k] do
+        out ← `(NumLean.KernelLang.Stmt.letMut $(vals[k - 1 - j]!) $out)
+      return out
     | `(kstmt| return $e) => do
       unless rest.isEmpty do Macro.throwErrorAt s "'return' must be the last statement"
-      `(NumLean.KernelLang.Stmt.assign $(← thereN sc.locals.size dest) $(← elabChecked sc e out))
+      unless outs.size == 1 do
+        Macro.throwErrorAt s s!"the function has {outs.size} results: return them as a tuple, return (e₁, …)"
+      `(NumLean.KernelLang.Stmt.assign $(← thereN sc.locals.size dests[0]!) $(← elabChecked sc e outs[0]!))
     | `(kstmt| kcall% $r:ident := $f:ident($as,*)) => do
       let (sc', call) ← elabCall sc r f as.getElems
       `(NumLean.KernelLang.Stmt.letMut (NumLean.KernelLang.Expr.zeroOf _)
-          (NumLean.KernelLang.Stmt.seq $call $(← elabFnBody sc' out dest s rest)))
+          (NumLean.KernelLang.Stmt.seq $call $(← elabFnBody sc' outs dests s rest)))
+    | `(kstmt| kproc% ($rs,*) := $f:ident[$bs,*]($as,*)) => do
+      let (sc', call) ← elabProcCall sc rs.getElems f bs.getElems as.getElems
+      declareN rs.getElems.size (← `(NumLean.KernelLang.Stmt.seq $call $(← elabFnBody sc' outs dests s rest)))
     | `(kstmt| let mut $x:ident $[: $ty?]? := $e) => do
       let (sc', e') ← elabLet sc x ty? e
-      `(NumLean.KernelLang.Stmt.letMut $e' $(← elabFnBody sc' out dest s rest))
+      `(NumLean.KernelLang.Stmt.letMut $e' $(← elabFnBody sc' outs dests s rest))
     | `(kstmt| let $x:ident $[: $ty?]? := $e) => do
       let (sc', e') ← elabLet sc x ty? e false
-      `(NumLean.KernelLang.Stmt.letMut $e' $(← elabFnBody sc' out dest s rest))
-    | _ => do `(NumLean.KernelLang.Stmt.seq $(← elabStmt sc s) $(← elabFnBody sc out dest s rest))
+      `(NumLean.KernelLang.Stmt.letMut $e' $(← elabFnBody sc' outs dests s rest))
+    | _ => do `(NumLean.KernelLang.Stmt.seq $(← elabStmt sc s) $(← elabFnBody sc outs dests s rest))
+
+/-- The term `t` of a bracket `[t]` in the syntax `s`: the node after the atom `[` (in `s` or a child of it). -/
+partial def Elab.bracketTerm? (s : Syntax) : Option Syntax :=
+  let args := s.getArgs
+  match args.findIdx? (fun a => a.isAtom && a.getAtomVal == "[") with
+  | some i => args[i + 1]?
+  | none => args.findSome? Elab.bracketTerm?
+
+/-- `t.tail.….tail.head` with `i` tails: the variable number `i` of a `VarList`. -/
+def Elab.varListAt (t : Term) (i : Nat) : MacroM Term := do
+  let mut out := t
+  for _ in [0:i] do out ← `(($out).tail)
+  `(($out).head)
+
+/-- `t.2.….2.1` with `i` seconds: the entry number `i` of a nested tuple (`Env`, `Bufs`). -/
+def Elab.tupleAt (t : Term) (i : Nat) : MacroM Term := do
+  let mut out := t
+  for _ in [0:i] do out ← `(($out).2)
+  `(($out).1)
 
 open Elab in
-/-- The definition that `kernel_fn` declares. -/
+/-- The definition that `kernel_fn` declares: a `KFun` (arguments and one result), or a `KProc` when the header has
+buffer arguments or the result is a tuple. -/
 def expandKernelFn (stx : Syntax) : KM Syntax :=
   match stx with
-  | `($[$doc?:docComment]? kernel_fn $name:ident $sbs:kfnStatic* $ps:kparam* : $out where
+  | `($[$doc?:docComment]? kernel_fn $name:ident $sbs:kfnStatic* $[$kbs?:kfnBufs]? $ps:kparam* : $ret:kfnRet where
       $f1:kfnField $spec:term
       $f2:kfnField $body:kseq
       $f3:kfnField $proof:term) => do
@@ -267,14 +315,34 @@ def expandKernelFn (stx : Syntax) : KM Syntax :=
     let bs : Array (TSyntax ``Lean.Parser.Term.bracketedBinder) ← sbs.mapM fun b =>
       match b with
       | `(kfnStatic| {$xs* : $ty}) => `(bracketedBinder| {$xs* : $ty})
-      | `(kfnStatic| [$ty]) => `(bracketedBinder| [$ty])
-      | _ => Macro.throwUnsupported
+      | _ =>
+        -- an instance `[t]` (not matched by a quotation: `[$t]` would read as a list of buffers)
+        match Elab.bracketTerm? b with
+        | some t => `(bracketedBinder| [$(⟨t⟩)])
+        | none => Macro.throwUnsupported
     let fieldName (f : TSyntax ``kfnField) : MacroM Name :=
       match f with
       | `(kfnField| $x:ident :=) => pure x.getId
       | _ => Macro.throwUnsupported
     unless (← fieldName f1) == `spec && (← fieldName f2) == `impl && (← fieldName f3) == `correct do
       Macro.throwErrorAt stx "the fields of a kernel function are 'spec', 'impl' and 'correct', in this order"
+    -- the buffer arguments
+    let mut bufArgs : Array (Ident × MTy) := #[]
+    if let some kbs := kbs? then
+      match kbs with
+      | `(kfnBufs| [$items,*]) =>
+        for b in items.getElems do
+          match b with
+          | `(kbuf| $x:ident $[: $ty?]?) =>
+            let τ ← match ty? with
+              | some ty => parseTy ty
+              | none => pure MTy.real
+            match τ with
+            | .real | .vec _ | .mat _ _ | .int | .uint _ => pure ()
+            | τ => Macro.throwErrorAt b s!"a buffer of {tyName τ} is not supported"
+            bufArgs := bufArgs.push (x, τ)
+          | _ => Macro.throwErrorAt b "a buffer argument of a kernel function is 'u' or 'u : ty'"
+      | _ => Macro.throwUnsupported
     let mut args : Array (Ident × MTy) := #[]
     for p in ps do
       match p with
@@ -282,33 +350,72 @@ def expandKernelFn (stx : Syntax) : KM Syntax :=
         let τ ← parseTy ty
         for x in xs do args := args.push (x, τ)
       | _ => Macro.throwUnsupported
-    let outTy ← parseTy out
+    let outs : Array MTy ← match ret with
+      | `(kfnRet| ($t, $ts,*)) => (#[t] ++ ts.getElems).mapM fun t => parseTy t
+      | `(kfnRet| $t:kty) => do pure #[← parseTy t]
+      | _ => Macro.throwUnsupported
+    let isProc := !bufArgs.isEmpty || outs.size != 1
     let tys ← args.mapM fun (_, τ) => tyTerm τ
-    -- the tuple of the arguments and the destination are hygienic: an argument may be named `xs` or `d`
+    let btys ← bufArgs.mapM fun (_, τ) => tyTerm τ
+    let otys ← outs.mapM fun τ => tyTerm τ
+    -- the tuples are hygienic: an argument may be named `xs`, `bs`, `ds` or `d`
     let xs := mkIdent (← MonadQuotation.addMacroScope `xs)
+    let bsI := mkIdent (← MonadQuotation.addMacroScope `bs)
+    let ds := mkIdent (← MonadQuotation.addMacroScope `ds)
     let d := mkIdent (← MonadQuotation.addMacroScope `d)
-    -- argument number `i` of the nested tuple `xs`
-    let proj (i : Nat) : MacroM Term := do
-      let mut t : Term ← `($xs)
-      for _ in [0:i] do t ← `(($t).2)
-      `(($t).1)
-    -- in the implementation the arguments are locals of the caller
+    -- in the implementation the arguments are locals of the caller, and the buffers buffers of its signature
     let mut sc : Scope := {}
     for (x, τ) in args do
       sc := { sc with fnArgs := sc.fnArgs.push (x.getId, ← `($x), τ) }
+    for (u, τ) in bufArgs do
+      sc := { sc with bufs := sc.bufs.push (u.getId, τ), bufTerms := sc.bufTerms.push (← `($u)) }
     let body ← anfSeq body
-    let implBody ← elabFnBody sc outTy d body (seqItems body).toList
+    let dests : Array Term ← if isProc then (Array.range outs.size).mapM fun i => varListAt ds i else pure #[← `($d)]
+    let implBody ← elabFnBody sc outs dests body (seqItems body).toList
     let mut impl : Term := implBody
     let mut specT : Term := spec
+    -- the specification of a procedure is the tuple of its results, ending in `()`
+    if isProc then
+      let R := mkIdent `R
+      let mut prodT : Term ← `(NumLean.KernelLang.Ty.denote $R $(otys.back!))
+      for t in otys.pop.reverse do
+        prodT ← `(NumLean.KernelLang.Ty.denote $R $t × $prodT)
+      let p := mkIdent (← MonadQuotation.addMacroScope `p)
+      let mut res : Term ← `(())
+      for j in [0:outs.size] do
+        let k := outs.size - 1 - j
+        let mut proj : Term ← `($p)
+        for _ in [0:k] do proj ← `(($proj).2)
+        if k + 1 < outs.size then proj ← `(($proj).1)
+        res ← `(($proj, $res))
+      specT ← `(let $p : $prodT := $specT; $res)
+    -- the specification at the arguments, before they are read off the tuples
+    let specAt := specT
     for ((x, _), i) in args.zipIdx.reverse do
-      impl ← `(let $x := $(← proj i); $impl)
-      specT ← `(let $x := $(← proj i); $specT)
+      if isProc then
+        impl ← `(let $x := $(← varListAt xs i); $impl)
+      else
+        impl ← `(let $x := $(← tupleAt xs i); $impl)
+      specT ← `(let $x := $(← tupleAt xs i); $specT)
+    let bv := mkIdent (← MonadQuotation.addMacroScope `bv)
+    for ((u, _), i) in bufArgs.zipIdx.reverse do
+      impl ← `(let $u := $(← varListAt bsI i); $impl)
+      specT ← `(let $u := $(← tupleAt bv i); $specT)
     let nameStr : Term := Syntax.mkStrLit name.getId.toString
-    let defn ← `($[$doc?:docComment]? def $name $bs* : NumLean.KernelLang.KFun [$tys,*] $(← tyTerm outTy) :=
-        { name := $nameStr
-          spec := fun $xs => $specT
-          impl := fun $xs $d => $impl
-          correct := $proof })
+    let defnProc ← `($[$doc?:docComment]? def $name $bs* :
+        NumLean.KernelLang.KProc [$btys,*] [$tys,*] [$otys,*] :=
+      { name := $nameStr
+        spec := fun {$(mkIdent `R) : Type} [NumLean.ROps $(mkIdent `R)]
+          {$(mkIdent `Rt) : {r : NumLean.Tensor.Rank} → NumLean.Tensor.Shape r → Type}
+          [NumLean.SmallTensorOps $(mkIdent `R) $(mkIdent `Rt)] $bv $xs => $specT
+        impl := fun $bsI $xs $ds => $impl
+        correct := $proof })
+    let defnFn ← `($[$doc?:docComment]? def $name $bs* : NumLean.KernelLang.KFun [$tys,*] $(otys[0]!) :=
+      { name := $nameStr
+        spec := fun $xs => $specT
+        impl := fun $xs $d => $impl
+        correct := $proof })
+    let defn := if isProc then defnProc else defnFn
     -- the specification at a tuple of arguments, for `simp only [kernel_eval]` (the model is named `R`, as in
     -- the field `spec`, so that the specification may name it). The tuple is not indexed: its type
     -- `Ty.denote R τ × …` is a reducible match, which `simp` keys as the matcher in the lemma but reduces in the
@@ -318,7 +425,12 @@ def expandKernelFn (stx : Syntax) : KM Syntax :=
     let mut tuple : Term ← `(())
     for (x, _) in args.reverse do
       tuple ← `(($x, $tuple))
+    let mut btuple : Term ← `(())
+    for (u, _) in bufArgs.reverse do
+      btuple ← `(($u, $btuple))
     let mut argBs : Array (TSyntax ``Lean.Parser.Term.bracketedBinder) := #[]
+    for ((u, _), ty) in bufArgs.zip btys do
+      argBs := argBs.push (← `(bracketedBinder| ($u : NumLean.KernelLang.BufView $R $ty)))
     for ((x, _), ty) in args.zip tys do
       argBs := argBs.push (← `(bracketedBinder| ($x : NumLean.KernelLang.Ty.denote $R $ty)))
     -- an argument or a static binder named `R` or `Rt` would shadow the model in the statement (or be shadowed by
@@ -326,16 +438,24 @@ def expandKernelFn (stx : Syntax) : KM Syntax :=
     let isModelName (n : Name) : Bool := n == `R || n == `Rt
     let staticNamesModel := bs.any fun b =>
       (b.raw.find? fun s => s.isIdent && isModelName s.getId.eraseMacroScopes).isSome
-    if args.any (fun (x, _) => isModelName x.getId) || staticNamesModel then
+    if args.any (fun (x, _) => isModelName x.getId) || bufArgs.any (fun (u, _) => isModelName u.getId) ||
+        staticNamesModel then
       return mkNullNode #[defn]
     let applyName := mkIdentFrom name (name.getId ++ `spec_apply)
-    let outT ← tyTerm outTy
-    let thm ← `(command|
+    let thmProc ← `(command|
         @[kernel_eval] theorem $applyName $bs* {$R : Type} [NumLean.ROps $R]
         {$Rt : {r : NumLean.Tensor.Rank} → NumLean.Tensor.Shape r → Type} [NumLean.SmallTensorOps $R $Rt]
         $argBs* :
-          ($name).spec (R := $R) (no_index $tuple) = ($spec : NumLean.KernelLang.Ty.denote $R $outT) :=
+          ($name).spec (R := $R) (no_index $btuple) (no_index $tuple) =
+            ($specAt : NumLean.KernelLang.Env $R [$otys,*]) :=
         rfl)
+    let thmFn ← `(command|
+        @[kernel_eval] theorem $applyName $bs* {$R : Type} [NumLean.ROps $R]
+        {$Rt : {r : NumLean.Tensor.Rank} → NumLean.Tensor.Shape r → Type} [NumLean.SmallTensorOps $R $Rt]
+        $argBs* :
+          ($name).spec (R := $R) (no_index $tuple) = ($spec : NumLean.KernelLang.Ty.denote $R $(otys[0]!)) :=
+        rfl)
+    let thm := if isProc then thmProc else thmFn
     return mkNullNode #[defn, thm]
   | _ => Macro.throwUnsupported
 
@@ -351,61 +471,94 @@ partial def Elab.callHeads (stx : Syntax) (acc : Array Ident := #[]) : Array Ide
   | _ => acc
 
 open Lean.Elab Lean.Elab.Term Lean.Meta in
-/-- The functions that the kernel notation of `stx` calls and that are Lean values in scope: for `f : Prim args
-ret` or `f : KFun args ret`, whether it is a primitive, and the kind of `ret` (the dimensions are left as holes:
-Lean finds them when it elaborates the IR). Names that are not such values are left out (the macro reports them). -/
-def Elab.fnTable (stx : Syntax) : TermElabM (Array (Name × Bool × Elab.MTy × Term) × Array (Name × Name)) := do
-  let mut out : Array (Name × Bool × Elab.MTy × Term) := #[]
-  let mut decls : Array (Name × Name) := #[]
+/-- The kind of a kernel type `τ : Ty` (the dimensions are left as holes: Lean finds them when it elaborates the
+IR); `none` for a type the notation does not name. -/
+def Elab.tyKind (τ : Lean.Expr) : MetaM (Option Elab.MTy) := do
   let hole : Term ← `(_)
+  let ret ← whnf τ
+  match ret.getAppFn.constName? with
+  | some ``NumLean.KernelLang.Ty.real => pure (some .real)
+  | some ``NumLean.KernelLang.Ty.int => pure (some .int)
+  | some ``NumLean.KernelLang.Ty.bool => pure (some .bool)
+  | some ``NumLean.KernelLang.Ty.iarr => do
+    let sh ← whnf ret.appArg!
+    match sh.getAppFn.constName? with
+    | some ``NumLean.HTuple.leaf => pure (some (.ivec hole))
+    | _ => pure none
+  | some ``NumLean.KernelLang.Ty.uint => do
+    let b ← whnf ret.appArg!
+    if b.isConstOf ``Bool.true then pure (some (.uint true))
+    else if b.isConstOf ``Bool.false then pure (some (.uint false))
+    else pure none
+  | some ``NumLean.KernelLang.Ty.arr => do
+    let sh ← whnf ret.appArg!
+    match sh.getAppFn.constName? with
+    | some ``NumLean.HTuple.leaf => pure (some (.vec hole))
+    | some ``NumLean.HTuple.prod => pure (some (.mat hole hole))
+    | _ => pure none
+  | _ => pure none
+
+open Lean.Elab Lean.Elab.Term Lean.Meta in
+/-- The elements of a list of types `ts : List Ty`, when its spine reduces to `[]` and `::`. -/
+partial def Elab.tyList? (ts : Lean.Expr) : MetaM (Option (Array Lean.Expr)) := do
+  let ts ← whnf ts
+  if ts.isAppOfArity ``List.nil 1 then return some #[]
+  if ts.isAppOfArity ``List.cons 3 then
+    let some rest ← Elab.tyList? ts.appArg! | return none
+    return some (#[ts.appFn!.appArg!] ++ rest)
+  return none
+
+/-- What `Elab.fnTable` finds: the functions and primitives (`KInfo.fns`), their declarations (`KInfo.fnDecls`)
+and the kernel procedures (`KInfo.procs`). -/
+structure Elab.FnTable where
+  fns : Array (Name × Bool × Elab.MTy × Term) := #[]
+  decls : Array (Name × Name) := #[]
+  procs : Array (Name × Nat × Array Elab.MTy × Term) := #[]
+
+open Lean.Elab Lean.Elab.Term Lean.Meta in
+/-- The functions that the kernel notation of `stx` calls and that are Lean values in scope: for `f : Prim args
+ret` or `f : KFun args ret`, whether it is a primitive, and the kind of `ret`; for `f : KProc bufs args rets`
+(`IR/KProc.lean`), the number of buffers and the kinds of the results. Names that are not such values are left
+out (the macro reports them). -/
+def Elab.fnTable (stx : Syntax) : TermElabM Elab.FnTable := do
+  let mut out : Elab.FnTable := {}
   for f in Elab.callHeads stx do
-    if out.any (·.1 == f.getId) then continue
+    if out.fns.any (·.1 == f.getId) || out.procs.any (·.1 == f.getId) then continue
     if let .str .anonymous fn := f.getId then
       if Elab.builtinNames.contains fn then continue
     -- the name as written, then in the library namespace
     let lib : Ident := mkIdentFrom f (`NumLean.KernelLang.KFun ++ f.getId)
-    let look (g : Ident) : TermElabM (Option (Bool × Elab.MTy × Option Name)) := do
+    let look (g : Ident) : TermElabM (Option (Sum (Bool × Elab.MTy) (Nat × Array Elab.MTy) × Option Name)) := do
       try
         -- a lookup only: it must leave no information for the editor (the name as written may be another Lean
         -- function, such as NumLean's `transpose`, and go-to-definition would lead there)
         withoutModifyingState <| withEnableInfoTree false do
           let e ← elabTerm g none
           let t ← whnf (← instantiateMVars (← inferType e))
+          let decl := e.getAppFn.constName?
+          if t.getAppFn.isConstOf ``NumLean.KernelLang.KProc then
+            let some bufs ← Elab.tyList? t.getAppArgs[0]! | return none
+            let some rets ← Elab.tyList? t.getAppArgs[2]! | return none
+            let mut ks : Array Elab.MTy := #[]
+            for r in rets do
+              let some k ← Elab.tyKind r | return none
+              ks := ks.push k
+            return some (.inr (bufs.size, ks), decl)
           let isPrim := t.getAppFn.isConstOf ``NumLean.KernelLang.Prim
-          if !(isPrim || t.getAppFn.isConstOf ``NumLean.KernelLang.KFun) then pure none
-          else
-            let ret ← whnf t.getAppArgs[1]!
-            let kind : Option Elab.MTy ← match ret.getAppFn.constName? with
-              | some ``NumLean.KernelLang.Ty.real => pure (some .real)
-              | some ``NumLean.KernelLang.Ty.int => pure (some .int)
-              | some ``NumLean.KernelLang.Ty.bool => pure (some .bool)
-              | some ``NumLean.KernelLang.Ty.iarr => do
-                let sh ← whnf ret.appArg!
-                match sh.getAppFn.constName? with
-                | some ``NumLean.HTuple.leaf => pure (some (.ivec hole))
-                | _ => pure none
-              | some ``NumLean.KernelLang.Ty.uint => do
-                let b ← whnf ret.appArg!
-                if b.isConstOf ``Bool.true then pure (some (.uint true))
-                else if b.isConstOf ``Bool.false then pure (some (.uint false))
-                else pure none
-              | some ``NumLean.KernelLang.Ty.arr => do
-                let sh ← whnf ret.appArg!
-                match sh.getAppFn.constName? with
-                | some ``NumLean.HTuple.leaf => pure (some (.vec hole))
-                | some ``NumLean.HTuple.prod => pure (some (.mat hole hole))
-                | _ => pure none
-              | _ => pure none
-            pure (kind.map fun k => (isPrim, k, e.getAppFn.constName?))
+          if !(isPrim || t.getAppFn.isConstOf ``NumLean.KernelLang.KFun) then return none
+          let some kind ← Elab.tyKind t.getAppArgs[1]! | return none
+          return some (.inl (isPrim, kind), decl)
       catch _ => pure none
     let mut r := (← look f).map fun x => (x, (f : Term))
     if r.isNone then r := (← look lib).map fun x => (x, (lib : Term))
     let lib2 : Ident := mkIdentFrom f (`NumLean.KernelLang.Lib ++ f.getId)
     if r.isNone then r := (← look lib2).map fun x => (x, (lib2 : Term))
-    if let some ((isPrim, k, decl?), callee) := r then
-      out := out.push (f.getId, isPrim, k, callee)
-      if let some decl := decl? then decls := decls.push (f.getId, decl)
-  return (out, decls)
+    if let some ((what, decl?), callee) := r then
+      match what with
+      | .inl (isPrim, k) => out := { out with fns := out.fns.push (f.getId, isPrim, k, callee) }
+      | .inr (nb, ks) => out := { out with procs := out.procs.push (f.getId, nb, ks, callee) }
+      if let some decl := decl? then out := { out with decls := out.decls.push (f.getId, decl) }
+  return out
 
 open Lean.Elab Lean.Elab.Term Lean.Meta in
 /-- The display type of a kernel type. -/

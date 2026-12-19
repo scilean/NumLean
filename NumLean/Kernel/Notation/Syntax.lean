@@ -11,6 +11,7 @@ public import NumLean.Kernel.IR.Index
 public import NumLean.Kernel.IR.Builtin
 public import NumLean.Kernel.IR.KFun
 public import NumLean.Kernel.IR.KernelEvalLemmas
+public import NumLean.Kernel.IR.KProcLemmas
 public import NumLean.Kernel.Lib.UInt
 public import NumLean.Kernel.Lib.IVec
 
@@ -193,12 +194,20 @@ syntax "for " ident noWs "@" noWs "(" ident ", " ident ")" " in " ident noWs "["
 syntax "for " "(" ident,+ ")" " in " &"grid" noWs "[" kexpr,+ "]" noWs "(" kexpr,+ ")" " do " kseq : kstmt
 syntax "if " kexpr " then " kseq (" else " kseq)? : kstmt
 syntax "return " kexpr : kstmt
+/-- The results of a kernel function with several results (`kernel_fn f … : (real[m], real[m])`). -/
+syntax "return " "(" kexpr ", " kexpr,+ ")" : kstmt
+/-- The results of a call of a kernel function with several results, as new locals. -/
+syntax "let " "(" ident,+ ")" " := " kexpr : kstmt
 /-- The end of a step of a work-group program (`kernel%`): the stores to shared arrays issued since the last
 `syncgroup` take effect, for all work items together. -/
 syntax (name := ksync) "syncgroup" : kstmt
 /-- Internal: the call of a kernel function with locals as arguments, declaring the local that gets the result.
 The front end rewrites every call of a kernel function into this form. -/
 syntax "kcall% " ident " := " ident "(" ident,* ")" : kstmt
+/-- Internal: the call of a kernel procedure (`KProc`: buffer arguments, several results) with buffers of the caller
+and locals as arguments, declaring the locals that get the results. The front end rewrites every call of a kernel
+procedure into this form. -/
+syntax "kproc% " "(" ident,* ")" " := " ident "[" ident,* "]" "(" ident,* ")" : kstmt
 
 syntax kparam := "(" ident+ " : " kty ")"
 syntax kbuf := ident (noWs "[" ident,+ "]")? (" : " kty)?
@@ -271,10 +280,16 @@ specification at its arguments, for `simp only [kernel_eval]` after `vcgen`), in
 in `spec`. With an argument or a static binder named `R` or `Rt` (it would clash with the model), it does not. -/
 
 syntax kfnField := ident " := "
-syntax kfnStatic := ("{" ident+ " : " term "}") <|> ("[" term "]")
+/-- The buffer arguments of a kernel function: `[u, v : real[3]]` (reals unless a type is given). -/
+syntax kfnBufs := "[" kbuf,* "]"
+/-- A static parameter of a kernel function: `{n : Nat}` or an instance `[NeZero n]`; a bracket that reads as a
+list of buffers (`[u]`, `[u, v : int]`) is the buffer arguments. -/
+syntax kfnStatic := ("{" ident+ " : " term "}") <|> (notFollowedBy(atomic(kfnBufs)) "[" term "]")
+/-- The result type of a kernel function: one type, or a tuple `(real[m], real[m])` of several results. -/
+syntax kfnRet := kty <|> ("(" kty ", " kty,+ ")")
 /-- A kernel function: its specification, its implementation in the kernel notation, and the proof that they
 agree. -/
-syntax (name := kernelFn) (docComment)? "kernel_fn " ident kfnStatic* kparam* " : " kty " where"
+syntax (name := kernelFn) (docComment)? "kernel_fn " ident kfnStatic* (kfnBufs)? kparam* " : " kfnRet " where"
   ppLine withPosition(kfnField term) ppLine withPosition(kfnField kseq) ppLine withPosition(kfnField term) : command
 
 /-! ### Relations as inputs

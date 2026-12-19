@@ -30,8 +30,8 @@ open NumLean.Tensor
 open Lean
 open Lean.Elab Lean.Elab.Command in
 @[command_elab kernelFn] meta def elabKernelFn : CommandElab := fun stx => do
-  let (fns, decls) ← liftTermElabM (Elab.fnTable stx)
-  let (cmd, info) ← liftMacroM ((expandKernelFn stx).run { fns := fns, fnDecls := decls })
+  let tbl ← liftTermElabM (Elab.fnTable stx)
+  let (cmd, info) ← liftMacroM ((expandKernelFn stx).run { fns := tbl.fns, fnDecls := tbl.decls, procs := tbl.procs })
   elabCommand cmd
   -- the names of functions and core operations in the implementation refer to their definitions (the variables
   -- of the implementation have no editor information yet)
@@ -42,8 +42,8 @@ open Lean.Elab Lean.Elab.Command in
 open Lean.Elab Lean.Elab.Term in
 /-- The elaborator of `kernel%`: the IR term from `expandKernel`, and the info nodes for the editor. -/
 @[term_elab kernelTerm] meta def elabKernel : TermElab := fun stx expected? => do
-  let (fns, decls) ← Elab.fnTable stx
-  let (t, info) ← liftMacroM ((expandKernel stx).run { fns := fns, fnDecls := decls })
+  let tbl ← Elab.fnTable stx
+  let (t, info) ← liftMacroM ((expandKernel stx).run { fns := tbl.fns, fnDecls := tbl.decls, procs := tbl.procs })
   let e ← elabTerm t expected?
   -- the editor support must never make a kernel fail
   try Elab.addKernelInfo info catch _ => pure ()
@@ -52,8 +52,8 @@ open Lean.Elab Lean.Elab.Term in
 open Lean.Elab Lean.Elab.Term in
 /-- The elaborator of `kernel%`: the IR term from `expandWorkgroup`, and the info nodes for the editor. -/
 @[term_elab workgroupTerm] meta def elabWorkgroup : TermElab := fun stx expected? => do
-  let (fns, decls) ← Elab.fnTable stx
-  let (t, info) ← liftMacroM ((expandWorkgroup stx).run { fns := fns, fnDecls := decls })
+  let tbl ← Elab.fnTable stx
+  let (t, info) ← liftMacroM ((expandWorkgroup stx).run { fns := tbl.fns, fnDecls := tbl.decls, procs := tbl.procs })
   let e ← elabTerm t expected?
   try Elab.addKernelInfo info catch _ => pure ()
   return e

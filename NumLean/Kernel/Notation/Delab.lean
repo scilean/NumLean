@@ -289,6 +289,75 @@ def initCall? (sc' : Scope) (call : Lean.Expr) : MetaM (Option (TSyntax `kexpr))
   if (tupleItems xs).any (fun x => varIdx? x == some 0) then return none
   callExpr sc' f xs
 
+/-- The items of a list of variables `VarList.cons a (VarList.cons b VarList.nil)`. -/
+partial def varListItems (e : Lean.Expr) : Array Lean.Expr :=
+  match e.getAppFnArgs with
+  | (``VarList.cons, #[_, _, _, v, vs]) => #[v] ++ varListItems vs
+  | _ => #[]
+
+/-- The call `f(b₀, x₁, …)` of a kernel procedure (`KProc`) that initialises the `d` innermost locals of `sc'`
+(declared by the `d` declarations around it): `f`, its arguments and the number of results, when the destinations
+are those locals in order and no argument reads them (then their initial values are never read). -/
+def procInit? (sc' : Scope) (d : Nat) (call : Lean.Expr) : MetaM (Option (TSyntax `kexpr)) := do
+  let (``KProc.impl, #[_, _, _, f, _, _, bs, xs, ds]) := call.getAppFnArgs | return none
+  let ds := varListItems ds
+  unless ds.size == d && (ds.zipIdx.all fun (v, j) => varIdx? v == some (d - 1 - j)) do return none
+  let xs := varListItems xs
+  if xs.any (fun x => (varIdx? x).any (· < d)) then return none
+  let mut as : Array (TSyntax `kexpr) := #[]
+  for b in varListItems bs do
+    match posName "b" b with
+    | some n => as := as.push (← `(kexpr| $n:ident))
+    | none => return none
+  for x in xs do
+    match localName sc' x with
+    | some n => as := as.push (← `(kexpr| $n:ident))
+    | none => return none
+  let fn ← fnIdent f
+  return some (← `(kexpr| $fn:ident($as,*)))
+
+/-- The `d` declarations `let mut _ := zeroOf _` at the head of `s` (of statements, or of a body with `isBody`),
+and what is inside them. -/
+def peelZeroDecls (s : Lean.Expr) (isBody : Bool) : Nat → Option Lean.Expr
+  | 0 => some s
+  | d + 1 =>
+    let rest? := if isBody then
+        match s.getAppFnArgs with
+        | (``Body.letMut, #[_, _, _, _, e, rest]) => if e.isAppOf ``Expr.zeroOf then some rest else none
+        | _ => none
+      else
+        match s.getAppFnArgs with
+        | (``Stmt.letMut, #[_, _, _, e, rest]) => if e.isAppOf ``Expr.zeroOf then some rest else none
+        | _ => none
+    rest?.bind (peelZeroDecls · isBody d)
+
+/-- A call of a kernel procedure with `d ≥ 1` results at the head of `s`, the declarations of the results and the
+call (`kproc%` of the front end): the names of the new locals, the call, and the statements after it. -/
+def procDecl? (sc : Scope) (s : Lean.Expr) (isBody : Bool) :
+    MetaM (Option (Array Ident × TSyntax `kexpr × Lean.Expr × Scope)) := do
+  for d in [1:9] do
+    let some inner := peelZeroDecls s isBody d | return none
+    let sc' := (List.range d).foldl (fun sc _ => sc.push) sc
+    let parts := if isBody then
+        match inner.getAppFnArgs with
+        | (``Body.seq, #[_, _, _, call, rest]) => some (call, rest)
+        | _ => none
+      else
+        match inner.getAppFnArgs with
+        | (``Stmt.seq, #[_, _, call, rest]) => some (call, rest)
+        | _ => none
+    if let some (call, rest) := parts then
+      if let some c ← procInit? sc' d call then
+        let names := (List.range d).toArray.map fun j =>
+          newLocal ((List.range j).foldl (fun sc _ => sc.push) sc)
+        return some (names, c, rest, sc')
+  return none
+
+/-- The declaration of the results of a procedure call, `let x := f(…)` or `let (x, y) := f(…)`. -/
+def procLet (names : Array Ident) (c : TSyntax `kexpr) : MetaM (TSyntax `kstmt) :=
+  if h : names.size = 1 then `(kstmt| let $(names[0]) := $c)
+  else `(kstmt| let ($names,*) := $c)
+
 mutual
 
 /-- The statements of `s` in the kernel notation. -/
@@ -313,6 +382,8 @@ partial def stmts (sc : Scope) (s : Lean.Expr) : MetaM (Array (TSyntax `kstmt)) 
     | some x => return #[← `(kstmt| $x:ident[$(← expr sc i)] := $(← expr sc e))]
     | none => fallback
   | (``Stmt.letMut, #[_, _, _, e, rest]) =>
+    if let some (names, c, rest', sc') ← procDecl? sc s false then
+      return #[← procLet names c] ++ (← stmts sc' rest')
     let sc' := sc.push
     let x := newLocal sc
     -- a call of a kernel function: `let x := 0; f.impl xs x; rest`
@@ -350,6 +421,8 @@ partial def body (sc : Scope) (b : Lean.Expr) : MetaM (Array (TSyntax `kstmt)) :
   | (``Body.ret, #[_, _, _, e]) => return #[← `(kstmt| return $(← expr sc e))]
   | (``Body.seq, #[_, _, _, s, rest]) => return (← stmts sc s) ++ (← body sc rest)
   | (``Body.letMut, #[_, _, _, _, e, rest]) =>
+    if let some (names, c, rest', sc') ← procDecl? sc b true then
+      return #[← procLet names c] ++ (← body sc' rest')
     let sc' := sc.push
     let x := newLocal sc
     match rest.getAppFnArgs with
