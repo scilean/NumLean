@@ -138,11 +138,46 @@ def addUnsafeFunction (name raw : Name) (type : Lean.Expr) (sym : Option String)
   if let some sym := sym then setEnv (← ofExcept (exportAttr.setParam (← getEnv) name (Name.mkSimple sym)))
   compileDecls #[name]
 
+/-- **Whether code evaluated by this module may run the constant `c`**: `c` is of this module, or of a module imported
+with `meta import` (or with all its code), or `meta`. A definition of a module imported without `meta import` is not:
+its code is there for programs only (`Lean.getIRPhases` is `runtime`), and code that the interpreter runs at
+elaboration may not refer to it (`Invalid meta definition …, 'f' is not accessible here`). -/
+def interpHasCode (env : Environment) (c : Name) : Bool :=
+  (env.getModuleIdxFor? c).isNone || getIRPhases env c != .runtime
+
+/-- **The kernel term `k` with the definitions that the interpreter may not run written out** (`interpHasCode`): a
+definition of a module imported without `meta import` (such as a kernel function, a `kernel_fn` of a package, that the
+kernel calls) is replaced by its body, and so is a definition of this module whose body leads to one; matchers and
+auxiliary recursors are kept. The interpreter that evaluates the kernel then runs it (otherwise: `Could not find native
+implementation of external declaration 'f'`, or `'f' is not accessible here`), and the term is the same kernel. A
+definition whose body is not exposed is kept, and the attribute reports it as before. -/
+def inlineUncompiled (k : Lean.Expr) : MetaM Lean.Expr := do
+  let env ← getEnv
+  let cache ← IO.mkRef ({} : NameMap Bool)
+  -- whether `c` is written out; `false` while `c` is looked at, so a recursive definition stops
+  let rec needs (fuel : Nat) (c : Name) : MetaM Bool := do
+    if let some b := (← cache.get).find? c then return b
+    cache.modify (·.insert c false)
+    let some (.defnInfo d) := env.find? c | return false
+    if (← Meta.isMatcher c) || isAuxRecursor env c || isNoConfusion env c then return false
+    let b ← match fuel, interpHasCode env c, env.getModuleIdxFor? c with
+      | _, false, _ => pure true
+      | fuel + 1, true, none => d.value.getUsedConstants.anyM (needs fuel)
+      | _, _, _ => pure false
+    cache.modify (·.insert c b)
+    return b
+  Meta.transform k (pre := fun e => do
+    let .const c us := e.getAppFn | return .continue
+    unless ← needs 64 c do return .continue
+    let some (.defnInfo d) := env.find? c | return .continue
+    return .visit ((d.value.instantiateLevelParams d.levelParams us).beta e.getAppArgs))
+
 /-- **Compile the closed kernel `k` at `p` for the target `t` with the module**, under the name `base`, and register it
 (see the module documentation). Nothing when the module or an import registered the text. Returns whether it was
-added. -/
+added. The definitions that the interpreter has no code of are written out first (`inlineUncompiled`). -/
 def registerEntry (base : Name) (k : Lean.Expr) (p : PrecInfo) (t : String := "") : MetaM Bool := do
   if k.hasFVar || k.hasMVar then throwError "kernel_precompile: the kernel is not closed:{indentExpr k}"
+  let kIn ← inlineUncompiled k
   unless targets.contains t do
     let known := ", ".intercalate ((targets.filter fun t => !t.isEmpty).map fun t => s!"`{t}`")
     throwError "kernel_precompile: no launch looks for the target `{t}`; the targets are {known}, and the default one without `(target …)`"
@@ -151,7 +186,7 @@ def registerEntry (base : Name) (k : Lean.Expr) (p : PrecInfo) (t : String := ""
   let bodySym := "numlean_jb_" ++ bodyN.mangle ""
   let entrySym := "numlean_je_" ++ entryN.mangle ""
   let [txt, bodyC, entryC, issues] ← evalAs (List String)
-      (mkApp4 (Lean.mkConst ``pieces) k (Lean.mkConst p.prec) (toExpr t) (toExpr bodySym))
+      (mkApp4 (Lean.mkConst ``pieces) kIn (Lean.mkConst p.prec) (toExpr t) (toExpr bodySym))
     | throwError "kernel_precompile: internal error"
   unless issues.isEmpty do throwError "kernel_precompile: the kernel{indentExpr k}\nhas no C: {issues}"
   let key := hashText txt

@@ -193,6 +193,7 @@ public import Tests.Kernel.Host.JitOne
 public import Tests.Kernel.Host.JitOperands
 public import Tests.Kernel.Host.JitRegister
 public import Tests.Kernel.Host.JitPrecompile
+public import Tests.Kernel.Host.JitPrecompile.KFunCall
 public import Tests.Kernel.Host.JitOff
 public import Tests.Kernel.Host.JitAttacks
 public import Tests.Kernel.Host.StoreOrder
@@ -350,6 +351,7 @@ def groups : List (String × IO Unit) := [
   ("PlatformIR.run", NumLean.Tests.PlatformIR.run),
   ("KernelLang.Host.JitRegister.run", NumLean.Tests.KernelLang.Host.JitRegister.run),
   ("KernelLang.Host.JitPrecompile.run", NumLean.Tests.KernelLang.Host.JitPrecompile.run),
+  ("KernelLang.Host.JitPrecompile.KFunCall.run", NumLean.Tests.KernelLang.Host.JitPrecompile.KFunCall.run),
   ("KernelLang.Host.JitGeneric.run", NumLean.Tests.KernelLang.Host.JitGeneric.run),
   ("Scalar.HostScalar.run", NumLean.Tests.Scalar.HostScalar.run),
   ("Scalar.ModelKernelOps.run", NumLean.Tests.Scalar.ModelKernelOps.run),
