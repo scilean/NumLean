@@ -329,6 +329,7 @@ public import Tests.Sparse.DiagonalRun
 public import Tests.Sparse.SymmetryRun
 public import Tests.Sparse.SubmatrixRun
 public import Tests.Kernel.Scan
+public import Tests.Tensor.Counts
 
 @[expose] public section
 
@@ -432,7 +433,8 @@ def groups : List (String × IO Unit) := [
   ("KernelLang.Host.Copy.run", NumLean.Tests.KernelLang.Host.Copy.run),
   ("KernelLang.Host.SemanticsStop.run", NumLean.Tests.KernelLang.Host.SemanticsStop.run),
   ("KernelLang.Host.Floor.run", NumLean.Tests.KernelLang.Host.Floor.run),
-  ("Scan.run", NumLean.Tests.KernelLang.Scan.run)]
+  ("Scan.run", NumLean.Tests.KernelLang.Scan.run),
+  ("Counts.run", NumLean.Tests.Counts.run)]
 
 /-- **The groups that run the reference semantics on purpose** (a launch without compiled code, which stops a
 program unless `NUMLEAN_ALLOW_SEMANTICS=1`, `NumLean/Kernel/Run/Semantics.lean`): each runs in a child process with

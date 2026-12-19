@@ -67,8 +67,42 @@ scatter (`Ops.scatterSet`) after, both launches.
 
 ## The blocked sum and dot product
 
-The same blocking threads `Tensor.sum` and `Tensor.dot` of the host (gap amr-135: they ran one group on one thread):
-see "Threaded sums" below, written with step 4.
+`Tensor.sum` and `Tensor.dot` of the host ran one group: one thread adds every entry (`Ops.sumByChunks`: 16 lanes and
+their tree). For a **row-major layout** (`Layout.isRowMajor`: the entries `offset, …, offset + N - 1`) of at least
+`Blocks.min = 2^18` entries the host now takes `Ops.sumByBlocksDense`, `Ops.dotByBlocksDense`
+(`Kernel/Ops/ReduceBlocks.lean`):
+
+1. `Ops.blockSums`, `Ops.blockDots`: one `ofFnK` work item per block of `4096` consecutive entries, the left fold from
+   `0` of the entries (of the rounded products: the translator has no `fma`) of its block;
+2. `Ops.foldSums`: one work item, the left fold from `0` of the `⌈N / 4096⌉` partials.
+
+The order depends on `N` only, so the bits are the same at every thread count. Every other layout, and every
+smaller one, keeps `sumByChunksDense`, `dotByChunksDense` (2^10 is not changed). The threshold is measured: at 2^17
+the blocked sum is slower than one group (0.63×), at 2^18 faster (1.46×) (`docs/performance/scan.md`).
+
+**What is proved** (`Ops/ReduceBlocksLemmas.lean`): over `ℝ` they are NumLean's `tensorSum`, `tensorDot`; on floats the
+bounds of `LawfulRoundingTensorRingOps`, which do not depend on the order: two loops are at most
+`⌈N / 4096⌉ - 1 + 4095 ≤ N - 1` additions deep (`two_loops_error_le`), so `γ (N - 1)` for the sum and `γ N`,
+`loopUnderflow u η N` for the dot product, as for one loop. `Host.tensorRingOpsSpec` and `Host.tensorRingOps` take them,
+and the host keeps its `LawfulRoundingTensorRingOps`.
+
+## Integers: offsets from counts, compaction
+
+On the host, with what exists (no integer launch output; `IndexArray`, `LookupMap` unchanged), `Tensor/Counts.lean`:
+
+* `Offsets.ofCounts counts : Offsets n (countsTotal counts)`: the row starts of segments of the given lengths, the
+  exclusive prefix sum in one pass (`start_ofCounts`: the sum of the counts before; `segmentLength_ofCounts`:
+  `counts[i]`);
+* `Offsets.ofMask mask`: the offsets of the `0`/`1` counts of a mask, the **rank table** that `Offsets/Select` and
+  the submatrix read a selection as (a position is kept iff its segment is not empty, `segmentLength_ofMask`; its rank
+  is its start, `start_ofMask`);
+* `keptPositions mask : LookupMap _ n` and `compact x mask = gather x (keptPositions mask)`: the compaction
+  (`mask_keptPositions`, `toList_keptArray`, `getElem_compact`).
+
+**amr-134 (counting sort).** `Tensor.bucket?` already is a counting sort: `Tensor.countOffsets` counts the keys and
+takes the same exclusive prefix sum (`Tensor/Internal/CountOffsets.lean`, `countLoop`, `prefixLoop`), and the bucket
+kernel places every key at its offset, stable. Nothing more is needed in NumLean for amr-134 than this note; the
+offsets of a counting sort of given counts are also `Offsets.ofCounts`.
 
 ## Open
 
@@ -76,5 +110,8 @@ see "Threaded sums" below, written with step 4.
   translator has no small-tensor accumulator with a component at a run-time index, and a work item of a per-element
   kernel has one output. A work-group program with stores would compute each chain once, at the cost of its value
   proof.
+* The integer prefix sums run on the host in one thread: integer launch outputs are out of scope here.
+* The blocked dot product rounds each product: `compile_ofFn` has no `fma` (a gap of the kernel language).
+* A sum of a matrix stored by columns (`Layout.isColDense`) is a contiguous range too, but still takes one group.
 * A layout other than the row-major one costs a gather and a scatter; a kernel that reads through the layout would
   save both passes, but `compile_ofFn` reads a tensor at the flat position of an index of a literal rank only.

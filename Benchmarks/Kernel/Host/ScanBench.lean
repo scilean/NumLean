@@ -6,8 +6,10 @@ module
 
 public import NumLean
 public import NumLean.Kernel.Scan
+public import NumLean.Kernel.Ops.ReduceBlocks
 public import Benchmarks.Kernel.Host.Common
 public import Tests.Kernel.Scan
+public import Tests.Tensor.Counts
 
 /-!
 # Timings of `Tensor.scan` on the host, against a copy of the same memory
@@ -36,9 +38,29 @@ def row {n : Nat} (name : String) (reps : Nat) (x : Float^[n]) (f : Float^[n] �
   IO.println s!"{name} {n}: {showNs t}   ({first id y})"
   return t
 
+/-- A row of the sums: the blocked sum and dot product against those of one group, at `2^lg` entries. -/
+def sumRow (reps lg : Nat) : IO Unit := do
+  let n := 2 ^ lg + (← IO.rand 0 0)
+  let x : Float^[n] := mk id n 3
+  let y : Float^[n] := mk id n 7
+  let lc : Layout h(n) h(n) := Layout.contiguous1D 0 (by omega)
+  let st : Float^[n] × Float := (x, 0)
+  let (tb, (_, sb), _) ← timeCall reps st fun (x, a) => (x, a + (KernelLang.Ops.foldSums
+    (KernelLang.Ops.blockSums n 0 (by omega) x))[(0 : Fin 1)])
+  let (tc, (_, sc), _) ← timeCall reps st fun (x, a) => (x, a + (KernelLang.Ops.sumByChunksDense x lc)[(0 : Fin 1)])
+  let (td, (_, db), _) ← timeCall reps st fun (x, a) => (x, a + (KernelLang.Ops.foldSums
+    (KernelLang.Ops.blockDots n 0 0 (by omega) (by omega) x y))[(0 : Fin 1)])
+  let (te, (_, dc), _) ← timeCall reps st fun (x, a) => (x, a + (KernelLang.Ops.dotByChunksDense x lc y lc)[(0 : Fin 1)])
+  IO.println s!"sum 2^{lg}: blocks {showNs tb}, one group {showNs tc} ({fmt2 (tc / tb)}x)   dot: blocks {showNs td}, one group {showNs te} ({fmt2 (te / td)}x)   [{sb} {sc} {db} {dc}]"
+
 def main (args : List String) : IO Unit := do
+  if args.head? == some "sums" then
+    let reps := (args[1]? >>= String.toNat?).getD 3
+    for lg in ((args[2]? >>= String.toNat?).map ([·])).getD [10, 14, 17, 20, 24] do sumRow reps lg
+    return
   if args.head? == some "test" then
     NumLean.Tests.KernelLang.Scan.run
+    NumLean.Tests.Counts.run
     return
   let reps := (args.head? >>= String.toNat?).getD 5
   let lg := (args[1]? >>= String.toNat?).getD 24
