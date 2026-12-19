@@ -174,6 +174,36 @@ tensor in every model (`X_eq`); the structures take the new one and re-prove the
 operations and their theorems stay (the host proves its compiled operations equal to them by name). Fresh outputs
 that a launch provably covers (`Kernel.Covers`) are not filled. Details and numbers: `docs/performance/device.md`.
 
+## Kernel-DSL fixes of the K5 gaps
+
+What the proofs of a downstream project met (Lanyon, K5) and what the notation and the lemmas do now:
+
+* **`kernel_fn` binders**: the argument tuple and the destination are hygienic (`xs`, `d` of the expansion); an argument
+  named `d` or `xs` is the argument (`Tests/Kernel/Notation/FnArgNames.lean`).
+* **`vec(…)` and `[[…]]`** elaborate to `Expr.ofFn1`/`Expr.ofFn2`, whose types match the expected ones syntactically, so
+  `rw`/`simp` with `Expr.Lemmas.eval_ofFn1`/`eval_ofFn2` work at instance transparency (`Notation/VecTerms.lean`).
+* **Calls of kernel functions inside `vec%`, `sum%`, `mat%`** are lowered to statements before the staged expression
+  (a `let mut` vector or matrix filled by staged loops; the same order of additions as a `sum%`); also in the steps of a
+  work-group program (`Notation/StagedCalls.lean`). A `let x : τ := e` is elaborated at its declared type.
+* **The literals `0` and `1` at a generic model**: `RealModelOps` has the laws `natCast_zero`, `natCast_one` (filled by
+  `rfl`/`simp` at the instances), and `RealModelOps.Lemmas.litNatVal_eq_natCast` turns a kernel literal into
+  `(n : R)`.
+* **Launch lemmas on literal tuples**: a kernel that proofs launch is declared `@[reducible] def`, so that
+  `getElem_run`/`getElem_runArr` rewrite `k.run (a, b, ()) …`; the side conditions are `@[simp]`
+  (`AnyBuf.Lemmas.size_ofTensor`, `dims_ofTensor`, `Ty.Lemmas.scalar_arr`, `scalar_vec`,
+  `Lemmas.axisIndex_toFin_pair_zero/one`; `Tests/Kernel/Run/LaunchLemmas.lean`).
+* **In place on two axes**: `x[i, j]` at the indices `@[i < m, j < n]` of the work item is written on the axes of the
+  launch (`gaxis 2 0 * dim(x, 1) + gaxis 2 1`); `Body.ownLoads j w true` accepts it, and
+  `ElemKernel.Lemmas.inPlace(W)_of_ownLoadsAx` needs the extent of the second axis of the buffer to be the launch's
+  (`rfl` for `AnyBuf.ofTensor` of `R^[m, n]`; `Tests/Kernel/Run/InPlaceAxes.lean`). Rank 2 only.
+* **`@[jit_precompile]` and kernel functions of a package**: before the kernel is evaluated, the definitions that the
+  interpreter may not run (of modules imported without `meta import`, and those of the module that lead to one) are
+  written out (`Host.Jit.inlineUncompiled`; `Tests/Kernel/Host/JitPrecompile/KFunCall.lean`).
+* **`simp` and the extent of a small vector**: `HTuple.Lemmas.numel_leaf` is a rewrite, not an `rfl` lemma, so `simp`
+  no longer rewrites `h(m).numel` inside the implicit arguments of `Tensor.ofFn f : Tensor (R^⟦m⟧) I` (which left a term
+  type-correct only at default transparency, where no lemma about `Tensor.toTensors` matched in a generic model);
+  `Tensor.Lemmas.getElem_toTensors_ofFn` (`Tests/SmallTensor/RowsGeneric.lean`).
+
 ## Open
 
 * **NumLeanOpenCL and preconditions**: its `launch`/`launchNew` must refuse a kernel with `hasPre` (semantics with a
@@ -198,6 +228,9 @@ that a launch provably covers (`Kernel.Covers`) are not filled. Details and numb
 * **More variants per tuning key** (tile sizes of `gemm`, lanes of the reductions), and the host tuner inside the
   library (it uses the layouts of `Benchmarks/Kernel/Host/TableLayouts.lean`).
 * **NumLeanAD on a device**: its device test imports the former `NumLeanKernelOpenCL` and is not ported.
+* **K5 leftovers**: the in-place check on axes for ranks above 2; a `kernel_def` command (reducible, with its
+  launch lemmas) instead of `@[reducible] def`; the read `(⊞ k => g k)[t]` of a builder over `Fin m` at a
+  `t : FinHTuple h(m)` has no `simp` lemma.
 * **`Ty.width` and `Ty.outWidth`** are two widths of an element type; one should go.
 * **The 32-bit index text** computes an index with the wrap of the semantics and is not vectorised; the host runs the
   64-bit text (`docs/performance/host.md`, "The integers of the C").
