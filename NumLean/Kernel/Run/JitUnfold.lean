@@ -33,7 +33,9 @@ another value counts as compiled. An attribute that a later module adds does not
 a declaration there that calls the constant stays uncovered.
 
 **The linter** `linter.numlean.jitSites` warns at a definition that launches kernels itself (`launchesItself`) and has neither
-attribute. It is off by default, and on inside NumLean (`lakefile.lean`). It is here, below the attribute `@[jit_precompile …]`, so
+attribute, nor `@[jit_at_launch]`: the kernels of the definition are meant to compile at their first launch (a definition that
+launches no kernel of its own is an error of that attribute). It is the silencer of one definition that says why; `set_option
+linter.numlean.jitSites false in` also silences the warnings of `@[jit_precompile …]` about its calls. It is off by default, and on inside NumLean (`lakefile.lean`). It is here, below the attribute `@[jit_precompile …]`, so
 that it also checks the modules of NumLean that the attribute is made of.
 -/
 
@@ -61,6 +63,16 @@ initialize precompiledExt : SimplePersistentEnvExtension (Name × List Name) (Na
   registerSimplePersistentEnvExtension {
     addEntryFn := fun m (n, ss) => m.insert n (ss ++ (m.find? n).getD [])
     addImportedFn := fun es => es.foldl (fun m e => e.foldl (fun m (n, ss) => m.insert n (ss ++ (m.find? n).getD [])) m) {} }
+
+/-- **The definitions whose kernels are meant to compile at their first launch** (`@[jit_at_launch]`): the linter
+`linter.numlean.jitSites` passes over them. -/
+initialize atLaunchExt : SimplePersistentEnvExtension Name NameSet ←
+  registerSimplePersistentEnvExtension {
+    addEntryFn := fun s n => s.insert n
+    addImportedFn := fun es => es.foldl (fun s e => e.foldl (·.insert ·) s) {} }
+
+/-- The kernels of `n` are meant to compile at their first launch (`@[jit_at_launch]`). -/
+def isAtLaunch (env : Environment) (n : Name) : Bool := (atLaunchExt.getState env).contains n
 
 /-- The constant `n` is looked through. -/
 def isUnfolded (env : Environment) (n : Name) : Bool := (unfoldExt.getState env).contains n
@@ -257,6 +269,20 @@ initialize registerBuiltinAttribute {
       throwError "the module does not expose the body of `{.ofConstName n}`, so no other module could look through it: add `@[expose]`"
     modifyEnv (unfoldExt.addEntry · n) }
 
+initialize registerBuiltinAttribute {
+  name := `jit_at_launch
+  descr := "the kernels that the definition launches are meant to compile at their first launch (the JIT): the linter \
+    `linter.numlean.jitSites` passes over it"
+  applicationTime := .afterTypeChecking
+  add := fun n stx kind => do
+    Attribute.Builtin.ensureNoArgs stx
+    unless kind == .global do throwError "`@[jit_at_launch]` is a global attribute"
+    let env ← getEnv
+    unless launchesItself env n do
+      throwError "`{.ofConstName n}` launches no kernel itself that is compiled at its first launch: `@[jit_at_launch]` would \
+        say nothing (a call of another declaration that launches is that declaration's)"
+    modifyEnv (atLaunchExt.addEntry · n) }
+
 /-! ### The linter -/
 
 open Elab Command
@@ -286,11 +312,11 @@ def jitSitesLinter : Linter where
     for (n, ref) in news do
       -- a function local to another definition of the command is a part of that definition
       if news.any (fun (m, _) => m != n && m.isPrefixOf n) then continue
-      if isUnfolded env n || (precompiled? env n).isSome then continue
+      if isUnfolded env n || (precompiled? env n).isSome || isAtLaunch env n then continue
       if launchesItself env n then
         Linter.logLint linter.numlean.jitSites ref m!"`{.ofConstName n}` launches kernels that are not compiled with the module: at \
           `Float32` and `Float64` the first launch compiles them (the JIT). Compile them with `@[jit_precompile Float32, Float64]`, \
-          or leave them to its callers with `@[jit_unfold]`"
+          leave them to its callers with `@[jit_unfold]`, or say that the JIT is meant with `@[jit_at_launch]`"
 
 initialize addLinter jitSitesLinter
 

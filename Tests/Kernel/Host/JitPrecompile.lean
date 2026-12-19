@@ -36,7 +36,8 @@ public meta import Tests.Kernel.Host.JitPrecompile.Unexposed
   unknown parameter, a wrong number of values, a called declaration whose launches are not compiled;
 * `(d := _)` leaves the launches that depend on `d` to the JIT and compiles the others;
 * the linter `linter.numlean.jitSites`: a warning at a definition that launches, also through a helper that is looked
-  through, none with either attribute, and one at a helper that is not tagged.
+  through, none with either attribute, and one at a helper that is not tagged; none with `@[jit_at_launch]`, which is an
+  error at a definition that launches no kernel of its own.
 -/
 
 @[expose] public section
@@ -439,7 +440,7 @@ def callsConcrete (s : R) {n : Nat} (x : R^[n]) (y : Float32^[7]) : R^[n] :=
 /-! ### The linter -/
 
 /--
-warning: `unmarked` launches kernels that are not compiled with the module: at `Float32` and `Float64` the first launch compiles them (the JIT). Compile them with `@[jit_precompile Float32, Float64]`, or leave them to its callers with `@[jit_unfold]`
+warning: `unmarked` launches kernels that are not compiled with the module: at `Float32` and `Float64` the first launch compiles them (the JIT). Compile them with `@[jit_precompile Float32, Float64]`, leave them to its callers with `@[jit_unfold]`, or say that the JIT is meant with `@[jit_at_launch]`
 
 Note: This linter can be disabled with `set_option linter.numlean.jitSites false`
 -/
@@ -464,5 +465,21 @@ set_option linter.numlean.jitSites true in
 #guard_msgs in
 set_option linter.numlean.jitSites true in
 def callsUnmarked (s : R) {n : Nat} (x : R^[n]) : R^[n] := scaleAddLaunch 5 s x
+
+-- the silencer of one definition: its kernels are meant to compile at their first launch (SciLeanAMR 129)
+#guard_msgs in
+set_option linter.numlean.jitSites true in
+@[jit_at_launch] def atLaunch {n : Nat} (x : R^[n]) : R^[n] := Tensor.ofFnK fun i => x[i] + x[i]
+
+-- also given after the definition
+set_option linter.numlean.jitSites false in
+def atLaunchLater {n : Nat} (x : R^[n]) : R^[n] := Tensor.ofFnK fun i => x[i] - x[i]
+
+attribute [jit_at_launch] atLaunchLater
+
+-- a definition that launches no kernel of its own: the attribute would say nothing, and is an error
+/-- error: `callsOnly` launches no kernel itself that is compiled at its first launch -/
+#guard_msgs (substring := true) in
+@[jit_at_launch] def callsOnly (s : R) {n : Nat} (x : R^[n]) : R^[n] := scaleAddLaunch 5 s x
 
 end NumLean.Tests.KernelLang.Host.JitPrecompile

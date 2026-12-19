@@ -39,7 +39,7 @@ the scalar, is a warning: its launches are not compiled here. A precompiled one 
 parameters, also at one that its attribute does not list; one with a value `_`, or with such a warning of its own, is not covered.
 
 `set_option linter.numlean.jitSites false in` silences this warning. The linter of that name (`Run/JitUnfold.lean`) warns at the
-declarations that launch and have neither attribute.
+declarations that launch and have neither attribute, nor `@[jit_at_launch]` (their kernels are meant for the JIT).
 
 There are no theorems, and nothing is trusted here beyond the registration (`Host/Jit/Register.lean`).
 -/
