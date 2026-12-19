@@ -308,6 +308,28 @@ syntax (name := kernelFrag) (docComment)? "kernel_frag " ident kparam* (kfnBufs)
 /-- The statements of the fragment `f` (`kernel_frag`), with the names of its header replaced by `a`, `b`, …. -/
 syntax "splice% " ident "(" ident,* ")" : kstmt
 
+/-! ### IR built by Lean
+
+`ir%(t : τ)(e₁, e₂)` is the expression `t e₁' e₂'` of type `τ`, with `e₁'`, `e₂'` the IR of the arguments and
+`t` a Lean term (`Expr S Γ τ₁ → Expr S Γ τ₂ → Expr S Γ τ`): IR built when the kernel is built, by a Lean recursion
+for example. As a statement, `ir%(t)(e₁, …)` is the statement `t e₁' …` (`… → Stmt S Γ`). The arguments may call
+kernel functions; `t` sees their values only.
+
+`kernel_expr% (x y : real) : real => e` is the Lean function `fun {S Γ} (x y : Expr S Γ .real) => e'` of type
+`Expr S Γ .real`, `e'` the IR of `e`: the steps of such a recursion written in the notation. Its names are its
+binders only (no parameters, buffers or locals); it may use `gid` and primitives, not kernel functions (their
+calls are statements).
+-/
+
+/-- An expression built by Lean (the section on IR built by Lean). -/
+syntax:max (name := kexprIr) "ir% " "(" term " : " kty ")" "(" kexpr,* ")" : kexpr
+
+/-- A statement built by Lean (the section on IR built by Lean). -/
+syntax (name := kstmtIr) "ir% " "(" term ")" "(" kexpr,* ")" : kstmt
+
+/-- A Lean function of IR expressions, written in the notation (the section on IR built by Lean). -/
+syntax (name := kernelExprTerm) "kernel_expr% " kparam* " : " kty " => " kexpr : term
+
 /-! ### Relations as inputs
 
 An input `r : rel[s]` is a relation in CSR form between the rows of the launch and pairs `(e, a)` with `a < s`:

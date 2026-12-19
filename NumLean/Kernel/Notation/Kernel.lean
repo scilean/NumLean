@@ -66,6 +66,27 @@ open Lean.Elab Lean.Elab.Term in
   try Elab.addKernelInfo info catch _ => pure ()
   return e
 
+open Lean.Elab Lean.Elab.Term in
+/-- The elaborator of `kernel_expr%`: the Lean function from `expandKernelExpr`. -/
+@[term_elab kernelExprTerm] meta def elabKernelExpr : TermElab := fun stx expected? => do
+  let tbl ← Elab.fnTable stx
+  -- the signature and the locals of the expected type `Expr S Γ τ → … → Expr S Γ σ`, when it is known
+  let rec target (e : Lean.Expr) : Lean.Expr := match e with
+    | .forallE _ _ b _ => target b
+    | e => e
+  let sig? ← match expected? with
+    | some ty => do
+      let t := target (← instantiateMVars ty)
+      if t.isAppOfArity ``NumLean.KernelLang.Expr 3 && !t.appFn!.appFn!.appArg!.hasLooseBVars &&
+          !t.appFn!.appArg!.hasLooseBVars then
+        pure (some (← exprToSyntax t.appFn!.appFn!.appArg!, ← exprToSyntax t.appFn!.appArg!))
+      else pure none
+    | none => pure none
+  let (t, info) ← liftMacroM ((expandKernelExpr stx sig?).run { fns := tbl.fns, fnDecls := tbl.decls, procs := tbl.procs })
+  let e ← elabTerm t expected?
+  try Elab.addKernelInfo info catch _ => pure ()
+  return e
+
 open Lean.Elab Lean.Elab.Command in
 /-- The elaborator of `kernel_frag`: the marker constant, the check of the statements as the body of a kernel with
 the header of the fragment, and the entry of the table of fragments (`Internal/Fragment.lean`). -/

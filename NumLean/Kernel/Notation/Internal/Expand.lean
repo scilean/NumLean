@@ -314,6 +314,37 @@ def Elab.staticBinders (sbs : Array Syntax) : MacroM (Array (TSyntax ``Lean.Pars
       | none => Macro.throwUnsupported
 
 open Elab in
+/-- The Lean function that `kernel_expr% (x : τ) … : σ => e` is: `fun (x : Expr S Γ τ) … => e'`, at the signature
+and locals `sig?` (from the expected type), or `fun {S Γ} (x : Expr S Γ τ) … => e'` without them. -/
+def expandKernelExpr (stx : Syntax) (sig? : Option (Term × Term)) : KM Term :=
+  match stx with
+  | `(kernel_expr% $ps:kparam* : $ret:kty => $e:kexpr) => do
+    let mut args : Array (Ident × MTy) := #[]
+    for p in ps do
+      match p with
+      | `(kparam| ($xs* : $ty)) =>
+        let τ ← parseTy ty
+        for x in xs do args := args.push (x, τ)
+      | _ => Macro.throwUnsupported
+    if ← callsKFun e then
+      Macro.throwErrorAt e "'kernel_expr%' is an expression: it cannot call a kernel function (a call is a \
+        statement); call it in the kernel and pass its value"
+    let S : Term := ⟨mkIdent (← MonadQuotation.addMacroScope `S)⟩
+    let Γ : Term := ⟨mkIdent (← MonadQuotation.addMacroScope `Γ)⟩
+    let (S, Γ) := sig?.getD (S, Γ)
+    let mut sc : Scope := {}
+    for (x, τ) in args do
+      sc := { sc with exprArgs := sc.exprArgs.push (x.getId, ← `($x), τ) }
+    let σ ← parseTy ret
+    let body ← elabChecked sc e σ
+    let mut out : Term ← `(($body : NumLean.KernelLang.Expr $S $Γ $(← tyTerm σ)))
+    for (x, τ) in args.reverse do
+      out ← `(fun ($x : NumLean.KernelLang.Expr $S $Γ $(← tyTerm τ)) => $out)
+    if sig?.isSome then return out
+    `(fun {$(⟨S⟩) : NumLean.KernelLang.Sig} {$(⟨Γ⟩) : List NumLean.KernelLang.Ty} => $out)
+  | _ => Macro.throwUnsupported
+
+open Elab in
 /-- The definition that `kernel_fn` declares: a `KFun` (arguments and one result), or a `KProc` when the header has
 buffer arguments or the result is a tuple. -/
 def expandKernelFn (stx : Syntax) : KM Syntax :=

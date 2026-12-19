@@ -93,6 +93,8 @@ structure Scope where
   /-- The arguments of a kernel function (`kernel_fn`): each name stands for a Lean term that is a local of the
   caller (`Var Γ τ`), below the locals of the function. -/
   fnArgs : Array (Name × Term × MTy) := #[]
+  /-- The binders of `kernel_expr%`: each name stands for a Lean term of type `Expr S Γ τ` (there are no locals). -/
+  exprArgs : Array (Name × Term × MTy) := #[]
   /-- In a kernel function with buffer arguments: the Lean term of each buffer of `bufs` (a `Var S.bufs τ` of the
   caller's signature); empty in a kernel, where buffer `b` is the variable `b` of the signature. -/
   bufTerms : Array Term := #[]
@@ -275,6 +277,14 @@ partial def elabExpr (sc : Scope) (stx : TSyntax `kexpr) (exp : Option MTy) : KM
     let floorIn := mkCIdent `NumLean.KernelLang.Lib.floorIn
     return (← `((($floorIn ($lo : Int) ($hi : Int)).call ($x', PUnit.unit) :
       NumLean.KernelLang.Expr _ _ NumLean.KernelLang.Ty.int)), .int)
+  -- `ir%(t : τ)(e₁, …)`: the Lean term `t` at the IR of the arguments (its parts: `ir% ( t : τ ) ( args )`)
+  if stx.raw.isOfKind ``kexprIr then
+    let t : Term := ⟨stx.raw[2]⟩
+    let τ ← parseTy ⟨stx.raw[4]⟩
+    let mut as : Array Term := #[]
+    for a in stx.raw[7].getSepArgs do
+      as := as.push (← elabExpr sc ⟨a⟩ none).1
+    return (← `((($t) $as* : NumLean.KernelLang.Expr _ _ $(← tyTerm τ))), τ)
   match stx with
   | `(kexpr| ($e)) => elabExpr sc e exp
   | `(kexpr| $x:ident) => do
@@ -289,6 +299,11 @@ partial def elabExpr (sc : Scope) (stx : TSyntax `kexpr) (exp : Option MTy) : KM
     if let some (_, t, id) := sc.launch.find? (·.1 == n) then
       useBinder x id
       return (t, .int)
+    -- a binder of `kernel_expr%`: the expression it stands for
+    if let some (_, t, τ) := sc.exprArgs.find? (·.1 == n) then
+      unless sc.locals.isEmpty do
+        Macro.throwErrorAt x s!"'{n}' (an argument of 'kernel_expr%') is used under a local"
+      return (t, τ)
     -- an argument or a `let` of a kernel function: the expression it stands for
     if let some (_, t, τ) := sc.fnArgs.reverse.find? (·.1 == n) then
       return (← `(NumLean.KernelLang.Expr.var $(← thereN sc.locals.size t)), τ)
@@ -725,6 +740,13 @@ mutual
 /-- One statement that is not a declaration. -/
 partial def elabStmt (sc : Scope) (stx : TSyntax `kstmt) : KM Term :=
   withRef stx do
+  -- `ir%(t)(e₁, …)`: the Lean term `t` at the IR of the arguments (its parts: `ir% ( t ) ( args )`)
+  if stx.raw.isOfKind ``kstmtIr then
+    let t : Term := ⟨stx.raw[2]⟩
+    let mut as : Array Term := #[]
+    for a in stx.raw[5].getSepArgs do
+      as := as.push (← elabExpr sc ⟨a⟩ none).1
+    return ← `((($t) $as* : NumLean.KernelLang.Stmt _ _))
   let mutableLocal (x : Ident) : KM (Nat × MTy) := do
     let n := x.getId
     let some (i, τ, isMut) := findLocal sc n
@@ -923,6 +945,11 @@ partial def anfSyn (stx : Syntax) : StateT (Array (TSyntax `kstmt)) KM Syntax :=
     -- `floorIn[lo, hi](x)`: only the real argument is an expression of the kernel (`lo`, `hi` are Lean terms)
     if kind == ``kexprFloorIn then
       return .node info kind (args.set! 7 (← anfSyn args[7]!))
+    -- `ir%(t …)(args)`: only the arguments are expressions of the kernel (`t` is a Lean term)
+    if kind == ``kexprIr then
+      return .node info kind (args.set! 7 (← anfSyn args[7]!))
+    if kind == ``kstmtIr then
+      return .node info kind (args.set! 5 (← anfSyn args[5]!))
     match (⟨stx⟩ : TSyntax `kexpr) with
     | `(kexpr| sum% $a:ident in [$z:num : $d], $body) =>
       unless ← liftM (m := KM) (callsKFun body) do return stx
@@ -1051,7 +1078,7 @@ partial def anfStmt (s : TSyntax `kstmt) : StateT (Array (TSyntax `kstmt)) KM (T
     procCall xs.getElems f as.getElems nb
   | `(kstmt| let ($_,*) := $e) =>
     Macro.throwErrorAt e "'let (x, …) := …' binds the results of a call of a kernel function with several results"
-  | _ => return s
+  | _ => if s.raw.isOfKind ``kstmtIr then return ⟨← anfSyn s.raw⟩ else return s
 
 end
 
