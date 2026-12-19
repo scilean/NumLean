@@ -150,6 +150,8 @@ NumLean/Kernel/Run/Memo.lean memoForImpl extern=1 unsafe=1
 NumLean/Kernel/Run/Memo.lean memoName extern=1 unsafe=1
 NumLean/Kernel/Run/Semantics.lean runSemantics implemented_by=1
 NumLean/Kernel/Run/Semantics.lean runSemanticsImpl unsafe=1
+NumLean/Kernel/Run/Semantics.lean runSemanticsSmall implemented_by=1
+NumLean/Kernel/Run/Semantics.lean runSemanticsSmallImpl unsafe=1
 NumLean/Meta/Visualize/Command.lean visualizeTerm unsafe=2
 NumLean/Scalar/AdaptiveFloat.lean foldComps implemented_by=1
 NumLean/Scalar/AdaptiveFloat.lean foldCompsImpl lcProof=1 unsafe=1

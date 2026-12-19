@@ -139,9 +139,14 @@ No single declaration states this, so it is written here.
   (`implemented_by`) returns `f ()` when `NUMLEAN_ALLOW_SEMANTICS=1` and otherwise prints the launch and the
   reason and ends the process. Sound because it returns `f ()` or nothing: the variable decides only whether
   `f ()` is computed, and no value of the logic depends on it.
+* **Trusted:** `runSemanticsSmall what why f` is `f ()` in the logic; its compiled code `runSemanticsSmallImpl`
+  counts the launch under `what ()` (`interpretedLaunches`, read in `BaseIO`), prints a line at the first one under
+  `NUMLEAN_JIT=warn`, and returns `f ()`; under `NUMLEAN_STRICT_COMPILED=1` it is `runSemanticsImpl`. Sound for the
+  same reason.
 * **Read:** `NumLean/Kernel/Run/Semantics.lean`. Every launch without compiled code goes through it
-  (`Host.semantics`; the default `KernelOps` above `semanticsSmall` work items).
-* **Pinned by:** `Tests/Kernel/Host/SemanticsStop.lean`.
+  (`Host.semantics`; the default `KernelOps`): above `semanticsSmall` work items `runSemantics`, below it
+  `runSemanticsSmall`.
+* **Pinned by:** `Tests/Kernel/Host/SemanticsStop.lean`, `Tests/Kernel/Host/Fallbacks.lean`.
 
 ## What a build fixes, and what `#eval` runs
 
