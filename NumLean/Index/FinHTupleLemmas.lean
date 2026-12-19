@@ -66,7 +66,7 @@ theorem Lemmas.equivFin_val_eq_linearIndex_zero {p : Profile} (ns : HTuple Nat p
         let fi : FinHTuple ns := ⟨i, h.1⟩
         let fj : FinHTuple ms := ⟨j, h.2⟩
         set_option backward.isDefEq.respectTransparency false in
-        simp [equivFin, prodEquiv, finProdFinEquiv, HTuple.Range.linearIndex]
+        simp [equivFin, prodEquiv, finProdFinEquiv, HTuple.Range.linearIndex, HTuple.numel]
         rw [hns (⟨i, h.1⟩ : FinHTuple ns),
           hms (⟨j, h.2⟩ : FinHTuple ms),
           HTuple.Range.numel_eq_range_card_zero ms]

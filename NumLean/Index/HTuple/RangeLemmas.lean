@@ -33,12 +33,15 @@ theorem Lemmas.numel_leaf (n : Nat) : (h(n) : HTuple Nat .leaf).numel = n := by 
 
 open NumLean.HTuple.Lemmas
 
+/-- The number of indices of no axis. A rewrite, not `rfl`, as `numel_leaf`. -/
 @[simp]
-theorem Lemmas.numel_unit : (h() : HTuple Nat .unit).numel = 1 := rfl
+theorem Lemmas.numel_unit : (h() : HTuple Nat .unit).numel = 1 := by rw [HTuple.numel]
 
+/-- The number of indices of a product of shapes. A rewrite, not `rfl`, as `numel_leaf`: `simp` leaves the extent
+`h(m, p).numel` inside the implicit arguments of `Tensor.ofFn f : Tensor (R^⟦m, p⟧) I`. -/
 @[simp]
 theorem Lemmas.numel_prod {p q : Profile} (ns : HTuple Nat p) (ms : HTuple Nat q) :
-    (HTuple.prod ns ms).numel = ns.numel * ms.numel := rfl
+    (HTuple.prod ns ms).numel = ns.numel * ms.numel := by rw [HTuple.numel]
 
 /-- The number of indices of a shape is the product of its leaves. -/
 theorem Lemmas.numel_eq_prod {p : Profile} (s : HTuple Nat p) : s.numel = s.toList.prod := by
