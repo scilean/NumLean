@@ -366,18 +366,44 @@ the size to a stop). -/
 def defaultWhy : Unit → String := fun _ =>
   "there is no backend for this scalar (no instance of `KernelOps` but the default, the interpreter)"
 
+/-- **How the default `KernelOps` names a kernel**, erased (`Kernel → String` is no `Type` an `IO.Ref` holds): none, its
+shape, until the host's JIT puts its own (`Host.Jit.describe`: the name, or the end of the C) here when its module is
+initialised (`setKernelLabel`). -/
+initialize kernelLabelRef : IO.Ref (Option NonScalar) ← IO.mkRef none
+
+/-- The run-time body of `setKernelLabel`. -/
+unsafe def setKernelLabelImpl (f : Kernel → String) : BaseIO Unit := kernelLabelRef.set (some (unsafeCast f))
+
+/-- **Name the kernels of the messages and counts of the default `KernelOps` by `f`** from now on (the host's JIT does). An
+action: what it changes is printed and counted, never a value. -/
+@[implemented_by setKernelLabelImpl]
+opaque setKernelLabel (f : Kernel → String) : BaseIO Unit
+
+/-- The run-time body of `defaultWhat`. -/
+unsafe def defaultWhatImpl (k : Kernel) : BaseIO String := do
+  let l := match ← kernelLabelRef.get with
+    | some f => (unsafeCast f : Kernel → String) k
+    | none => s!"with {k.sig.bufs.length} buffers and {k.sig.params.length} parameters"
+  return s!"the kernel {l} (the default `KernelOps`)"
+
+/-- **The description of a launch of `k` by the default `KernelOps`** (`interpretedLaunches`, the line under
+`NUMLEAN_JIT=warn`, a stop): the kernel as `setKernelLabel` names it. An action, read by `runSemanticsLargeBy`: no value of
+the logic depends on it. -/
+@[implemented_by defaultWhatImpl]
+opaque defaultWhat (k : Kernel) : BaseIO String
+
 /-- Without a backend the kernel is interpreted: the reference itself. A launch of more than `semanticsSmall`
 work items stops the program unless `NUMLEAN_ALLOW_SEMANTICS=1` (`runSemanticsLarge`, `Kernel/Run/Semantics.lean`):
 the interpreter is slow, and a program that runs it at a large size looks hung. -/
 instance (priority := low) instKernelOpsDefault : KernelOps R where
   launch k params ins gdims ds inits _ _ :=
-    runSemanticsLarge (axesSize gdims * k.groupSize) (fun _ => "a launch of a kernel by the default `KernelOps`")
-      defaultWhy fun _ => k.evalAll params ins gdims (OutDecl.outs ins ds inits)
-  launch_eq _ _ _ _ _ _ _ _ := by simp only [runSemanticsLarge, runSemanticsSmall, runSemantics, ite_self]
+    runSemanticsLargeBy (axesSize gdims * k.groupSize) (defaultWhat k) defaultWhy fun _ =>
+      k.evalAll params ins gdims (OutDecl.outs ins ds inits)
+  launch_eq _ _ _ _ _ _ _ _ := by simp only [runSemanticsLargeBy]
   launchNew k params ins gdims ms _ _ _ :=
-    runSemanticsLarge (axesSize gdims * k.groupSize) (fun _ => "a launch of a kernel by the default `KernelOps`")
-      defaultWhy fun _ => k.evalAll params ins gdims (Outs.zeros ms)
-  launchNew_eq _ _ _ _ _ _ _ _ := by simp only [runSemanticsLarge, runSemanticsSmall, runSemantics, ite_self]
+    runSemanticsLargeBy (axesSize gdims * k.groupSize) (defaultWhat k) defaultWhy fun _ =>
+      k.evalAll params ins gdims (Outs.zeros ms)
+  launchNew_eq _ _ _ _ _ _ _ _ := by simp only [runSemanticsLargeBy]
   compiled _ := Trunc.mk .no
 
 /-- **The Lean loop or the launch**: the one place that chooses. `loop` and `launch` compute the same value (`h`); `n` is

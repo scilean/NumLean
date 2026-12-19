@@ -6,6 +6,7 @@ module
 
 public import NumLean
 public meta import NumLean
+public import Tests.Kernel.Host.JitOperands
 
 /-!
 # No silent fall-backs: interpreted launches, launches with bounds tests, the CPU
@@ -23,6 +24,11 @@ environment and the counts are those of a process:
 * `tested`: `offK` over `13` entries at the offsets `1`, `2`, `1` (the last loads are out of bounds: the C with bounds
   tests, `Host.Verdict.i64`) and `0` (without). The child prints `Host.Jit.testedLaunches`: one kernel, three launches,
   the first by the general way, the others by the fast path of C. Under `NUMLEAN_JIT=warn` one line.
+
+* `paths`: launches with bounds tests in place on tuples (`launch_one_in`) and on operands (`launch_on`), three of each
+  kernel, each counted by its own fast path after the first.
+* `default`: `lostSquare`, generic without `[KernelOps R]`, at `Float`: the default `KernelOps`, twice. Counted under the
+  kernel (named as the host names it), one line under `NUMLEAN_JIT=warn`, a stop under `NUMLEAN_STRICT_COMPILED=1`.
 
 The kernels of this module (`kernels_of%`), the verdicts of `offK` and of three `Tensor.ofFnK` call sites (`Tensor.ofFnKVerdict`) are checked when this module is
 compiled. The type of `Host.Jit.cpuSupports` is pinned when this module is compiled (gap `nf-cpu-supports`, closed by
@@ -117,6 +123,50 @@ def mine : List (Lean.Name × Kernel) :=
 #guard_msgs (substring := true) in
 example : List (Lean.Name × Kernel) := kernels_of% NumLean.Tests.KernelLang.Host.Fallbacks.Given
 
+/-! ### A generic definition without `[KernelOps R]`
+
+It finds the default instance, the interpreter, at every scalar (SciLeanAMR's gap 22; `Tests/Kernel/OfFn/Pow.lean` was one). -/
+
+section Lost
+
+variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
+  [HasDefaultFlatRepr R Rs] [ArrayType Rs R]
+
+/-- Squares, by the default `KernelOps` at every scalar. -/
+@[noinline] def lostSquare {n : Nat} (x : R^[n]) : R^[n] := Tensor.ofFnK fun i => x[i] * x[i]
+
+end Lost
+
+/-! ### Launches with bounds tests by the other fast paths of C
+
+`updN` at positions outside of the tensors (`[5, 1, -4, 2]` over `19` work items, as `JitOperands.updatesAt`): the C with
+bounds tests. `updN .axpy` is launched as an update in place on tuples (`Host.Jit.launchOperandsSlow`, then
+`numlean_jit_launch_one_in`), `updN .set` on operands (`JitOperands.launch`, then `numlean_jit_launch_on` by
+`JitOperands.one`): two kernels, so each count is of one path. -/
+
+section Paths
+
+variable {R Rs : Type} [RealModelOps R Rs]
+
+/-- The run-time body of `onTuples`. -/
+unsafe def onTuplesImpl (l : JitOperands.Launch R) {m n p : Nat} (y : R^[m]) (x : R^[n]) (z : R^[p]) : R^[m] :=
+  let i := fun j => l.ints.getD j 0
+  (Host.Jit.launchOperandsSlow (HasHostScalar.hostScalar : Option (HostScalar R Rs)) l.k l.real l.ints.length l.own l.reads
+    lcProof lcProof l.c (i 0) (i 1) (i 2) (i 3) (i 4) (i 5) (i 6) (i 7) y x z l.axis l.e lcProof lcProof).1
+
+/-- The launch of `l` on tuples, whose one output is the storage of its first input (`launchOneIn` first). -/
+@[implemented_by onTuplesImpl, noinline]
+opaque onTuples (l : JitOperands.Launch R) {m n p : Nat} (y : R^[m]) (x : R^[n]) (z : R^[p]) : R^[m]
+
+end Paths
+
+/-- `updN op` outside of the tensors. -/
+def outside (op : Update.Op) : JitOperands.Launch Float :=
+  { k := updN.built op 1, real := true, own := true, reads := 1, c := 0.3, ints := [5, 1, -4, 2], axis := true, e := 19 }
+
+/-- The tensors of `outside`. -/
+@[noinline] def ys (seed : Nat) : Float^[23] := Tensor.ofFn fun i => Float.ofNat ((i.val + seed) * 3 % 7) * 0.21 + 0.1
+
 /-! ### The children -/
 
 -- A case is a closed term: extracted, it would be computed when the program starts, not when the case runs.
@@ -139,6 +189,29 @@ def child (c : String) : IO Unit := do
       vs := vs.push (offRun p 13)
     IO.println s!"values: {vs}"
     IO.println s!"tested: {← Host.Jit.testedLaunches}"
+    IO.println s!"interpreted: {← interpretedLaunches}"
+  | "paths" =>
+    let no : Float^[0] := Tensor.replicate 0
+    let x := ys 5
+    -- in place on tuples, three times: the first by the general way, then `launch_one_in`
+    let mut d : UInt64 := 0
+    for s in [0, 1, 2] do
+      d := mixHash d (digest (onTuples (outside .axpy) (ys s) x no))
+    -- on operands: the first by the general way, then `launch_on` twice
+    d := mixHash d (digest (JitOperands.launch (outside .set) (ys 3) x no))
+    let mut ran := 0
+    for s in [4, 6] do
+      let (r, t) := JitOperands.one (outside .set) (ys s) x no
+      if r then ran := ran + 1
+      d := mixHash d (digest t)
+    IO.println s!"values: {d}, launch_on ran {ran}"
+    IO.println s!"tested: {← Host.Jit.testedLaunches}"
+  | "default" =>
+    IO.println s!"before: {← interpretedLaunches}"
+    let mut vs : Array UInt64 := #[]
+    for s in [1, 2] do
+      vs := vs.push (digest (lostSquare (ys s)))
+    IO.println s!"values: {vs}"
     IO.println s!"interpreted: {← interpretedLaunches}"
   | _ => throw <| IO.userError s!"no fallback case {c}"
 
@@ -181,7 +254,25 @@ def run : IO Unit := do
   let o ← spawn "tested" [("NUMLEAN_JIT", "warn")]
   unless o.exitCode == 0 && count o.stderr "runs with bounds tests" == 1 && has o.stdout ", 3)]" do
     fail s!"tested: under NUMLEAN_JIT=warn not one line (exit {o.exitCode}):\n{o.stdout}{o.stderr}"
-  IO.println "Fallbacks: launches with bounds tests are counted and reported under NUMLEAN_JIT=warn"
+  let o ← spawn "paths" []
+  unless o.exitCode == 0 && has o.stdout "launch_on ran 2" && count o.stdout ", 3)" == 2 && !has o.stderr "NumLean:" do
+    fail s!"paths: the launches with bounds tests in place and on operands are not counted, 3 each (exit {o.exitCode}):\n{o.stdout}{o.stderr}"
+  IO.println "Fallbacks: launches with bounds tests are counted and reported under NUMLEAN_JIT=warn, on the three fast paths"
+  -- the default `KernelOps`, found by a generic definition without `[KernelOps R]`
+  let dflt := "(the default `KernelOps`)"
+  let o ← spawn "default" []
+  unless o.exitCode == 0 && has o.stdout "before: []" && has o.stdout s!"{dflt}, 2)]" && count o.stdout dflt == 1 &&
+      has o.stdout "parameters and the C" && !has o.stderr "NumLean:" do
+    fail s!"default: two launches of the default KernelOps are not counted under their kernel (exit {o.exitCode}):\n{o.stdout}{o.stderr}"
+  let o ← spawn "default" [("NUMLEAN_JIT", "warn")]
+  unless o.exitCode == 0 && count o.stderr "runs the reference semantics" == 1 &&
+      has o.stderr s!"{dflt} runs the reference semantics" && has o.stderr "no backend for this scalar" do
+    fail s!"default: under NUMLEAN_JIT=warn not one line (exit {o.exitCode}):\n{o.stderr}"
+  let o ← spawn "default" [("NUMLEAN_STRICT_COMPILED", "1")]
+  unless o.exitCode == 1 && has o.stdout "before: []" && !has o.stdout "values:" &&
+      has o.stderr s!"{dflt} has no compiled code for this launch" do
+    fail s!"default: under NUMLEAN_STRICT_COMPILED=1 the launch does not stop (exit {o.exitCode}):\n{o.stdout}{o.stderr}"
+  IO.println "Fallbacks: the default KernelOps names its kernel, is counted, reported, and stopped under NUMLEAN_STRICT_COMPILED=1"
   IO.println "Fallbacks: small interpreted launches are counted, reported under NUMLEAN_JIT=warn, stopped under NUMLEAN_STRICT_COMPILED=1"
 
 end NumLean.Tests.KernelLang.Host.Fallbacks

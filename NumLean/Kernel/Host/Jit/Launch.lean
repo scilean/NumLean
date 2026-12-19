@@ -375,6 +375,9 @@ kernel object that nothing names, the end of its C, where the formula and the st
     s!"with {k.sig.bufs.length} buffers, {k.sig.params.length} parameters and the C `" ++
       (if c.length > 400 then "… " else "") ++ s!"{c.takeEnd 400}`"
 
+-- the default `KernelOps` names a kernel as the host does (`setKernelLabel`), from the start of a program that has the JIT
+initialize setKernelLabel (unsafe fun k => describe k "")
+
 /-- **The launch that does not run compiled code**, from the contents `outs` of the outputs: the interpreter, which
 stops the program above `semanticsSmall` work items and is counted below (`runSemanticsLarge`), naming the kernel and the
 reason. -/
@@ -407,17 +410,18 @@ objects in the tuple. -/
   c.beginWith (precOf hs.prec) proved params ins gdims outs
     (if c.flags &&& flagSmall == 0 then ByteArray.empty else c.smallOf hs params)
 
-/-- **The kernels whose launches ran with bounds tests**: the cell of each, and its description (`describe`), in the order of
-their first such launch. -/
+/-- **The kernels whose launches ran with bounds tests**: the cell of each, and its description (`describe`, in the form of
+`Prepared.refused`), in the order of their first such launch. The cells stay alive while the process runs: one entry per
+kernel object that ever ran with bounds tests, as the table of prepared kernels keeps them anyway for constant kernels. -/
 initialize testedRef : IO.Ref (Array (Cell × String)) ← IO.mkRef #[]
 
 /-- Count a launch of `c` that runs with bounds tests (verdict `1`); at the first one of the cell, register the kernel and
 report it under `NUMLEAN_JIT=warn` (`note`). The fast paths of `c/numlean_jit.c` count the later ones. -/
 @[noinline, nospecialize] unsafe def Prepared.noteTested {k : Kernel} (c : Prepared k) : BaseIO Unit := do
   if (← c.cell.testedAdd) == 0 then
-    let d := describe c.kern c.name
+    let d := s!"the kernel {describe c.kern c.name} (host)"
     testedRef.modify (·.push (c.cell, d))
-    note s!"NumLean: the kernel {d} runs with bounds tests: the conditions under which its loads and stores are in bounds \
+    note s!"NumLean: {d} runs with bounds tests: the conditions under which its loads and stores are in bounds \
       (`Kernel.boundsWhen`) fail at this launch; counted in `Host.Jit.testedLaunches`"
 
 /-- `x ()`, after `Prepared.noteTested`: the value is the result of the action, so that the compiler keeps the action. -/

@@ -145,7 +145,9 @@ No single declaration states this, so it is written here.
 * **Trusted:** `runSemanticsSmall what why f` is `f ()` in the logic; its compiled code `runSemanticsSmallImpl`
   counts the launch under `what ()` (`interpretedLaunches`, read in `BaseIO`), prints a line at the first one under
   `NUMLEAN_JIT=warn`, and returns `f ()`; under `NUMLEAN_STRICT_COMPILED=1` it is `runSemanticsImpl`. Sound for the
-  same reason.
+  same reason. `runSemanticsLargeBy` (the default `KernelOps`) is `runSemanticsLarge` with a description that is an
+  action, `defaultWhat k : BaseIO String`, which reads the function that the host's JIT puts there when it is initialised
+  (`setKernelLabel`, stored erased: `defaultWhatImpl` casts it back). Only messages and counts depend on it.
 * **Read:** `NumLean/Kernel/Run/Semantics.lean`. Every launch without compiled code goes through it
   (`Host.semantics`; the default `KernelOps`): above `semanticsSmall` work items `runSemantics`, below it
   `runSemanticsSmall`.

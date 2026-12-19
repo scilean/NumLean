@@ -111,7 +111,9 @@ def semanticsSmall : Nat := 2 ^ 16
 interpreter (`runSemanticsSmall`) a fall-back as a large one: a stop, unless `NUMLEAN_ALLOW_SEMANTICS=1`. -/
 def strictCompiledVar : String := "NUMLEAN_STRICT_COMPILED"
 
-/-- **Whether the strict mode is on**: `NUMLEAN_STRICT_COMPILED` is `1`. Read at every small launch by the interpreter. -/
+/-- **Whether the strict mode is on**: `NUMLEAN_STRICT_COMPILED` is `1`. Asked by every small launch of the interpreter;
+the compiler may make the read a closed term and do it once per process, which is the same for a variable that a program
+does not change. -/
 def strictCompiled : BaseIO Bool := do
   return (← IO.getEnv strictCompiledVar) == some "1"
 
@@ -167,13 +169,31 @@ under `NUMLEAN_STRICT_COMPILED=1` (see the module documentation). Not inlined, a
 @[noinline, implemented_by runSemanticsSmallImpl]
 def runSemanticsSmall {α : Type} (what : Unit → String) (why : Unit → String) (f : Unit → α) : α := f ()
 
+/-- The reason of a stop of a large launch: `why` and the size. -/
+def largeWhy (work : Nat) (why : Unit → String) : Unit → String := fun _ =>
+  s!"{why ()}; and the launch has {work} work items, more than {semanticsSmall} (`semanticsSmall`), up to which the " ++
+    "interpreter runs without a stop"
+
 /-- **A launch by the interpreter as a backend** (the default `KernelOps` instance, the host's refusals): `f ()` by
 `runSemanticsSmall` when the launch has at most `semanticsSmall` work items (`work`), otherwise `runSemantics`.
 Logically `f ()`. `why` is the reason without the size; the stop adds it. -/
 @[inline] def runSemanticsLarge {α : Type} (work : Nat) (what : Unit → String) (why : Unit → String)
     (f : Unit → α) : α :=
   if work ≤ semanticsSmall then runSemanticsSmall what why f
-  else runSemantics what (fun _ => s!"{why ()}; and the launch has {work} work items, more than {semanticsSmall} " ++
-    "(`semanticsSmall`), up to which the interpreter runs without a stop") f
+  else runSemantics what (largeWhy work why) f
+
+/-- **The implementation of `runSemanticsLargeBy`** (trusted): `runSemanticsLarge` with the description that the action
+`what` gives, read once. Logical definition: `f ()`. Sound as `runSemanticsLarge`: the action decides only what is printed
+and counted. -/
+unsafe def runSemanticsLargeByImpl {α : Type} (work : Nat) (what : BaseIO String) (why : Unit → String)
+    (f : Unit → α) : α :=
+  let w := unsafeBaseIO what
+  runSemanticsLarge work (fun _ => w) why f
+
+/-- **`runSemanticsLarge` with a description that is an action**: for a backend whose description of a kernel is a state of
+the process (the default `KernelOps`, which names a kernel as the host's JIT does once it is loaded,
+`KernelLang.defaultWhat`). Logically `f ()`. -/
+@[noinline, implemented_by runSemanticsLargeByImpl]
+def runSemanticsLargeBy {α : Type} (work : Nat) (what : BaseIO String) (why : Unit → String) (f : Unit → α) : α := f ()
 
 end NumLean.KernelLang

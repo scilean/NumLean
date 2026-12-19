@@ -90,7 +90,7 @@ NumLean/Kernel/Host/Jit/Launch.lean Prepared.team unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean Prepared.testedThen unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean Stored.done extern=1 unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean ctxWord extern=1 unsafe=1
-NumLean/Kernel/Host/Jit/Launch.lean describe unsafe=1
+NumLean/Kernel/Host/Jit/Launch.lean describe unsafe=2
 NumLean/Kernel/Host/Jit/Launch.lean findEntry unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean finish extern=1 unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean givenName unsafe=1
@@ -148,6 +148,10 @@ NumLean/Kernel/Host/Par.lean manyImpl unsafe=1
 NumLean/Kernel/Host/Par.lean pinCaller extern=1
 NumLean/Kernel/Host/Par.lean threads extern=1
 NumLean/Kernel/Host/Par.lean workers extern=1
+NumLean/Kernel/Run/Launch.lean defaultWhat implemented_by=1
+NumLean/Kernel/Run/Launch.lean defaultWhatImpl unsafe=1 unsafeCast=1
+NumLean/Kernel/Run/Launch.lean setKernelLabel implemented_by=1
+NumLean/Kernel/Run/Launch.lean setKernelLabelImpl unsafe=1 unsafeCast=1
 NumLean/Kernel/Run/Memo.lean Kernel.memoImpl unsafe=1
 NumLean/Kernel/Run/Memo.lean Kernel.memoNameOf unsafe=1
 NumLean/Kernel/Run/Memo.lean Kernel.memoNamed implemented_by=1
@@ -155,6 +159,8 @@ NumLean/Kernel/Run/Memo.lean memoForImpl extern=1 unsafe=1
 NumLean/Kernel/Run/Memo.lean memoName extern=1 unsafe=1
 NumLean/Kernel/Run/Semantics.lean runSemantics implemented_by=1
 NumLean/Kernel/Run/Semantics.lean runSemanticsImpl unsafe=1
+NumLean/Kernel/Run/Semantics.lean runSemanticsLargeBy implemented_by=1
+NumLean/Kernel/Run/Semantics.lean runSemanticsLargeByImpl unsafe=1
 NumLean/Kernel/Run/Semantics.lean runSemanticsSmall implemented_by=1
 NumLean/Kernel/Run/Semantics.lean runSemanticsSmallImpl unsafe=1
 NumLean/Meta/Visualize/Command.lean visualizeTerm unsafe=2
