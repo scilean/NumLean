@@ -76,9 +76,11 @@ their tree). For a **row-major layout** (`Layout.isRowMajor`: the entries `offse
 `Blocks.min = 2^18` entries the host now takes `Ops.sumByBlocksDense`, `Ops.dotByBlocksDense`
 (`Kernel/Ops/ReduceBlocks.lean`):
 
-1. `Ops.blockSums`, `Ops.blockDots`: one `ofFnK` work item per block of `4096` consecutive entries, the left fold from
-   `0` of the entries (of the rounded products: the translator has no `fma`) of its block;
-2. `Ops.foldSums`: one work item, the left fold from `0` of the `⌈N / 4096⌉` partials.
+1. `Ops.blockSums`, `Ops.blockDots`: one `ofFnK` work item per block of `4096` consecutive entries, cut into four
+   **lanes** of `1024` consecutive entries. The work item folds the four from `0` at once (an accumulator `R^⟦4⟧`):
+   four independent chains, so one thread is not bound by the latency of one chain. The partial `v = 4 c + k` is the
+   left fold from `0` of the entries `1024 v, …` (of the rounded products: the translator has no `fma`), `0` past `N`;
+2. `Ops.foldSums`: one work item, the left fold from `0` of the `4 ⌈N / 4096⌉` partials, in their order.
 
 The order depends on `N` only, so the bits are the same at every thread count. Every other layout, and every
 smaller one, keeps `sumByChunksDense`, `dotByChunksDense` (2^10 is not changed). The threshold is measured: at 2^17
@@ -86,7 +88,7 @@ the blocked sum is slower than one group (0.63×), at 2^18 faster (1.46×) (`doc
 
 **What is proved** (`Ops/ReduceBlocksLemmas.lean`): over `ℝ` they are NumLean's `tensorSum`, `tensorDot`; on floats the
 bounds of `LawfulRoundingTensorRingOps`, which do not depend on the order: two loops are at most
-`⌈N / 4096⌉ - 1 + 4095 ≤ N - 1` additions deep (`two_loops_error_le`), so `γ (N - 1)` for the sum and `γ N`,
+`4 ⌈N / 4096⌉ - 1 + 1023 ≤ N - 1` additions deep (`two_loops_error_le`), so `γ (N - 1)` for the sum and `γ N`,
 `loopUnderflow u η N` for the dot product, as for one loop. `Host.tensorRingOpsSpec` and `Host.tensorRingOps` take them,
 and the host keeps its `LawfulRoundingTensorRingOps`.
 

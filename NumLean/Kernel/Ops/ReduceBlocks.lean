@@ -18,9 +18,16 @@ public meta import NumLean.Kernel.Host.Jit.Precompile
 (`Layout.isRowMajor`: the entries `offset, …, offset + N - 1`) the sum is cut into blocks of `Blocks.len = 4096`
 consecutive entries, and the order is fixed by `N` alone:
 
-1. the partial sums `p[c]`, one work item per block `c`, each the left fold from `0` of the entries of its block
-   (`Ops.blockSums`, `Ops.blockDots`: the product `x * y` rounded, then added; the translator has no `fma`);
-2. the left fold from `0` of the `⌈N / 4096⌉` partial sums, by one work item (`Ops.foldSums`).
+1. the partial sums of the **lanes**, one work item per block `c`: the block is four lanes of `Blocks.lane = 1024`
+   consecutive entries, the lane `k` the entries `(4 c + k) 1024, …` of the range (the lanes past `N` are `0`), and
+   the work item folds the four from `0` at once, an accumulator `R^⟦4⟧` (`Ops.blockSums`, `Ops.blockDots`: the
+   product `x * y` rounded, then added; the translator has no `fma`). The four lanes are four independent chains of
+   additions, so one thread is not bound by the latency of one chain;
+2. the left fold from `0` of the `4 ⌈N / 4096⌉` partial sums of the lanes, in their order, by one work item
+   (`Ops.foldSums`).
+
+So the sum is that of the blocks of `1024` entries, the partials folded in order: the lanes change how the work items
+are cut, not the order of the additions of a partial.
 
 The work items of the first launch are independent, so any thread runs any block: the result has the same bits at
 every number of threads. No value is read on the host between the two launches.
@@ -39,21 +46,25 @@ open NumLean.Tensor
 
 namespace Blocks
 
-/-- The entries of a block of the threaded sums. -/
+/-- The entries of a block of the threaded sums: one work item. -/
 def len : Nat := 4096
+
+/-- The entries of a lane, four per block: one partial sum. -/
+def lane : Nat := 1024
 
 /-- The number of blocks of `N` entries: `⌈N / 4096⌉`. -/
 def count (N : Nat) : Nat := (N + 4095) / 4096
 
-/-- Below this many entries the sums are those of one group (`sumByChunksDense`): two blocks per thread of a
+/-- Below this many entries the sums are those of one group (`sumByChunksDense`): `64` blocks, four per thread of a
 team of 16 threads. -/
 def min : Nat := 2 ^ 18
 
-/-- Proof obligation of the read of a block: the entry `u` of the block `c` is in the range. -/
-theorem Lemmas.pos_lt {N off n c u : Nat} (h : off + N ≤ n) (hu : u < Nat.min 4096 (N - c * 4096)) :
-    off + (c * 4096 + u) < n := by
-  have := Nat.lt_min.mp hu
+/-- Proof obligation of the read of a lane: the entry `u` of the partial `v` is in the range. -/
+theorem Lemmas.lane_lt {N off n v u : Nat} (h : off + N ≤ n) (hu : v * 1024 + u < N) : off + (v * 1024 + u) < n := by
   omega
+
+/-- Proof obligation of the read of a partial sum: the partial `v` is in the block `v / 4`. -/
+theorem Lemmas.div4_lt {G v : Nat} (hv : v < G * 4) : v / 4 < G := by omega
 
 /-- **A row-major layout fits its storage**: its last entry, at `offset + N - 1`, is inside. (Proof obligation of
 the blocked sums.) -/
@@ -86,26 +97,33 @@ end Blocks
 variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] [HasDefaultFlatRepr R Rs]
   [ArrayType Rs R] [KernelOps R]
 
-/-- **The partial sums of the blocks** of the range `off, …, off + N - 1` of `xs`: the work item `c` is the left fold
-from `0` of the `min 4096 (N - 4096 c)` entries of its block. -/
+/-- **The partial sums of the lanes** of the range `off, …, off + N - 1` of `xs`: the work item `c` folds from `0` the
+four lanes of its block at once, the component `k` the entries `(4 c + k) 1024 + u` for `u < 1024` (`0` from `N`
+on). -/
 @[inline, jit_precompile Float32, Float64]
-def blockSums {n : Nat} (N off : Nat) (h : off + N ≤ n) (xs : R^[n]) : R^[Blocks.count N] :=
-  Tensor.ofFnK fun c => Fin.foldl (Nat.min 4096 (N - c.val * 4096)) (fun acc u =>
-    acc + xs[(⟨off + (c.val * 4096 + u.val), Blocks.Lemmas.pos_lt h u.isLt⟩ : Fin n)]) 0
+def blockSums {n : Nat} (N off : Nat) (h : off + N ≤ n) (xs : R^[n]) : Tensor (R^⟦4⟧) (Fin (Blocks.count N)) :=
+  Tensor.ofFnK fun c => Fin.foldl 1024 (fun (acc : R^⟦4⟧) u => acc + ⊞ (k : Fin 4) =>
+    if hu : (c.val * 4 + k.val) * 1024 + u.val < N then
+      xs[(⟨off + ((c.val * 4 + k.val) * 1024 + u.val), Blocks.Lemmas.lane_lt h hu⟩ : Fin n)] else 0) 0
 
-/-- **The partial dot products of the blocks** of the ranges `xo, …` of `xs` and `yo, …` of `ys`: the work item `c`
-is the left fold from `0` of the rounded products of its block. -/
+/-- **The partial dot products of the lanes** of the ranges `xo, …` of `xs` and `yo, …` of `ys`: as `blockSums`,
+of the rounded products. -/
 @[inline, jit_precompile Float32, Float64]
 def blockDots {n m : Nat} (N xo yo : Nat) (hx : xo + N ≤ n) (hy : yo + N ≤ m) (xs : R^[n]) (ys : R^[m]) :
-    R^[Blocks.count N] :=
-  Tensor.ofFnK fun c => Fin.foldl (Nat.min 4096 (N - c.val * 4096)) (fun acc u =>
-    acc + xs[(⟨xo + (c.val * 4096 + u.val), Blocks.Lemmas.pos_lt hx u.isLt⟩ : Fin n)]
-      * ys[(⟨yo + (c.val * 4096 + u.val), Blocks.Lemmas.pos_lt hy u.isLt⟩ : Fin m)]) 0
+    Tensor (R^⟦4⟧) (Fin (Blocks.count N)) :=
+  Tensor.ofFnK fun c => Fin.foldl 1024 (fun (acc : R^⟦4⟧) u => acc + ⊞ (k : Fin 4) =>
+    if hu : (c.val * 4 + k.val) * 1024 + u.val < N then
+      xs[(⟨xo + ((c.val * 4 + k.val) * 1024 + u.val), Blocks.Lemmas.lane_lt hx hu⟩ : Fin n)]
+        * ys[(⟨yo + ((c.val * 4 + k.val) * 1024 + u.val), Blocks.Lemmas.lane_lt hy hu⟩ : Fin m)] else 0) 0
 
-/-- **The left fold from `0` of the partial sums**, by one work item. -/
+/-- **The left fold from `0` of the partial sums of the lanes**, in their order (the partial `v` is the component
+`v % 4` of `p[v / 4]`), by one work item. -/
 @[inline, jit_precompile Float32, Float64]
-def foldSums {G : Nat} (p : R^[G]) : R^[1] :=
-  Tensor.ofFnK fun _ => Fin.foldl G (fun acc u => acc + p[u]) 0
+def foldSums {G : Nat} (p : Tensor (R^⟦4⟧) (Fin G)) : R^[1] :=
+  Tensor.ofFnK fun _ => Fin.foldl (G * 4) (fun acc v =>
+    let q := p[(⟨v.val / 4, Blocks.Lemmas.div4_lt v.isLt⟩ : Fin G)]
+    acc + (if v.val % 4 = 0 then q[(0 : Fin 4)] else if v.val % 4 = 1 then q[(1 : Fin 4)]
+      else if v.val % 4 = 2 then q[(2 : Fin 4)] else q[(3 : Fin 4)])) 0
 
 /-- **The blocked sum** of the `shape.numel` entries of `xs` from the offset of `xmap`: the fold of the partial sums of
 the blocks. A function of its own (`noinline`), so that a caller of `sumByBlocksDense` below `Blocks.min` does not

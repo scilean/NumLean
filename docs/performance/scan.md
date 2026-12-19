@@ -47,14 +47,19 @@ The budget: at default threads faster than one group (`sumByChunksDense`, `dotBy
 | threads | sum 2^24: Tensor.sum / one group | dot 2^24 | sum 2^10: sumByBlocksDense / one group |
 |---|---|---|---|
 | 1 | 44.9 / 19.0 ms (slower: one chain per block) | 58.1 / 32.5 ms | 352 / 284 ns |
+| 1, four lanes | 23.3 / 18.2 ms (1.27× slower) | 35.2 / 32.1 ms (1.10× slower) | 352 / 333 ns |
+| 3, four lanes | 8.1 / 18.6 ms | 14.8 / 35.6 ms | 390 / 413 ns |
+| default, four lanes | 4.1 / 17.5 ms (4.30×) | 10.6 / 33.5 ms (3.15×) | 584 / 364 ns (noise: the same path) |
 | 3 | 14.1 / 15.7 ms | 15.0 / 31.5 ms | 360 / 337 ns |
 | default | 7.5 / 16.8 ms (2.24×) | 12.2 / 35.4 ms (2.90×) | 399 / 366 ns |
 
 At 2^10 the host takes the old path (`Blocks.min = 2^18`); the difference is the size test plus noise. After that run the
 size test was moved before the layout test (one comparison for a small call). The threshold: at 2^17 the blocked sum
 was 0.63× one group, at 2^18 1.46× (`sums`, load 12). Below 3 threads the blocked sum is slower than one group: a block
-is one dependent chain, one group is 16 lanes. The thread count is a property of the process, the order must not
-depend on it, so the threshold is a size.
+was one dependent chain, one group is 16 lanes. The rows "four lanes" (load 14, after the review) cut a block into four
+lanes of 1024 entries folded at once: one thread is then 1.27× (sum) and 1.10× (dot) slower than one group at 2^24,
+not 2.4×. The thread count is a property of the process, the order must not depend on it, so the threshold is a size
+and the cost at one thread stays.
 
 ## Same bits at every thread count
 

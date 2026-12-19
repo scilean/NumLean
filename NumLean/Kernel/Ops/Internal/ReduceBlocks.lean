@@ -13,11 +13,14 @@ public import NumLean.Mathlib.Algebra.BigOperators.Blocks
 /-!
 # The threaded sum and dot product of the host: the proofs
 
-The entries of the launches (`getElem_blockSums`, `getElem_blockDots`, `getElem_foldSums`: their folds, in every
-model); the blocks cut the range `0, …, N - 1` (`sum_blocks`, from `Finset.sum_range_blocks`); a row-major layout is the range from its offset
-(`sum_rowMajor`); over `ℝ` the operations are the sums of NumLean; on floats the bounds of
-`LawfulRoundingTensorRingOps`, from the loop bounds of `Mathlib/Rounding/Loop.lean`: a block is a loop of at most
-`4096` additions, the partial sums a loop of `⌈N / 4096⌉`, and `⌈N / 4096⌉ - 1 + 4095 ≤ N - 1` from `Blocks.min` on.
+The entries of the launches, in every model: the fold of the partial sums of the lanes is a loop over the
+`4 ⌈N / 4096⌉` partials of loops of `1024` terms, the term `u` of the partial `v` the entry `v 1024 + u` of the range,
+`0` from `N` on (`getElem_foldSums_blockSums`, `getElem_foldSums_blockDots`; the component of a fold of small-tensor
+additions is the fold of the component additions, `getElem_foldl_ofFn1`). The partials cut the range `0, …, N - 1`
+(`Finset.sum_range_blocks_mul`), and a row-major layout is the range from its offset (`sum_rowMajor`), so over `ℝ` the
+operations are the sums of NumLean (`sum_lanes_layout2`). On floats the bounds of `LawfulRoundingTensorRingOps`, from
+the loop bounds of `Mathlib/Rounding/Loop.lean`: a partial is a loop of `1024` additions, the partials a loop of
+`4 ⌈N / 4096⌉`, and `4 ⌈N / 4096⌉ - 1 + 1023 ≤ N - 1` from `Blocks.min` on (`two_loops_error_le`).
 -/
 
 @[expose] public section
@@ -27,16 +30,6 @@ namespace NumLean.KernelLang.Ops.Internal.Blocks
 open NumLean.Tensor
 
 /-! ### The blocks cut the range -/
-
-/-- **The blocks cut the range**: the sums of the blocks of `N` entries are the sum of the `N` entries. -/
-theorem sum_blocks {M : Type} [AddCommMonoid M] (N : Nat) (f : Nat → M) :
-    ∑ c : Fin (Blocks.count N), ∑ u : Fin (Nat.min 4096 (N - c.val * 4096)), f (c.val * 4096 + u.val)
-      = ∑ e : Fin N, f e.val := by
-  rw [Fin.sum_univ_eq_sum_range (fun c => ∑ u : Fin (Nat.min 4096 (N - c * 4096)), f (c * 4096 + u.val)),
-    Fin.sum_univ_eq_sum_range f]
-  rw [Finset.sum_congr rfl fun c _ => Fin.sum_univ_eq_sum_range (fun u => f (c * 4096 + u)) _,
-    Finset.sum_range_blocks 4096 N f]
-  rw [show Nat.min N (Blocks.count N * 4096) = N by simp only [Blocks.count, Nat.min_def]; split <;> omega]
 
 /-! ### A row-major layout is the range from its offset -/
 
@@ -61,29 +54,88 @@ theorem sum_rowMajor {M : Type} [AddCommMonoid M] {q : Rank} {shape : Shape q} {
 
 /-! ### The entries of the launches, in every model -/
 
+section SmallFold
+
+variable {R : Type} {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
+
+/-- **The component `k` of a fold of small-tensor additions** is the fold of the additions of the components `k`. -/
+theorem getElem_foldl_ofFn1 [Add R] [Zero R] {n : Nat} (L : Nat) (t : Fin L → Fin n → R) (k : Fin n) :
+    (Fin.foldl L (fun (acc : R^⟦n⟧) u => acc + SmallTensor.ofFn1 (t u)) 0)[k]
+      = Fin.foldl L (fun a u => a + t u k) 0 := by
+  induction L with
+  | zero => exact SmallTensor.Lemmas.getElem_zero _
+  | succ L ih =>
+    rw [Fin.foldl_succ_last, Fin.foldl_succ_last]
+    rw [show ∀ x y : R^⟦n⟧, (x + y)[k] = x[k] + y[k] from fun x y => SmallTensor.Lemmas.getElem_add x y _,
+      show (SmallTensor.ofFn1 (t (Fin.last L)) : R^⟦n⟧)[k] = t (Fin.last L) k from
+        SmallTensor.Lemmas.getElem_ofFn1 _ k.val k.isLt, ih (fun u => t u.castSucc)]
+
+/-- The component `v % 4` of a small tensor of four, by the tests of `foldSums`. -/
+theorem comp4 (q : R^⟦4⟧) (v : Nat) :
+    (if v % 4 = 0 then q[(0 : Fin 4)] else if v % 4 = 1 then q[(1 : Fin 4)]
+      else if v % 4 = 2 then q[(2 : Fin 4)] else q[(3 : Fin 4)]) = q[(⟨v % 4, Nat.mod_lt _ (by decide)⟩ : Fin 4)] := by
+  obtain h | h | h | h : v % 4 = 0 ∨ v % 4 = 1 ∨ v % 4 = 2 ∨ v % 4 = 3 := by omega
+  · rw [show (⟨v % 4, Nat.mod_lt _ (by decide)⟩ : Fin 4) = 0 from Fin.ext h]; simp [h]
+  · rw [show (⟨v % 4, Nat.mod_lt _ (by decide)⟩ : Fin 4) = 1 from Fin.ext h]; simp [h]
+  · rw [show (⟨v % 4, Nat.mod_lt _ (by decide)⟩ : Fin 4) = 2 from Fin.ext h]; simp [h]
+  · rw [show (⟨v % 4, Nat.mod_lt _ (by decide)⟩ : Fin 4) = 3 from Fin.ext h]; simp [h]
+
+end SmallFold
+
 section Generic
 
 variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] [HasDefaultFlatRepr R Rs]
   [ArrayType Rs R] [KernelOps R]
 
-theorem getElem_blockSums {n : Nat} (N off : Nat) (h : off + N ≤ n) (xs : R^[n]) (c : Fin (Blocks.count N)) :
-    (blockSums N off h xs)[c] = Fin.foldl (Nat.min 4096 (N - c.val * 4096)) (fun acc u =>
-      acc + xs[(⟨off + (c.val * 4096 + u.val), Blocks.Lemmas.pos_lt h u.isLt⟩ : Fin n)]) 0 := by
-  unfold blockSums
-  rw [Tensor.Lemmas.getElem_ofFnK]
+/-- The term `u` of the partial `v` of the sum of the range `off, …, off + N - 1` of `xs`: `0` from `N` on. -/
+def term {n : Nat} (N off : Nat) (h : off + N ≤ n) (xs : R^[n]) (v u : Nat) : R :=
+  if hu : v * 1024 + u < N then xs[(⟨off + (v * 1024 + u), Blocks.Lemmas.lane_lt h hu⟩ : Fin n)] else 0
 
-theorem getElem_blockDots {n m : Nat} (N xo yo : Nat) (hx : xo + N ≤ n) (hy : yo + N ≤ m) (xs : R^[n]) (ys : R^[m])
-    (c : Fin (Blocks.count N)) :
-    (blockDots N xo yo hx hy xs ys)[c] = Fin.foldl (Nat.min 4096 (N - c.val * 4096)) (fun acc u =>
-      acc + xs[(⟨xo + (c.val * 4096 + u.val), Blocks.Lemmas.pos_lt hx u.isLt⟩ : Fin n)]
-        * ys[(⟨yo + (c.val * 4096 + u.val), Blocks.Lemmas.pos_lt hy u.isLt⟩ : Fin m)]) 0 := by
-  unfold blockDots
-  rw [Tensor.Lemmas.getElem_ofFnK]
+/-- The term `u` of the partial `v` of the dot product: the rounded product, `0` from `N` on. -/
+def termDot {n m : Nat} (N xo yo : Nat) (hx : xo + N ≤ n) (hy : yo + N ≤ m) (xs : R^[n]) (ys : R^[m])
+    (v u : Nat) : R :=
+  if hu : v * 1024 + u < N then
+    xs[(⟨xo + (v * 1024 + u), Blocks.Lemmas.lane_lt hx hu⟩ : Fin n)]
+      * ys[(⟨yo + (v * 1024 + u), Blocks.Lemmas.lane_lt hy hu⟩ : Fin m)] else 0
 
-theorem getElem_foldSums {G : Nat} (p : R^[G]) :
-    (foldSums p)[(0 : Fin 1)] = Fin.foldl G (fun acc u => acc + p[u]) 0 := by
+/-- **The fold of the partial sums of the lanes**, in every model: the loop over the `4 ⌈N / 4096⌉` partials of the
+loops of their `1024` terms. -/
+theorem getElem_foldSums_blockSums {n : Nat} (N off : Nat) (h : off + N ≤ n) (xs : R^[n]) :
+    (foldSums (blockSums N off h xs))[(0 : Fin 1)] = Fin.foldl (Blocks.count N * 4) (fun acc v =>
+      acc + Fin.foldl 1024 (fun a u => a + term N off h xs v.val u.val) 0) 0 := by
   unfold foldSums
   rw [Tensor.Lemmas.getElem_ofFnK]
+  refine congrArg (fun f => Fin.foldl (Blocks.count N * 4) f 0) (funext fun acc => funext fun v => ?_)
+  show acc + _ = acc + _
+  rw [comp4]
+  unfold blockSums
+  rw [Tensor.Lemmas.getElem_ofFnK, getElem_foldl_ofFn1]
+  have key : ∀ a, a = v.val → ∀ u : Fin 1024,
+      (if hu : a * 1024 + u.val < N then xs[(⟨off + (a * 1024 + u.val), Blocks.Lemmas.lane_lt h hu⟩ : Fin n)] else 0)
+        = term N off h xs v.val u.val := by
+    rintro a rfl u; rfl
+  exact congrArg (acc + ·) (congrArg (fun f => Fin.foldl 1024 f 0) (funext fun a => funext fun u =>
+    congrArg (a + ·) (key (v.val / 4 * 4 + v.val % 4) (Nat.div_add_mod' v.val 4) u)))
+
+/-- **The fold of the partial dot products of the lanes**, in every model, as `getElem_foldSums_blockSums`. -/
+theorem getElem_foldSums_blockDots {n m : Nat} (N xo yo : Nat) (hx : xo + N ≤ n) (hy : yo + N ≤ m) (xs : R^[n])
+    (ys : R^[m]) :
+    (foldSums (blockDots N xo yo hx hy xs ys))[(0 : Fin 1)] = Fin.foldl (Blocks.count N * 4) (fun acc v =>
+      acc + Fin.foldl 1024 (fun a u => a + termDot N xo yo hx hy xs ys v.val u.val) 0) 0 := by
+  unfold foldSums
+  rw [Tensor.Lemmas.getElem_ofFnK]
+  refine congrArg (fun f => Fin.foldl (Blocks.count N * 4) f 0) (funext fun acc => funext fun v => ?_)
+  show acc + _ = acc + _
+  rw [comp4]
+  unfold blockDots
+  rw [Tensor.Lemmas.getElem_ofFnK, getElem_foldl_ofFn1]
+  have key : ∀ a, a = v.val → ∀ u : Fin 1024,
+      (if hu : a * 1024 + u.val < N then xs[(⟨xo + (a * 1024 + u.val), Blocks.Lemmas.lane_lt hx hu⟩ : Fin n)]
+          * ys[(⟨yo + (a * 1024 + u.val), Blocks.Lemmas.lane_lt hy hu⟩ : Fin m)] else 0)
+        = termDot N xo yo hx hy xs ys v.val u.val := by
+    rintro a rfl u; rfl
+  exact congrArg (acc + ·) (congrArg (fun f => Fin.foldl 1024 f 0) (funext fun a => funext fun u =>
+    congrArg (a + ·) (key (v.val / 4 * 4 + v.val % 4) (Nat.div_add_mod' v.val 4) u)))
 
 end Generic
 
@@ -149,79 +201,72 @@ end TwoLoops
 
 /-! ### Over `ℝ` -/
 
-/-- A function of `Fin n` at a position, `0` past `n`. -/
-def ext0 {M : Type} [Zero M] {n : Nat} (f : Fin n → M) (k : Nat) : M := if h : k < n then f ⟨k, h⟩ else 0
-
-theorem ext0_of_lt {M : Type} [Zero M] {n : Nat} (f : Fin n → M) {k : Nat} (h : k < n) : ext0 f k = f ⟨k, h⟩ :=
-  dite_eq_left h
-
-/-- **The blocks of two row-major layouts are their indices**: a sum over the blocks of a function of the two
-entries is the sum over the indices of the shape. -/
-theorem sum_blocks_layout2 {M : Type} [AddCommMonoid M] {q : Rank} {shape : Shape q} {n m : Nat}
+/-- **The partials of two row-major layouts are their indices**: a sum over the partials of the lanes and their
+terms of a function of the two entries (`0` from `N` on) is the sum over the indices of the shape. -/
+theorem sum_lanes_layout2 {M : Type} [AddCommMonoid M] {q : Rank} {shape : Shape q} {n m : Nat}
     (xmap : Layout shape h(n)) (ymap : Layout shape h(m)) (hx : Blocks.worth xmap = true)
     (hy : Blocks.worth ymap = true) (F : Fin n → Fin m → M) :
-    ∑ c : Fin (Blocks.count shape.numel), ∑ i : Fin (Nat.min 4096 (shape.numel - c.val * 4096)),
-        F ⟨(xmap.offset.toScalar : Nat) + (c.val * 4096 + i.val), Blocks.Lemmas.pos_lt (Blocks.Lemmas.worth_bound xmap hx) i.isLt⟩
-          ⟨(ymap.offset.toScalar : Nat) + (c.val * 4096 + i.val), Blocks.Lemmas.pos_lt (Blocks.Lemmas.worth_bound ymap hy) i.isLt⟩
+    ∑ v : Fin (Blocks.count shape.numel * 4), ∑ u : Fin 1024,
+        (if hu : v.val * 1024 + u.val < shape.numel then
+          F ⟨(xmap.offset.toScalar : Nat) + (v.val * 1024 + u.val),
+              Blocks.Lemmas.lane_lt (Blocks.Lemmas.worth_bound xmap hx) hu⟩
+            ⟨(ymap.offset.toScalar : Nat) + (v.val * 1024 + u.val),
+              Blocks.Lemmas.lane_lt (Blocks.Lemmas.worth_bound ymap hy) hu⟩ else 0)
       = ∑ j : FinHTuple shape, F ⟨(xmap j.val).toScalar, FinHTupleMap.Lemmas.eval_toScalar_lt_fin xmap j⟩
           ⟨(ymap j.val).toScalar, FinHTupleMap.Lemmas.eval_toScalar_lt_fin ymap j⟩ := by
   have hrx : Layout.isRowMajor xmap = true := by simp only [Blocks.worth, Bool.and_eq_true] at hx; exact hx.2
   have hry : Layout.isRowMajor ymap = true := by simp only [Blocks.worth, Bool.and_eq_true] at hy; exact hy.2
   have hbx := Blocks.Lemmas.worth_bound xmap hx
   have hby := Blocks.Lemmas.worth_bound ymap hy
-  let F' : Nat → M := fun k => if h : (xmap.offset.toScalar : Nat) + k < n ∧ (ymap.offset.toScalar : Nat) + k < m then
-    F ⟨_, h.1⟩ ⟨_, h.2⟩ else 0
-  have e1 := sum_blocks shape.numel F'
+  set N := shape.numel
+  let F' : Nat → M := fun k => if h : k < N then F ⟨(xmap.offset.toScalar : Nat) + k, by omega⟩
+    ⟨(ymap.offset.toScalar : Nat) + k, by omega⟩ else 0
+  -- the terms are `F'` at the position in the range
+  have e1 : ∀ (v : Fin (Blocks.count N * 4)) (u : Fin 1024),
+      (if hu : v.val * 1024 + u.val < N then
+          F ⟨(xmap.offset.toScalar : Nat) + (v.val * 1024 + u.val), Blocks.Lemmas.lane_lt hbx hu⟩
+            ⟨(ymap.offset.toScalar : Nat) + (v.val * 1024 + u.val), Blocks.Lemmas.lane_lt hby hu⟩ else 0)
+        = F' (v.val * 1024 + u.val) := fun v u => rfl
+  rw [Finset.sum_congr rfl fun v _ => Finset.sum_congr rfl fun u _ => e1 v u]
+  rw [Fin.sum_univ_eq_sum_range (fun c => ∑ u : Fin 1024, F' (c * 1024 + u.val)),
+    Finset.sum_congr rfl fun c _ => Fin.sum_univ_eq_sum_range (fun u => F' (c * 1024 + u)) 1024,
+    Finset.sum_range_blocks_mul 1024 (Blocks.count N * 4) F']
+  -- the range past `N` adds `0`
+  have hle : N ≤ Blocks.count N * 4 * 1024 := by simp only [Blocks.count]; omega
+  obtain ⟨d, hd⟩ : ∃ d, Blocks.count N * 4 * 1024 = N + d := ⟨_, (Nat.add_sub_cancel' hle).symm⟩
+  rw [hd, Finset.sum_range_add,
+    Finset.sum_eq_zero (s := Finset.range d) fun e _ => by simp [F'], add_zero,
+    ← Fin.sum_univ_eq_sum_range F' N]
   rw [← (IndexType.equivFin (I := FinHTuple shape)).symm.sum_comp]
-  have e3 : ∀ e : Fin shape.numel,
-      F ⟨(xmap ((IndexType.equivFin (I := FinHTuple shape)).symm e).val).toScalar,
-          FinHTupleMap.Lemmas.eval_toScalar_lt_fin xmap _⟩
-        ⟨(ymap ((IndexType.equivFin (I := FinHTuple shape)).symm e).val).toScalar,
-          FinHTupleMap.Lemmas.eval_toScalar_lt_fin ymap _⟩ = F' e.val := fun e => by
-    have px := pos_rowMajor xmap hrx e
-    have py := pos_rowMajor ymap hry e
-    have hk : (xmap.offset.toScalar : Nat) + e.val < n ∧ (ymap.offset.toScalar : Nat) + e.val < m := by omega
-    simp only [F', hk, and_self, dite_true]
-    congr 1 <;> exact Fin.ext (by assumption)
-  rw [Finset.sum_congr rfl fun e _ => e3 e, ← e1]
-  refine Finset.sum_congr rfl fun c _ => Finset.sum_congr rfl fun i _ => ?_
-  have hk : (xmap.offset.toScalar : Nat) + (c.val * 4096 + i.val) < n ∧
-      (ymap.offset.toScalar : Nat) + (c.val * 4096 + i.val) < m :=
-    ⟨Blocks.Lemmas.pos_lt hbx i.isLt, Blocks.Lemmas.pos_lt hby i.isLt⟩
-  simp only [F', hk, and_self, dite_true]
+  refine Finset.sum_congr rfl fun e _ => ?_
+  have px : ((xmap ((IndexType.equivFin (I := FinHTuple shape)).symm e).val).toScalar : Nat)
+      = (xmap.offset.toScalar : Nat) + e.val := pos_rowMajor xmap hrx e
+  have py : ((ymap ((IndexType.equivFin (I := FinHTuple shape)).symm e).val).toScalar : Nat)
+      = (ymap.offset.toScalar : Nat) + e.val := pos_rowMajor ymap hry e
+  simp only [F', e.isLt, dite_true]
+  congr 1 <;> exact Fin.ext (by simp only []; omega)
 
 section Real
 
 variable {Rs : Type} {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps ℝ Rt] [HasDefaultFlatRepr ℝ Rs]
   [ArrayType Rs ℝ] [KernelOps ℝ]
 
-
 theorem sumByBlocks_real {q : Rank} {shape : Shape q} {n : Nat} (xs : ℝ^[n]) (xmap : Layout shape h(n))
     (h : Blocks.worth xmap = true) :
     (foldSums (blockSums shape.numel (xmap.offset.toScalar : Nat) (Blocks.Lemmas.worth_bound xmap h) xs))[(0 : Fin 1)]
       = ∑ j : FinHTuple shape, xs.atLayout xmap j := by
-  have hr : Layout.isRowMajor xmap = true := by
-    simp only [Blocks.worth, Bool.and_eq_true] at h; exact h.2
-  rw [getElem_foldSums, Fin.foldl_add_eq_sum]
-  simp only [getElem_blockSums, Fin.foldl_add_eq_sum]
-  have e1 := sum_blocks shape.numel (fun k => ext0 (fun i : Fin n => xs[i]) ((xmap.offset.toScalar : Nat) + k))
-  have e2 := sum_rowMajor xmap hr (ext0 (fun i : Fin n => xs[i]))
-  have hb := Blocks.Lemmas.worth_bound xmap h
-  rw [show (∑ j : FinHTuple shape, xs.atLayout xmap j)
-      = ∑ j : FinHTuple shape, ext0 (fun i : Fin n => xs[i]) ((xmap j.val).toScalar : Nat) from
-    Finset.sum_congr rfl fun j _ => (ext0_of_lt (fun i : Fin n => xs[i])
-      (FinHTupleMap.Lemmas.eval_toScalar_lt_fin xmap j)).symm, e2, ← e1]
-  refine Finset.sum_congr rfl fun c _ => Finset.sum_congr rfl fun u _ => ?_
-  rw [ext0_of_lt _ (Blocks.Lemmas.pos_lt hb u.isLt)]
+  rw [getElem_foldSums_blockSums, Fin.foldl_add_eq_sum]
+  simp only [Fin.foldl_add_eq_sum]
+  exact sum_lanes_layout2 xmap xmap h h (fun a _ => xs[a])
 
 theorem dotByBlocks_real {q : Rank} {shape : Shape q} {n m : Nat} (xs : ℝ^[n]) (xmap : Layout shape h(n)) (ys : ℝ^[m])
     (ymap : Layout shape h(m)) (hx : Blocks.worth xmap = true) (hy : Blocks.worth ymap = true) :
     (foldSums (blockDots shape.numel (xmap.offset.toScalar : Nat) (ymap.offset.toScalar : Nat)
       (Blocks.Lemmas.worth_bound xmap hx) (Blocks.Lemmas.worth_bound ymap hy) xs ys))[(0 : Fin 1)]
       = ∑ j : FinHTuple shape, xs.atLayout xmap j * ys.atLayout ymap j := by
-  rw [getElem_foldSums, Fin.foldl_add_eq_sum]
-  simp only [getElem_blockDots, Fin.foldl_add_eq_sum]
-  exact sum_blocks_layout2 xmap ymap hx hy (fun a b => xs[a] * ys[b])
+  rw [getElem_foldSums_blockDots, Fin.foldl_add_eq_sum]
+  simp only [Fin.foldl_add_eq_sum]
+  exact sum_lanes_layout2 xmap ymap hx hy (fun a b => xs[a] * ys[b])
 
 end Real
 
@@ -235,9 +280,14 @@ variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTen
   [ArrayType Rs R] [KernelOps R] [ToReal R] [LawfulRoundingROps R]
 
 /-- From `Blocks.min` entries on, the two loops are at most `N - 1` additions deep. -/
-theorem depth_le {N : Nat} (h : Blocks.min ≤ N) : Blocks.count N - 1 + (4096 - 1) ≤ N - 1 := by
+theorem depth_le {N : Nat} (h : Blocks.min ≤ N) : Blocks.count N * 4 - 1 + (1024 - 1) + 1 ≤ N := by
   simp only [Blocks.count, Blocks.min] at *
   omega
+
+/-- `|d| = |x|` when `d` is `x` or `0`, `0` otherwise: the absolute value of a term of a partial. -/
+theorem abs_dite_zero {p : Prop} [Decidable p] (a : p → ℝ) :
+    |(if h : p then a h else 0)| = if h : p then |a h| else 0 := by
+  split <;> simp
 
 theorem worth_min {q : Rank} {shape : Shape q} {n : Nat} (xmap : Layout shape h(n)) (h : Blocks.worth xmap = true) :
     Blocks.min ≤ shape.numel := by
@@ -256,18 +306,18 @@ theorem sumByBlocks_error_le {q : Rank} {shape : Shape q} {n : Nat} (xs : R^[n])
   have hR := isRoundingModel (R := R)
   have hu := hR.u_nonneg
   have hd := depth_le (worth_min xmap h)
-  simp only [s, getElem_foldSums, getElem_blockSums] at hfin ⊢
-  have key := two_loops_error_le hR (Blocks.count shape.numel) 4096
-    (fun c => Nat.min 4096 (shape.numel - c.val * 4096)) (fun c => Nat.min_le_left _ _)
-    (fun c i => xs[(⟨(xmap.offset.toScalar : Nat) + (c.val * 4096 + i.val),
-      Blocks.Lemmas.pos_lt (Blocks.Lemmas.worth_bound xmap h) i.isLt⟩ : Fin n)])
-    (fun c i => toReal xs[(⟨(xmap.offset.toScalar : Nat) + (c.val * 4096 + i.val),
-      Blocks.Lemmas.pos_lt (Blocks.Lemmas.worth_bound xmap h) i.isLt⟩ : Fin n)])
-    (fun _ _ => 0) (fun _ _ => le_refl 0) (fun c i _ => by simp) hfin (hn.mono hu hd)
-  simp only [add_zero, Finset.sum_const_zero] at key
-  rw [sum_blocks_layout2 xmap xmap h h (fun a _ => toReal xs[a]),
-    sum_blocks_layout2 xmap xmap h h (fun a _ => |toReal xs[a]|)] at key
-  refine key.trans (mul_le_mul_of_nonneg_right (gamma_mono hu hd hn)
+  have hb := Blocks.Lemmas.worth_bound xmap h
+  simp only [s, getElem_foldSums_blockSums] at hfin ⊢
+  have key := two_loops_error_le hR (Blocks.count shape.numel * 4) 1024 (fun _ => 1024) (fun _ => le_refl _)
+    (fun v i => term shape.numel (xmap.offset.toScalar : Nat) hb xs v.val i.val)
+    (fun v i => if hi : v.val * 1024 + i.val < shape.numel then
+      toReal xs[(⟨(xmap.offset.toScalar : Nat) + (v.val * 1024 + i.val), Blocks.Lemmas.lane_lt hb hi⟩ : Fin n)] else 0)
+    (fun _ _ => 0) (fun _ _ => le_refl 0)
+    (fun v i _ => by unfold term; split <;> simp [toReal_zero]) hfin (hn.mono hu (by omega))
+  simp only [add_zero, Finset.sum_const_zero, abs_dite_zero] at key
+  rw [sum_lanes_layout2 xmap xmap h h (fun a _ => toReal xs[a]),
+    sum_lanes_layout2 xmap xmap h h (fun a _ => |toReal xs[a]|)] at key
+  refine key.trans (mul_le_mul_of_nonneg_right (gamma_mono hu (by omega) hn)
     (Finset.sum_nonneg fun j _ => abs_nonneg _))
 
 /-- The number of indices of a shape. -/
@@ -293,21 +343,49 @@ theorem dotByBlocks_error_le {q : Rank} {shape : Shape q} {n m : Nat} (xs : R^[n
   have hd := depth_le (worth_min xmap hx)
   have hbx := Blocks.Lemmas.worth_bound xmap hx
   have hby := Blocks.Lemmas.worth_bound ymap hy
-  simp only [s, getElem_foldSums, getElem_blockDots] at hfin ⊢
-  have key := two_loops_error_le hR (Blocks.count shape.numel) 4096
-    (fun c => Nat.min 4096 (shape.numel - c.val * 4096)) (fun c => Nat.min_le_left _ _)
-    (fun c i => xs[(⟨(xmap.offset.toScalar : Nat) + (c.val * 4096 + i.val), Blocks.Lemmas.pos_lt hbx i.isLt⟩ : Fin n)]
-      * ys[(⟨(ymap.offset.toScalar : Nat) + (c.val * 4096 + i.val), Blocks.Lemmas.pos_lt hby i.isLt⟩ : Fin m)])
-    (fun c i => toReal xs[(⟨(xmap.offset.toScalar : Nat) + (c.val * 4096 + i.val), Blocks.Lemmas.pos_lt hbx i.isLt⟩ : Fin n)]
-      * toReal ys[(⟨(ymap.offset.toScalar : Nat) + (c.val * 4096 + i.val), Blocks.Lemmas.pos_lt hby i.isLt⟩ : Fin m)])
-    (fun c i => u * |toReal xs[(⟨(xmap.offset.toScalar : Nat) + (c.val * 4096 + i.val), Blocks.Lemmas.pos_lt hbx i.isLt⟩ : Fin n)]
-      * toReal ys[(⟨(ymap.offset.toScalar : Nat) + (c.val * 4096 + i.val), Blocks.Lemmas.pos_lt hby i.isLt⟩ : Fin m)]| + η)
-    (fun _ _ => by positivity) (fun c i hf => hR.mul_error_le hf) hfin
-    (GammaValid.mono hu (m := Blocks.count shape.numel - 1 + (4096 - 1)) (n := shape.numel) (by omega) hn)
-  rw [sum_blocks_layout2 xmap ymap hx hy (fun a b => toReal xs[a] * toReal ys[b]),
-    sum_blocks_layout2 xmap ymap hx hy (fun a b => |toReal xs[a] * toReal ys[b]| + (u * |toReal xs[a] * toReal ys[b]| + η)),
-    sum_blocks_layout2 xmap ymap hx hy (fun a b => u * |toReal xs[a] * toReal ys[b]| + η)] at key
-  set k := Blocks.count shape.numel - 1 + (4096 - 1)
+  simp only [s, getElem_foldSums_blockDots] at hfin ⊢
+  -- the real product of a term, and its bound, `0` from `N` on
+  let P : (v : Fin (Blocks.count shape.numel * 4)) → Fin 1024 → ℝ := fun v i =>
+    if hi : v.val * 1024 + i.val < shape.numel then
+      toReal xs[(⟨(xmap.offset.toScalar : Nat) + (v.val * 1024 + i.val), Blocks.Lemmas.lane_lt hbx hi⟩ : Fin n)]
+        * toReal ys[(⟨(ymap.offset.toScalar : Nat) + (v.val * 1024 + i.val), Blocks.Lemmas.lane_lt hby hi⟩ : Fin m)]
+    else 0
+  let E : (v : Fin (Blocks.count shape.numel * 4)) → Fin 1024 → ℝ := fun v i =>
+    if hi : v.val * 1024 + i.val < shape.numel then
+      u * |toReal xs[(⟨(xmap.offset.toScalar : Nat) + (v.val * 1024 + i.val), Blocks.Lemmas.lane_lt hbx hi⟩ : Fin n)]
+        * toReal ys[(⟨(ymap.offset.toScalar : Nat) + (v.val * 1024 + i.val), Blocks.Lemmas.lane_lt hby hi⟩ : Fin m)]| + η
+    else 0
+  have hE : ∀ v i, 0 ≤ E v i := fun v i => by simp only [E]; split <;> positivity
+  have hleaf : ∀ v i, ROps.IsFinite (termDot shape.numel (xmap.offset.toScalar : Nat) (ymap.offset.toScalar : Nat)
+      hbx hby xs ys v.val i.val) → |toReal (termDot shape.numel (xmap.offset.toScalar : Nat)
+        (ymap.offset.toScalar : Nat) hbx hby xs ys v.val i.val) - P v i| ≤ E v i := fun v i hf => by
+    simp only [P, E]
+    unfold termDot at hf ⊢
+    split
+    · rename_i hi
+      simp only [hi, dite_true] at hf
+      exact hR.mul_error_le hf
+    · simp [toReal_zero]
+  have key := two_loops_error_le hR (Blocks.count shape.numel * 4) 1024 (fun _ => 1024) (fun _ => le_refl _)
+    (fun v i => termDot shape.numel (xmap.offset.toScalar : Nat) (ymap.offset.toScalar : Nat) hbx hby xs ys
+      v.val i.val) P E hE hleaf hfin
+    (GammaValid.mono hu (m := Blocks.count shape.numel * 4 - 1 + (1024 - 1)) (n := shape.numel) (by omega) hn)
+  have eP : ∀ v i, P v i = if hi : v.val * 1024 + i.val < shape.numel then
+      toReal xs[(⟨(xmap.offset.toScalar : Nat) + (v.val * 1024 + i.val), Blocks.Lemmas.lane_lt hbx hi⟩ : Fin n)]
+        * toReal ys[(⟨(ymap.offset.toScalar : Nat) + (v.val * 1024 + i.val), Blocks.Lemmas.lane_lt hby hi⟩ : Fin m)]
+      else 0 := fun _ _ => rfl
+  have eA : ∀ v i, |P v i| + E v i = if hi : v.val * 1024 + i.val < shape.numel then
+      |toReal xs[(⟨(xmap.offset.toScalar : Nat) + (v.val * 1024 + i.val), Blocks.Lemmas.lane_lt hbx hi⟩ : Fin n)]
+        * toReal ys[(⟨(ymap.offset.toScalar : Nat) + (v.val * 1024 + i.val), Blocks.Lemmas.lane_lt hby hi⟩ : Fin m)]|
+      + (u * |toReal xs[(⟨(xmap.offset.toScalar : Nat) + (v.val * 1024 + i.val), Blocks.Lemmas.lane_lt hbx hi⟩ : Fin n)]
+        * toReal ys[(⟨(ymap.offset.toScalar : Nat) + (v.val * 1024 + i.val), Blocks.Lemmas.lane_lt hby hi⟩ : Fin m)]| + η)
+      else 0 := fun v i => by simp only [P, E]; split <;> simp
+  rw [Finset.sum_congr rfl fun v _ => Finset.sum_congr rfl fun i _ => eP v i,
+    Finset.sum_congr rfl fun v _ => Finset.sum_congr rfl fun i _ => eA v i,
+    sum_lanes_layout2 xmap ymap hx hy (fun a b => toReal xs[a] * toReal ys[b]),
+    sum_lanes_layout2 xmap ymap hx hy (fun a b => |toReal xs[a] * toReal ys[b]| + (u * |toReal xs[a] * toReal ys[b]| + η)),
+    sum_lanes_layout2 xmap ymap hx hy (fun a b => u * |toReal xs[a] * toReal ys[b]| + η)] at key
+  set k := Blocks.count shape.numel * 4 - 1 + (1024 - 1)
   set P := ∑ j : FinHTuple shape, |p j|
   have e2 : ∑ j : FinHTuple shape, (|p j| + (u * |p j| + η)) = (1 + u) * P + N * η := by
     simp only [Finset.sum_add_distrib, ← Finset.mul_sum, Finset.sum_const, Finset.card_univ, card_finHTuple,
