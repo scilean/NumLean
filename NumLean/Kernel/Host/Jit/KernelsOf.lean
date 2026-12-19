@@ -22,7 +22,7 @@ those that only call declarations that launch. Each is read as `@[jit_precompile
 (`Host.Jit.kernelsOf`, `Host/Jit/Collect.lean`), without a scalar: so a kernel launched by hand is found as one of
 `Tensor.ofFnK`, and nothing rests on the names of the call sites. A declaration whose kernels cannot be read closed (a kernel
 that depends on its parameters, a definition that cannot be read) is an error that names it: list it after `without`, or
-give it an entry by hand.
+give it an entry by hand. A private declaration is found, and named, by the name it has in the source.
 
 Nothing here is trusted: the list is evaluated when the term is elaborated, and a kernel that is missed is only not tested.
 -/
@@ -41,14 +41,14 @@ syntax (name := kernelsOfTerm) "kernels_of% " ident (" without" (ppSpace ident)+
 the order of their names. -/
 def launchingUnder (env : Environment) (p : Name) (out : Array Name) : Array Name :=
   let ns := env.constants.fold (init := #[]) fun a n ci =>
-    if p.isPrefixOf n && !out.any (·.isPrefixOf n) && ci.hasValue && !n.isInternalDetail &&
+    -- a private declaration is matched by the name it has in the source, `_private.<module>.0.<name>` otherwise
+    let u := privateToUserName n
+    if p.isPrefixOf u && !out.any (·.isPrefixOf u) && ci.hasValue && !u.isInternalDetail &&
         !JitUnfold.isUnfolded env n && (JitUnfold.coverage env n).isSome then a.push n else a
-  ns.qsort Name.lt
+  ns.qsort fun a b => Name.lt (privateToUserName a) (privateToUserName b)
 
-@[term_elab kernelsOfTerm, inherit_doc kernelsOfTerm]
-def elabKernelsOf : TermElab := fun stx _ => do
-  let p := stx[1].getId
-  let out := stx[2][1].getArgs.map (·.getId)
+/-- The term of `kernels_of% p without out`. -/
+def kernelsUnder (p : Name) (out : Array Name) : TermElabM Lean.Expr := do
   let env ← getEnv
   let names := launchingUnder env p out
   let mut seen : Array Lean.Expr := #[]
@@ -65,12 +65,18 @@ def elabKernelsOf : TermElab := fun stx _ => do
         if k.hasFVar || k.hasMVar then throwError "a kernel is not closed:{indentExpr k}"
         unless seen.contains k do
           seen := seen.push k
-          elems := elems.push (← mkAppM ``Prod.mk #[toExpr n, k])
+          elems := elems.push (← mkAppM ``Prod.mk #[toExpr (privateToUserName n), k])
     catch e =>
       bad := bad.push m!"`{.ofConstName n}`: {e.toMessageData}"
   unless bad.isEmpty do
     throwError m!"kernels_of%: the kernels of {bad.size} declarations cannot be read closed; leave them out with `without`, \
       and test their kernels by hand:{indentD (MessageData.joinSep bad.toList Format.line)}"
   mkListLit (← mkAppM ``Prod #[mkConst ``Lean.Name, mkConst ``NumLean.KernelLang.Kernel]) elems.toList
+
+@[term_elab kernelsOfTerm, inherit_doc kernelsOfTerm]
+def elabKernelsOf : TermElab := fun stx _ =>
+  -- the body of a public definition is elaborated with the exported part of the environment only: read all of it, so that
+  -- the private declarations of this module are found too
+  withoutExporting <| kernelsUnder stx[1].getId (stx[2][1].getArgs.map (·.getId))
 
 end NumLean.KernelLang.Host.Jit

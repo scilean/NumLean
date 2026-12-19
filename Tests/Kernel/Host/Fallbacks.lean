@@ -101,13 +101,17 @@ def runGiven (k : ElemKernel .real) (ps : Env Float k.sig.params) (ins : Ins Flo
 
 end Given
 
-/-- The kernels that the declarations of this module launch: `offK`, by hand in `offRun`. (`child` launches through
-`offRun`, `twice`, `next`, `nextN` launch nothing.) -/
+/-- A private helper that launches: found by the name it has in the source. -/
+private def privTriple (x : Float^[13]) : Float^[13] := Tensor.ofFnK fun i => x[i] * 3
+
+/-- The kernels that the declarations of this module launch: `offK`, by hand in `offRun`, and the kernel of the private
+`privTriple`. (`child` launches through `offRun`; `twice`, `next`, `nextN` launch nothing.) -/
 def mine : List (Lean.Name × Kernel) :=
   kernels_of% NumLean.Tests.KernelLang.Host.Fallbacks without NumLean.Tests.KernelLang.Host.Fallbacks.Given
 
-#guard mine.map (·.1) == [`NumLean.Tests.KernelLang.Host.Fallbacks.offRun]
-#guard mine.map (fun (_, k) => k.toHostC .f64 .i32) == [offK.toKernel.toHostC .f64 .i32]
+#guard mine.map (·.1) ==
+  [`NumLean.Tests.KernelLang.Host.Fallbacks.offRun, `NumLean.Tests.KernelLang.Host.Fallbacks.privTriple]
+#guard (mine.map (fun (_, k) => k.toHostC .f64 .i32)).head? == some (offK.toKernel.toHostC .f64 .i32)
 
 /-- error: kernels_of%: the kernels of 1 declarations cannot be read closed -/
 #guard_msgs (substring := true) in
