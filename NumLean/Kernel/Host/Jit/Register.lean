@@ -145,30 +145,60 @@ elaboration may not refer to it (`Invalid meta definition …, 'f' is not access
 def interpHasCode (env : Environment) (c : Name) : Bool :=
   (env.getModuleIdxFor? c).isNone || getIRPhases env c != .runtime
 
+/-- Whether the definition `c` is kept as it is by `inlineUncompiled`, whatever its phase: its body is not what runs
+(`@[implemented_by]`, `@[extern]`), it is not safe (`unsafe`, the implementation of a `partial` one), or it is recursive
+(its body refers to itself, or is a `brecOn`, `binductionOn` or `WellFounded.fix`: written out, the code generator would
+reject it, or the rewrite would not stop); matchers and auxiliary recursors are kept too. -/
+def keepsDefinition (env : Environment) (c : Name) (d : DefinitionVal) : MetaM Bool := do
+  if (← Meta.isMatcher c) || isAuxRecursor env c || isNoConfusion env c then return true
+  if (Compiler.getImplementedBy? env c).isSome || isExtern env c || d.safety != .safe then return true
+  return d.value.getUsedConstants.any fun n =>
+    n == c || n == ``WellFounded.fix ||
+      match n with
+      | .str _ "brecOn" | .str _ "binductionOn" => true
+      | _ => false
+
 /-- **The kernel term `k` with the definitions that the interpreter may not run written out** (`interpHasCode`): a
 definition of a module imported without `meta import` (such as a kernel function, a `kernel_fn` of a package, that the
-kernel calls) is replaced by its body, and so is a definition of this module whose body leads to one; matchers and
-auxiliary recursors are kept. The interpreter that evaluates the kernel then runs it (otherwise: `Could not find native
-implementation of external declaration 'f'`, or `'f' is not accessible here`), and the term is the same kernel. A
-definition whose body is not exposed is kept, and the attribute reports it as before. -/
+kernel calls) is replaced by its body, and so is a definition of this module whose body leads to one. The interpreter
+that evaluates the kernel then runs it (otherwise: `Could not find native implementation of external declaration 'f'`,
+or `'f' is not accessible here`), and the term is the same kernel: only definitions whose body is what runs are written
+out. Kept as they are (`keepsDefinition`): `@[implemented_by]` and `@[extern]` definitions, `unsafe` ones, recursive
+ones, matchers and auxiliary recursors; and a definition whose body is not exposed. When one of them is needed and the
+interpreter may not run it, the attribute reports it as before. -/
 def inlineUncompiled (k : Lean.Expr) : MetaM Lean.Expr := do
   let env ← getEnv
   let cache ← IO.mkRef ({} : NameMap Bool)
-  -- whether `c` is written out; `false` while `c` is looked at, so a recursive definition stops
-  let rec needs (fuel : Nat) (c : Name) : MetaM Bool := do
-    if let some b := (← cache.get).find? c then return b
-    cache.modify (·.insert c false)
-    let some (.defnInfo d) := env.find? c | return false
-    if (← Meta.isMatcher c) || isAuxRecursor env c || isNoConfusion env c then return false
-    let b ← match fuel, interpHasCode env c, env.getModuleIdxFor? c with
-      | _, false, _ => pure true
-      | fuel + 1, true, none => d.value.getUsedConstants.anyM (needs fuel)
-      | _, _, _ => pure false
-    cache.modify (·.insert c b)
-    return b
+  let visiting ← IO.mkRef ({} : NameSet)
+  -- whether `c` is written out, and whether the answer met a definition that was being looked at (a cycle): such an
+  -- answer is not cached, since it may depend on where the walk entered the cycle
+  let rec needs (fuel : Nat) (c : Name) : MetaM (Bool × Bool) := do
+    if let some b := (← cache.get).find? c then return (b, false)
+    if (← visiting.get).contains c then return (false, true)
+    let some (.defnInfo d) := env.find? c | return (false, false)
+    if ← keepsDefinition env c d then
+      cache.modify (·.insert c false)
+      return (false, false)
+    visiting.modify (·.insert c)
+    let (b, cyc) ← match fuel, interpHasCode env c, env.getModuleIdxFor? c with
+      | _, false, _ => pure (true, false)
+      | fuel + 1, true, none => do
+        let mut cyc := false
+        let mut b := false
+        for n in d.value.getUsedConstants do
+          let (bn, cn) ← needs fuel n
+          cyc := cyc || cn
+          if bn then
+            b := true
+            break
+        pure (b, cyc)
+      | _, _, _ => pure (false, false)
+    visiting.modify (·.erase c)
+    unless cyc do cache.modify (·.insert c b)
+    return (b, cyc)
   Meta.transform k (pre := fun e => do
     let .const c us := e.getAppFn | return .continue
-    unless ← needs 64 c do return .continue
+    unless (← needs 64 c).1 do return .continue
     let some (.defnInfo d) := env.find? c | return .continue
     return .visit ((d.value.instantiateLevelParams d.levelParams us).beta e.getAppArgs))
 
