@@ -95,7 +95,12 @@ variable {Q : Unit → StAt R S Γ → Prop}
     rw [← List.append_assoc]; exact h
 
 /-- A branch: the precondition of each branch under its outcome of the condition (two implications, which `vcgen`
-splits and walks also when the condition is not decided). -/
+splits and walks also when the condition is not decided).
+
+**Cost.** The postcondition `Q`, the rest of the body, is in both conjuncts: `k` sequential branches whose
+conditions are not decided give `2^k` goals (8 give 512, minutes of elaboration). Around it: a value chosen by a
+condition is a `select` (an expression, one goal); a branch whose effect a mid-condition states is proved apart
+with `triple_ite` and composed with `spec_seq` under that mid-condition. -/
 @[spec] theorem spec_ite (k : Expr S Γ .bool) (t e : Stmt S Γ) :
     Triple (Stmt.At.mk (c := c) (.ite k t e))
       (fun σ => (k.eval c σ.ρ = true → wp (Stmt.At.mk (c := c) t) Q eposts σ) ∧

@@ -29,6 +29,11 @@ and did not close in 300 s, so every value proof went by evaluation.
   `(k.eval c σ.ρ = true → wp t …) ∧ (k.eval c σ.ρ = false → wp e …)`. With `bif k.eval c σ.ρ then wp t … else wp e …`
   (the first version) `vcgen` walks neither branch when the condition is not decided: a branch in a loop
   (`k < m` at the index `k`) was left as `if … then wp … else wp …` after `simp`.
+  **Its cost:** the rest of the body is the postcondition of both branches, so `k` sequential branches whose
+  conditions are not decided give `2^k` goals (a probe of the review with 8 such branches: 512 goals, about 6.5 min).
+  The acceptance kernels branch by `select` (an expression), one goal. Around it: `select` for a value chosen by a
+  condition; for a statement-level branch, `Stmt.Lemmas.triple_ite` under a stated mid-condition, composed by
+  `spec_seq` (the join by hand).
 * **The condition is evaluated by an ordinary simp set**, `kernel_eval` (`IR/KernelEvalLemmas.lean`): the
   evaluation of the IR (`Expr.eval`, `Env.get`, `Env.set`, `Vars.vals`, `Bufs.get`), the integer operators and
   comparisons as Lean's (`min`, `max`, `Int.tmod`, `decide`), `select` as `if`, `vec(a, b, c)` as
@@ -161,6 +166,9 @@ is not measured. The targets `faceSpeedOf` and
 
 ## Open
 
+* A join rule for `Stmt.ite`: a rule that takes an intermediate assertion after the branch (as the join points of
+  Lean's `mvcgen` for an `if` in `do`), so that sequential branches cost one goal each, not a product. Until then,
+  the routes of "A branch is two implications".
 * The upstream report of the `shareCommon` failure (the reproducer above); with it fixed, the generic
   `KFun.Lemmas.spec_impl` can be the `@[spec]` and the per-arity rules go.
 * The names of the hypotheses: `vcgen` introduces `x✝`, while the IR prints the locals as `x₀ x₁ …`. A rule cannot
