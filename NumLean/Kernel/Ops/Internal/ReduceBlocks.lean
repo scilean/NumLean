@@ -8,12 +8,13 @@ public import NumLean.Kernel.Ops.ReduceBlocks
 public import NumLean.Kernel.OfFnLemmas
 public import NumLean.Kernel.Ops.ReduceDenseLemmas
 public import NumLean.Kernel.Ring.ReduceDenseLemmas
+public import NumLean.Mathlib.Algebra.BigOperators.Blocks
 
 /-!
 # The threaded sum and dot product of the host: the proofs
 
 The entries of the launches (`getElem_blockSums`, `getElem_blockDots`, `getElem_foldSums`: their folds, in every
-model); the blocks cut the range `0, …, N - 1` (`sum_blocks`); a row-major layout is the range from its offset
+model); the blocks cut the range `0, …, N - 1` (`sum_blocks`, from `Finset.sum_range_blocks`); a row-major layout is the range from its offset
 (`sum_rowMajor`); over `ℝ` the operations are the sums of NumLean; on floats the bounds of
 `LawfulRoundingTensorRingOps`, from the loop bounds of `Mathlib/Rounding/Loop.lean`: a block is a loop of at most
 `4096` additions, the partial sums a loop of `⌈N / 4096⌉`, and `⌈N / 4096⌉ - 1 + 4095 ≤ N - 1` from `Blocks.min` on.
@@ -27,31 +28,14 @@ open NumLean.Tensor
 
 /-! ### The blocks cut the range -/
 
-/-- The first `K` blocks of `N`: the entries below `min N (4096 K)`. -/
-theorem sum_blocks_range {M : Type} [AddCommMonoid M] (N : Nat) (f : Nat → M) (K : Nat) :
-    ∑ c ∈ Finset.range K, ∑ u ∈ Finset.range (Nat.min 4096 (N - c * 4096)), f (c * 4096 + u)
-      = ∑ e ∈ Finset.range (Nat.min N (K * 4096)), f e := by
-  induction K with
-  | zero => simp
-  | succ K ih =>
-    rw [Finset.sum_range_succ, ih]
-    have hsplit : Nat.min N ((K + 1) * 4096) = Nat.min N (K * 4096) + Nat.min 4096 (N - K * 4096) := by
-      simp only [Nat.min_def]; split <;> split <;> split <;> omega
-    rw [hsplit, Finset.sum_range_add]
-    congr 1
-    by_cases hN : N ≤ K * 4096
-    · have : Nat.min 4096 (N - K * 4096) = 0 := by simp only [Nat.min_def]; split <;> omega
-      rw [this]; simp
-    · have : Nat.min N (K * 4096) = K * 4096 := by simp only [Nat.min_def]; split <;> omega
-      rw [this]
-
 /-- **The blocks cut the range**: the sums of the blocks of `N` entries are the sum of the `N` entries. -/
 theorem sum_blocks {M : Type} [AddCommMonoid M] (N : Nat) (f : Nat → M) :
     ∑ c : Fin (Blocks.count N), ∑ u : Fin (Nat.min 4096 (N - c.val * 4096)), f (c.val * 4096 + u.val)
       = ∑ e : Fin N, f e.val := by
   rw [Fin.sum_univ_eq_sum_range (fun c => ∑ u : Fin (Nat.min 4096 (N - c * 4096)), f (c * 4096 + u.val)),
     Fin.sum_univ_eq_sum_range f]
-  rw [Finset.sum_congr rfl fun c _ => Fin.sum_univ_eq_sum_range (fun u => f (c * 4096 + u)) _, sum_blocks_range]
+  rw [Finset.sum_congr rfl fun c _ => Fin.sum_univ_eq_sum_range (fun u => f (c * 4096 + u)) _,
+    Finset.sum_range_blocks 4096 N f]
   rw [show Nat.min N (Blocks.count N * 4096) = N by simp only [Blocks.count, Nat.min_def]; split <;> omega]
 
 /-! ### A row-major layout is the range from its offset -/
@@ -171,16 +155,6 @@ def ext0 {M : Type} [Zero M] {n : Nat} (f : Fin n → M) (k : Nat) : M := if h :
 theorem ext0_of_lt {M : Type} [Zero M] {n : Nat} (f : Fin n → M) {k : Nat} (h : k < n) : ext0 f k = f ⟨k, h⟩ :=
   dite_eq_left h
 
-/-- A fold of additions over `Fin n` from `0` is the sum. -/
-theorem foldl_add_real (n : Nat) (f : Fin n → ℝ) : Fin.foldl n (fun acc u => acc + f u) 0 = ∑ u, f u := by
-  suffices ∀ a, Fin.foldl n (fun acc u => acc + f u) a = a + ∑ u, f u by simpa using this 0
-  induction n with
-  | zero => simp
-  | succ n ih =>
-    intro a
-    rw [Fin.foldl_succ_last, Fin.sum_univ_castSucc, ih (fun u => f u.castSucc)]
-    ring
-
 /-- **The blocks of two row-major layouts are their indices**: a sum over the blocks of a function of the two
 entries is the sum over the indices of the shape. -/
 theorem sum_blocks_layout2 {M : Type} [AddCommMonoid M] {q : Rank} {shape : Shape q} {n m : Nat}
@@ -228,8 +202,8 @@ theorem sumByBlocks_real {q : Rank} {shape : Shape q} {n : Nat} (xs : ℝ^[n]) (
       = ∑ j : FinHTuple shape, xs.atLayout xmap j := by
   have hr : Layout.isRowMajor xmap = true := by
     simp only [Blocks.worth, Bool.and_eq_true] at h; exact h.2
-  rw [getElem_foldSums, foldl_add_real]
-  simp only [getElem_blockSums, foldl_add_real]
+  rw [getElem_foldSums, Fin.foldl_add_eq_sum]
+  simp only [getElem_blockSums, Fin.foldl_add_eq_sum]
   have e1 := sum_blocks shape.numel (fun k => ext0 (fun i : Fin n => xs[i]) ((xmap.offset.toScalar : Nat) + k))
   have e2 := sum_rowMajor xmap hr (ext0 (fun i : Fin n => xs[i]))
   have hb := Blocks.Lemmas.worth_bound xmap h
@@ -245,8 +219,8 @@ theorem dotByBlocks_real {q : Rank} {shape : Shape q} {n m : Nat} (xs : ℝ^[n])
     (foldSums (blockDots shape.numel (xmap.offset.toScalar : Nat) (ymap.offset.toScalar : Nat)
       (Blocks.Lemmas.worth_bound xmap hx) (Blocks.Lemmas.worth_bound ymap hy) xs ys))[(0 : Fin 1)]
       = ∑ j : FinHTuple shape, xs.atLayout xmap j * ys.atLayout ymap j := by
-  rw [getElem_foldSums, foldl_add_real]
-  simp only [getElem_blockDots, foldl_add_real]
+  rw [getElem_foldSums, Fin.foldl_add_eq_sum]
+  simp only [getElem_blockDots, Fin.foldl_add_eq_sum]
   exact sum_blocks_layout2 xmap ymap hx hy (fun a b => xs[a] * ys[b])
 
 end Real

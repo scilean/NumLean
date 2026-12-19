@@ -7,6 +7,7 @@ module
 public import NumLean.Kernel.Scan
 public import NumLean.Kernel.OfFnLemmas
 public import NumLean.Kernel.Ops.UpdateLemmas
+public import NumLean.Mathlib.Algebra.BigOperators.Blocks
 public import NumLean.Kernel.Lib.GatherLemmas
 
 /-!
@@ -14,8 +15,8 @@ public import NumLean.Kernel.Lib.GatherLemmas
 
 Over `ℝ`, `Tensor.scanRows` is the prefix sum of every row (`getElem_scanRows_real`), by strong induction on the
 length of the rows: a fold of a block is the sum of its entries (`foldl_add_eq`), the sums of the blocks before the
-block of an entry are the sum of the entries before the block (`sum_blocks`), and the entries before an entry are
-those before its block and those of its block before it.
+block of an entry are the sum of the entries before the block (`Finset.sum_range_blocks_mul`), and the entries
+before an entry are those before its block and those of its block before it.
 -/
 
 @[expose] public section
@@ -24,23 +25,10 @@ namespace NumLean.Tensor.Scan.Internal
 
 open NumLean.KernelLang
 
-/-- A fold of additions over `Fin n` from `a` is `a` plus the sum. -/
+/-- A fold of additions over `Fin n` from `a` is `a` plus the sum over the range (`Fin.foldl_add_eq_add_sum`). -/
 theorem foldl_add_eq (n : Nat) (f : Nat → ℝ) (a : ℝ) :
     Fin.foldl n (fun acc u => acc + f u.val) a = a + ∑ u ∈ Finset.range n, f u := by
-  induction n generalizing a with
-  | zero => simp
-  | succ n ih =>
-    rw [Fin.foldl_succ_last, Finset.sum_range_succ]
-    simp only [Fin.val_last, Fin.val_castSucc] at *
-    rw [ih]; ring
-
-/-- The sums of `4` consecutive values, of the first `C` runs, are the sum of the first `4 C` values. -/
-theorem sum_blocks (C : Nat) (g : Nat → ℝ) :
-    ∑ c ∈ Finset.range C, ∑ u ∈ Finset.range 4, g (c * 4 + u) = ∑ j ∈ Finset.range (C * 4), g j := by
-  induction C with
-  | zero => simp
-  | succ C ih =>
-    rw [Finset.sum_range_succ, ih, Nat.succ_mul, Finset.sum_range_add]
+  rw [Fin.foldl_add_eq_add_sum, Fin.sum_univ_eq_sum_range f]
 
 /-- The entries of a row with a position below `m ≤ S`, as a sum over a range. -/
 theorem sum_range_row {S : Nat} (m : Nat) (hm : m ≤ S) (x : Fin S → ℝ) :
@@ -57,15 +45,6 @@ theorem sum_range_row {S : Nat} (m : Nat) (hm : m ≤ S) (x : Fin S → ℝ) :
     Finset.sum_eq_zero fun u _ => by simp
   rw [h2, add_zero]
   exact Finset.sum_congr rfl fun j hj => by simp [Finset.mem_range.mp hj]
-
-/-- A fold of additions over `Fin n` from `a` is `a` plus the sum, for a term that sees the index. -/
-theorem foldl_add_eq_fin (n : Nat) (f : Fin n → ℝ) (a : ℝ) :
-    Fin.foldl n (fun acc u => acc + f u) a = a + ∑ u, f u := by
-  induction n generalizing a with
-  | zero => simp
-  | succ n ih =>
-    rw [Fin.foldl_succ_last, Fin.sum_univ_castSucc, ih (fun u => f u.castSucc)]
-    ring
 
 section Generic
 
@@ -137,7 +116,7 @@ theorem getElem_blocks {nb S : Nat} (e : Nat) (he : e ≤ 1) (x : ℝ^[nb, S]) (
     (i : Fin S) :
     (blocks e he x offs)[β, i] = offs[β, (⟨i.val / 4, Lemmas.blockIdx_lt i.isLt⟩ : Fin (numBlocks S))]
       + ∑ u ∈ Finset.range (i.val % 4 + e), G x β (i.val / 4 * 4 + u) := by
-  rw [getElem_blocks_eq, foldl_add_eq_fin (f := fun u : Fin 4 => if h : u.val < i.val % 4 + e then
+  rw [getElem_blocks_eq, Fin.foldl_add_eq_add_sum (h := fun u : Fin 4 => if h : u.val < i.val % 4 + e then
       x[β, (⟨i.val / 4 * 4 + u.val, Lemmas.block_lt i.isLt h he⟩ : Fin S)] else 0),
     sum_block x β (i.val / 4) _ (by have := Nat.mod_lt i.val (show 4 > 0 by omega); omega)
       fun u hu => Lemmas.block_lt i.isLt hu he]
@@ -145,7 +124,7 @@ theorem getElem_blocks {nb S : Nat} (e : Nat) (he : e ≤ 1) (x : ℝ^[nb, S]) (
 /-- **The entries of a row of one block over `ℝ`**: the sum of the `i % 4 + e` first entries of the block. -/
 theorem getElem_blocks0 {nb S : Nat} (e : Nat) (he : e ≤ 1) (x : ℝ^[nb, S]) (β : Fin nb) (i : Fin S) :
     (blocks0 e he x)[β, i] = ∑ u ∈ Finset.range (i.val % 4 + e), G x β (i.val / 4 * 4 + u) := by
-  rw [getElem_blocks0_eq, foldl_add_eq_fin (f := fun u : Fin 4 => if h : u.val < i.val % 4 + e then
+  rw [getElem_blocks0_eq, Fin.foldl_add_eq_add_sum (h := fun u : Fin 4 => if h : u.val < i.val % 4 + e then
       x[β, (⟨i.val / 4 * 4 + u.val, Lemmas.block_lt i.isLt h he⟩ : Fin S)] else 0),
     sum_block x β (i.val / 4) _ (by have := Nat.mod_lt i.val (show 4 > 0 by omega); omega)
       fun u hu => Lemmas.block_lt i.isLt hu he, zero_add]
@@ -174,7 +153,7 @@ theorem scanRows_real (k : ScanKind) {nb : Nat} : ∀ (S : Nat) (x : ℝ^[nb, S]
           have := Finset.mem_range.mp hc; have := Lemmas.blockIdx_lt i.isLt; omega
         simp only [G, hc', dite_true]
         exact getElem_blockSums x β ⟨c, hc'⟩
-      rw [Finset.sum_congr rfl hb, sum_blocks, ← Finset.sum_range_add]
+      rw [Finset.sum_congr rfl hb, Finset.sum_range_blocks_mul 4, ← Finset.sum_range_add]
       congr 2
       have := Nat.div_add_mod i.val 4
       omega
