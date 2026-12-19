@@ -22,6 +22,7 @@ public import NumLean.Kernel.IR.Internal.ElemKernel
 public import NumLean.Kernel.IR.Internal.ElemSplit
 public import NumLean.Kernel.IR.Internal.Eval
 public import NumLean.Kernel.IR.Internal.Interval
+public import NumLean.Kernel.IR.Internal.KernelBodyAttr
 public import NumLean.Kernel.IR.Internal.KernelEvalAttr
 public import NumLean.Kernel.IR.Internal.Loads
 public import NumLean.Kernel.IR.Internal.Subst

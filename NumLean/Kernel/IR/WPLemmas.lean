@@ -22,6 +22,12 @@ proof is in `IR/Internal/WP.lean`), `spec_seqOf_ofFn` (a staged loop).
 arguments (from `KFun.correct`), for every kernel function: `vcgen` never looks at an implementation. The rules
 `vcgen` applies are `spec_impl₀` … `spec_impl₁₂`, by the number of arguments (a bug of Lean, see `spec_impl`).
 
+**Named values.** A `let` and a call give their value a name: `∀ x, x = e.eval c σ.ρ → …`, and the locals after
+them are `(x, …)`. `vcgen` introduces `x` and its equation as hypotheses. Without the names, the locals after `n`
+`let`s hold the values of all of them, and each value the locals it was evaluated in, a term exponential in `n`
+when traversed (the Euler stage of `Tests/Kernel/IR/VcgenEuler.lean`: `simp` reaches its maximal recursion
+depth); with them, the condition has one hypothesis per local, and its size is linear.
+
 **From a triple to the semantics**: `Stmt.Lemmas.of_triple`, `Body.Lemmas.of_triple`,
 `ElemKernel.Lemmas.evalAt_of_triple` (the output element of a work item).
 
@@ -99,11 +105,15 @@ variable {Q : Unit → StAt R S Γ → Prop}
     rw [wp_eq, wp_eq] at h
     cases hk : k.eval c σ.ρ <;> rw [hk] at h <;> exact h
 
+/-- A `let` of a statement: the rest runs with the new local innermost, named `x` with its value as an equation (so
+that the locals after it are `(x, …)`, not the value: a condition stays linear in the number of `let`s); it is
+dropped at the end. -/
 @[spec] theorem spec_letMut {τ : Ty} (e : Expr S Γ τ) (rest : Stmt S (τ :: Γ)) :
     Triple (Stmt.At.mk (c := c) (.letMut e rest))
-      (fun σ => wp (Stmt.At.mk (c := c) rest) (fun _ σ' => Q () ⟨σ'.ρ.2, σ'.ws⟩) eposts
-        ⟨(e.eval c σ.ρ, σ.ρ), σ.ws⟩) Q eposts :=
+      (fun σ => ∀ x : τ.denote R, x = e.eval c σ.ρ →
+        wp (Stmt.At.mk (c := c) rest) (fun _ σ' => Q () ⟨σ'.ρ.2, σ'.ws⟩) eposts ⟨(x, σ.ρ), σ.ws⟩) Q eposts :=
   Triple.iff.mpr fun σ h => by
+    have h := h _ rfl
     rw [wp_eq] at h ⊢
     exact h
 
@@ -208,12 +218,16 @@ variable {Q : τ.denote R → StAt R S Γ → Prop}
     show Q (e.eval c σ.ρ) ⟨σ.ρ, σ.ws ++ []⟩
     rw [List.append_nil]; exact h
 
-/-- A `let` of a body: the rest runs with the new local innermost; it is dropped at the end. -/
+/-- A `let` of a body: the rest runs with the new local innermost, named `x` with its value as an equation (so that
+the locals after it are `(x, …)`, not the value: a condition stays linear in the number of `let`s); it is dropped
+at the end. -/
 @[spec] theorem spec_letMut {τ' : Ty} (e : Expr S Γ τ') (rest : Body S (τ' :: Γ) τ) :
     Triple (Body.At.mk (c := c) (.letMut e rest))
-      (fun σ => wp (Body.At.mk (c := c) rest) (fun v σ' => Q v ⟨σ'.ρ.2, σ'.ws⟩) eposts ⟨(e.eval c σ.ρ, σ.ρ), σ.ws⟩)
+      (fun σ => ∀ x : τ'.denote R, x = e.eval c σ.ρ →
+        wp (Body.At.mk (c := c) rest) (fun v σ' => Q v ⟨σ'.ρ.2, σ'.ws⟩) eposts ⟨(x, σ.ρ), σ.ws⟩)
       Q eposts :=
   Triple.iff.mpr fun σ h => by
+    have h := h _ rfl
     rw [wp_eq] at h ⊢
     exact h
 
@@ -257,70 +271,91 @@ theorem spec_impl {args : List Ty} {ret : Ty} (f : KFun args ret) (xs : Vars Γ 
     rw [Stmt.Lemmas.wp_eq, f.correct]
     exact h
 
+/-- `spec_impl` with the value of the call named `y`, with its equation: the form of `spec_impl₀` … `spec_impl₁₂`,
+the rules `vcgen` applies (the locals after the call are `y`, not `f.spec …`). -/
+theorem spec_impl_named {args : List Ty} {ret : Ty} (f : KFun args ret) (xs : Vars Γ args) (d : Var Γ ret) :
+    Triple (Stmt.At.mk (c := c) (f.impl xs d))
+      (fun σ => ∀ y : ret.denote R, y = f.spec (xs.vals σ.ρ) →
+        Q () ⟨σ.ρ.set d y, σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
+  Triple.iff.mpr fun σ h => Triple.iff.mp (spec_impl f xs d) σ (h _ rfl)
+
 @[spec] theorem spec_impl₀ {ret : Ty} (f : KFun [] ret) (xs : Vars Γ []) (d : Var Γ ret) :
     Triple (Stmt.At.mk (c := c) (f.impl xs d))
-      (fun σ => Q () ⟨σ.ρ.set d (f.spec (xs.vals σ.ρ)), σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
-  spec_impl f xs d
+      (fun σ => ∀ y : ret.denote R, y = f.spec (xs.vals σ.ρ) →
+        Q () ⟨σ.ρ.set d y, σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
+  spec_impl_named f xs d
 
 @[spec] theorem spec_impl₁ {τ₁ ret : Ty} (f : KFun [τ₁] ret) (xs : Vars Γ [τ₁]) (d : Var Γ ret) :
     Triple (Stmt.At.mk (c := c) (f.impl xs d))
-      (fun σ => Q () ⟨σ.ρ.set d (f.spec (xs.vals σ.ρ)), σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
-  spec_impl f xs d
+      (fun σ => ∀ y : ret.denote R, y = f.spec (xs.vals σ.ρ) →
+        Q () ⟨σ.ρ.set d y, σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
+  spec_impl_named f xs d
 
 @[spec] theorem spec_impl₂ {τ₁ τ₂ ret : Ty} (f : KFun [τ₁, τ₂] ret) (xs : Vars Γ [τ₁, τ₂]) (d : Var Γ ret) :
     Triple (Stmt.At.mk (c := c) (f.impl xs d))
-      (fun σ => Q () ⟨σ.ρ.set d (f.spec (xs.vals σ.ρ)), σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
-  spec_impl f xs d
+      (fun σ => ∀ y : ret.denote R, y = f.spec (xs.vals σ.ρ) →
+        Q () ⟨σ.ρ.set d y, σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
+  spec_impl_named f xs d
 
 @[spec] theorem spec_impl₃ {τ₁ τ₂ τ₃ ret : Ty} (f : KFun [τ₁, τ₂, τ₃] ret) (xs : Vars Γ [τ₁, τ₂, τ₃]) (d : Var Γ ret) :
     Triple (Stmt.At.mk (c := c) (f.impl xs d))
-      (fun σ => Q () ⟨σ.ρ.set d (f.spec (xs.vals σ.ρ)), σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
-  spec_impl f xs d
+      (fun σ => ∀ y : ret.denote R, y = f.spec (xs.vals σ.ρ) →
+        Q () ⟨σ.ρ.set d y, σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
+  spec_impl_named f xs d
 
 @[spec] theorem spec_impl₄ {τ₁ τ₂ τ₃ τ₄ ret : Ty} (f : KFun [τ₁, τ₂, τ₃, τ₄] ret) (xs : Vars Γ [τ₁, τ₂, τ₃, τ₄]) (d : Var Γ ret) :
     Triple (Stmt.At.mk (c := c) (f.impl xs d))
-      (fun σ => Q () ⟨σ.ρ.set d (f.spec (xs.vals σ.ρ)), σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
-  spec_impl f xs d
+      (fun σ => ∀ y : ret.denote R, y = f.spec (xs.vals σ.ρ) →
+        Q () ⟨σ.ρ.set d y, σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
+  spec_impl_named f xs d
 
 @[spec] theorem spec_impl₅ {τ₁ τ₂ τ₃ τ₄ τ₅ ret : Ty} (f : KFun [τ₁, τ₂, τ₃, τ₄, τ₅] ret) (xs : Vars Γ [τ₁, τ₂, τ₃, τ₄, τ₅]) (d : Var Γ ret) :
     Triple (Stmt.At.mk (c := c) (f.impl xs d))
-      (fun σ => Q () ⟨σ.ρ.set d (f.spec (xs.vals σ.ρ)), σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
-  spec_impl f xs d
+      (fun σ => ∀ y : ret.denote R, y = f.spec (xs.vals σ.ρ) →
+        Q () ⟨σ.ρ.set d y, σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
+  spec_impl_named f xs d
 
 @[spec] theorem spec_impl₆ {τ₁ τ₂ τ₃ τ₄ τ₅ τ₆ ret : Ty} (f : KFun [τ₁, τ₂, τ₃, τ₄, τ₅, τ₆] ret) (xs : Vars Γ [τ₁, τ₂, τ₃, τ₄, τ₅, τ₆]) (d : Var Γ ret) :
     Triple (Stmt.At.mk (c := c) (f.impl xs d))
-      (fun σ => Q () ⟨σ.ρ.set d (f.spec (xs.vals σ.ρ)), σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
-  spec_impl f xs d
+      (fun σ => ∀ y : ret.denote R, y = f.spec (xs.vals σ.ρ) →
+        Q () ⟨σ.ρ.set d y, σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
+  spec_impl_named f xs d
 
 @[spec] theorem spec_impl₇ {τ₁ τ₂ τ₃ τ₄ τ₅ τ₆ τ₇ ret : Ty} (f : KFun [τ₁, τ₂, τ₃, τ₄, τ₅, τ₆, τ₇] ret) (xs : Vars Γ [τ₁, τ₂, τ₃, τ₄, τ₅, τ₆, τ₇]) (d : Var Γ ret) :
     Triple (Stmt.At.mk (c := c) (f.impl xs d))
-      (fun σ => Q () ⟨σ.ρ.set d (f.spec (xs.vals σ.ρ)), σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
-  spec_impl f xs d
+      (fun σ => ∀ y : ret.denote R, y = f.spec (xs.vals σ.ρ) →
+        Q () ⟨σ.ρ.set d y, σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
+  spec_impl_named f xs d
 
 @[spec] theorem spec_impl₈ {τ₁ τ₂ τ₃ τ₄ τ₅ τ₆ τ₇ τ₈ ret : Ty} (f : KFun [τ₁, τ₂, τ₃, τ₄, τ₅, τ₆, τ₇, τ₈] ret) (xs : Vars Γ [τ₁, τ₂, τ₃, τ₄, τ₅, τ₆, τ₇, τ₈]) (d : Var Γ ret) :
     Triple (Stmt.At.mk (c := c) (f.impl xs d))
-      (fun σ => Q () ⟨σ.ρ.set d (f.spec (xs.vals σ.ρ)), σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
-  spec_impl f xs d
+      (fun σ => ∀ y : ret.denote R, y = f.spec (xs.vals σ.ρ) →
+        Q () ⟨σ.ρ.set d y, σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
+  spec_impl_named f xs d
 
 @[spec] theorem spec_impl₉ {τ₁ τ₂ τ₃ τ₄ τ₅ τ₆ τ₇ τ₈ τ₉ ret : Ty} (f : KFun [τ₁, τ₂, τ₃, τ₄, τ₅, τ₆, τ₇, τ₈, τ₉] ret) (xs : Vars Γ [τ₁, τ₂, τ₃, τ₄, τ₅, τ₆, τ₇, τ₈, τ₉]) (d : Var Γ ret) :
     Triple (Stmt.At.mk (c := c) (f.impl xs d))
-      (fun σ => Q () ⟨σ.ρ.set d (f.spec (xs.vals σ.ρ)), σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
-  spec_impl f xs d
+      (fun σ => ∀ y : ret.denote R, y = f.spec (xs.vals σ.ρ) →
+        Q () ⟨σ.ρ.set d y, σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
+  spec_impl_named f xs d
 
 @[spec] theorem spec_impl₁₀ {τ₁ τ₂ τ₃ τ₄ τ₅ τ₆ τ₇ τ₈ τ₉ τ₁₀ ret : Ty} (f : KFun [τ₁, τ₂, τ₃, τ₄, τ₅, τ₆, τ₇, τ₈, τ₉, τ₁₀] ret) (xs : Vars Γ [τ₁, τ₂, τ₃, τ₄, τ₅, τ₆, τ₇, τ₈, τ₉, τ₁₀]) (d : Var Γ ret) :
     Triple (Stmt.At.mk (c := c) (f.impl xs d))
-      (fun σ => Q () ⟨σ.ρ.set d (f.spec (xs.vals σ.ρ)), σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
-  spec_impl f xs d
+      (fun σ => ∀ y : ret.denote R, y = f.spec (xs.vals σ.ρ) →
+        Q () ⟨σ.ρ.set d y, σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
+  spec_impl_named f xs d
 
 @[spec] theorem spec_impl₁₁ {τ₁ τ₂ τ₃ τ₄ τ₅ τ₆ τ₇ τ₈ τ₉ τ₁₀ τ₁₁ ret : Ty} (f : KFun [τ₁, τ₂, τ₃, τ₄, τ₅, τ₆, τ₇, τ₈, τ₉, τ₁₀, τ₁₁] ret) (xs : Vars Γ [τ₁, τ₂, τ₃, τ₄, τ₅, τ₆, τ₇, τ₈, τ₉, τ₁₀, τ₁₁]) (d : Var Γ ret) :
     Triple (Stmt.At.mk (c := c) (f.impl xs d))
-      (fun σ => Q () ⟨σ.ρ.set d (f.spec (xs.vals σ.ρ)), σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
-  spec_impl f xs d
+      (fun σ => ∀ y : ret.denote R, y = f.spec (xs.vals σ.ρ) →
+        Q () ⟨σ.ρ.set d y, σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
+  spec_impl_named f xs d
 
 @[spec] theorem spec_impl₁₂ {τ₁ τ₂ τ₃ τ₄ τ₅ τ₆ τ₇ τ₈ τ₉ τ₁₀ τ₁₁ τ₁₂ ret : Ty} (f : KFun [τ₁, τ₂, τ₃, τ₄, τ₅, τ₆, τ₇, τ₈, τ₉, τ₁₀, τ₁₁, τ₁₂] ret) (xs : Vars Γ [τ₁, τ₂, τ₃, τ₄, τ₅, τ₆, τ₇, τ₈, τ₉, τ₁₀, τ₁₁, τ₁₂]) (d : Var Γ ret) :
     Triple (Stmt.At.mk (c := c) (f.impl xs d))
-      (fun σ => Q () ⟨σ.ρ.set d (f.spec (xs.vals σ.ρ)), σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
-  spec_impl f xs d
+      (fun σ => ∀ y : ret.denote R, y = f.spec (xs.vals σ.ρ) →
+        Q () ⟨σ.ρ.set d y, σ.ws ++ (f.impl xs d).writes c σ.ρ⟩) Q eposts :=
+  spec_impl_named f xs d
 
 end KFun.Lemmas
 

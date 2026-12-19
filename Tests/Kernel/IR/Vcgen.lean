@@ -92,19 +92,29 @@ kernel_fn twiceK (x : real) : real where
 example (x : R) : twiceK.spec (x, ()) = x + x := twiceK.spec_apply x
 
 /-- A per-element kernel with a call: `2 a u[gid]`, as `twiceK(a) * u[gid]`. -/
-def scaleK : ElemKernel .real := kernel% (a : real) [u] =>
+@[kernel_body] def scaleK : ElemKernel .real := kernel% (a : real) [u] =>
   let y := twiceK(a)
   return y * u[gid]
 
-/-- The value of a work item of `scaleK`, in every model: `vcgen` walks the `let`, the call and the `return`; the
-condition is closed by the evaluation (`kernel_eval`). -/
+/-- The value of a work item of `scaleK`, in every model: `vcgen` walks the `let`, the call and the `return`,
+naming the value of each (`x✝ = …`, a hypothesis); the hypotheses are evaluated (`kernel_eval`), then used. -/
 theorem scaleK_triple (c : Ctx R scaleK.sig) :
+    Triple (Body.At.mk (c := c) scaleK.body) (fun _ => True)
+      (fun v _ => v = (c.params.1 + c.params.1) * c.bufs.1.read (c.gid : Int)) eposts := by
+  rw [scaleK.body_eq]
+  vcgen
+  simp only [kernel_eval] at *
+  simp only [*]
+
+/-- The same, with `unfold`: the body is the record of `kernel%`, reduced by `dsimp only`. -/
+example (c : Ctx R scaleK.sig) :
     Triple (Body.At.mk (c := c) scaleK.body) (fun _ => True)
       (fun v _ => v = (c.params.1 + c.params.1) * c.bufs.1.read (c.gid : Int)) eposts := by
   unfold scaleK
   dsimp only
   vcgen
-  simp only [kernel_eval]
+  simp only [kernel_eval] at *
+  simp only [*]
 
 theorem scaleK_evalAt (a : R) (u : BufView R .real) (i : Nat) :
     scaleK.evalAt (a, ()) (u, ()) i = (a + a) * u.read (i : Int) :=
