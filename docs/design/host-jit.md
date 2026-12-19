@@ -87,7 +87,7 @@ The linter `linter.numlean.jitSites` (`Kernel/Run/JitUnfold.lean`) warns at a de
 |---|---|---|
 | `Tensor.map`, `zipWith`, `mapSum`, `mapMax`, also in NumLean's functions such as `Tensor.softmax` | the Lean loop of `f` at every size, unless the kernel was compiled with a module (`KernelOps.loopOr` asks `KernelOps.compiled`) | the loop |
 | a launch of a declaration with `@[jit_precompile …]`, at a listed scalar and a listed value | its precompiled body | (no generic sites) |
-| `Tensor.ofFnK`, generic or at a concrete float, not annotated (or the other precision) | the interpreter, silently up to `semanticsSmall` (65536) work items, a stop above unless `NUMLEAN_ALLOW_SEMANTICS=1` (as the default `KernelOps`) | generic: the same; at a concrete float: its precompiled member |
+| `Tensor.ofFnK`, generic or at a concrete float, not annotated (or the other precision) | the interpreter up to `semanticsSmall` (65536) work items (counted, `interpretedLaunches`; a line under `NUMLEAN_JIT=warn`), a stop above unless `NUMLEAN_ALLOW_SEMANTICS=1` (as the default `KernelOps`) | generic: the same; at a concrete float: its precompiled member |
 | `ElemKernel.run`, `Kernel.run`, `Ops.*` through `KernelOps R` at a host float | the interpreter (`instKernelOpsHost` falls back to `instKernelOpsDefault`) | the interpreter (`instKernelOpsDefault`) |
 | the tensor algebra (`TensorRingOps`: the dispatch), copies, scatter-add | unchanged: the JIT is not involved | the same |
 
@@ -103,7 +103,7 @@ entries a stop that names `semanticsSmall`, as on `main`).
 
 **A deployed program on a machine without a compiler**: a launch through `KernelOps` whose kernel was not compiled with a
 module (a `Tensor.ofFnK` or an `ElemKernel.run`, at a concrete scalar too, in a declaration without
-`@[jit_precompile Float32, Float64]`) runs the interpreter, silently up to 65536 work items, and stops the program above.
+`@[jit_precompile Float32, Float64]`) runs the interpreter up to 65536 work items (counted, reported under `NUMLEAN_JIT=warn`, a stop under `NUMLEAN_STRICT_COMPILED=1`), and stops the program above.
 Such a program puts the attribute on the declarations that launch (the linter `linter.numlean.jitSites` finds them). The
 rest, the tensor algebra and its loops, runs kernels that the library registers (`Kernel/Host/Precompiled/`).
 

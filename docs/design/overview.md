@@ -206,7 +206,7 @@ the allowed CPUs and the threads that are free. `NUMLEAN_THREADS` is inert: it c
 
 **Fall-backs to the semantics.** A launch that has no compiled code for its numbers could run the reference
 semantics of the kernel language (`Kernel.evalTensor`, the interpreter): the same value, orders of magnitude
-slower. **Such a launch stops the program above `semanticsSmall` (`2 ^ 16`) work items** (a smaller one runs the interpreter silently) (`runSemantics`, `Kernel/Run/Semantics.lean`), with a message on
+slower. **Such a launch stops the program above `semanticsSmall` (`2 ^ 16`) work items** (a smaller one runs the interpreter, counted in `interpretedLaunches`, a line under `NUMLEAN_JIT=warn`, a stop under `NUMLEAN_STRICT_COMPILED=1`: `docs/design/kernels.md`, "No silent fall-backs") (`runSemantics`, `Kernel/Run/Semantics.lean`), with a message on
 standard error that names the launch (the kernel by its declaration or its text, a kernel on a
 device) and the reason: the grid has more axes than the code serves; a buffer of integers is not stored as the code
 reads it; the integers of the launch are not below `2 ^ 63` or the kernel has no integer bound; no compiled code at
@@ -215,7 +215,7 @@ that scalar (no C compiler, `NUMLEAN_JIT=off`); a codegen issue by name (`Kernel
 fall-back, at run time) runs the semantics instead, with a line on standard error: sound and slow. The logic does
 not change: `runSemantics` is `f ()` for the logic, and its code returns `f ()` or ends the process; an evaluation
 that does not return proves nothing, so the variable cannot make two modules see two values. The default
-`KernelOps` instance (no backend at a scalar: the interpreter is the backend) runs small launches silently and stops
+`KernelOps` instance (no backend at a scalar: the interpreter is the backend) runs small launches (counted as above) and stops
 from `semanticsSmall` (`2 ^ 16`) work items. Not gated: the size dispatch of the host (`Host/Dispatch.lean`), which
 runs NumLean's generic loops (compiled Lean, fast) below a tuned size. Under the elaborator (`#eval`, `#guard`,
 `native_decide`) a fall-back ends the `lean` process with the message: give the opt-in to `lake build` (or to the

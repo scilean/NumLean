@@ -20,7 +20,7 @@ opt-in:
 * with `NUMLEAN_ALLOW_SEMANTICS=1` it exits with `0`, prints the line of the opt-in on standard error and the
   result, which is the reference semantics (`Kernel.evalTensorAt`, evaluated directly in the parent: a direct
   evaluation of the semantics is no launch and is not gated);
-* the same launch of a few work items (at most `semanticsSmall`) is the interpreter, silently and without the opt-in.
+* the same launch of a few work items (at most `semanticsSmall`) is the interpreter, without the opt-in and without a message (it is counted: `Tests/Kernel/Host/Fallbacks.lean`).
 
 The cases, one per reason of `Host.whySemantics` and per site; the launches are those of the host's `KernelOps`:
 
@@ -193,6 +193,6 @@ def run : IO Unit := do
       unless has o.stdout s!"value: {ref ()}" do
         fail s!"{k.name}: with the opt-in the result is not the semantics:\n{o.stdout}"
     else unless has o.stdout "value:" do fail s!"{k.name}: with the opt-in no result"
-  IO.println s!"SemanticsStop: {cases.length} fall-backs stop the program with their reason, run the semantics with NUMLEAN_ALLOW_SEMANTICS=1; the small launches run the interpreter silently"
+  IO.println s!"SemanticsStop: {cases.length} fall-backs stop the program with their reason, run the semantics with NUMLEAN_ALLOW_SEMANTICS=1; the small launches run the interpreter without a stop"
 
 end NumLean.Tests.KernelLang.Host.SemanticsStop

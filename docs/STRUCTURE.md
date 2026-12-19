@@ -123,6 +123,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Kernel/Host/Gemm.lean`: The matrix product on the machine that runs: `Host.gemmNew`, `Host.gemm`
     - `Kernel/Host/Jit.lean`: Jit: kernels compiled on the host
     - `Kernel/Host/Model.lean`: The scalar models of the host: the float scalars, `ℝ` and `ℂ`
+    - `Kernel/Host/OfFnVerdict.lean`: The verdict of a `Tensor.ofFnK` call
     - `Kernel/Host/Par.lean`: The threads of the host
     - `Kernel/Host/Precompiled.lean`: The kernels of the tensor algebra, compiled with the library
     - `Kernel/Host/Ring.lean`: `TensorRingOps` of the host: the compiled structure `Host.tensorRingOps` and its specification
@@ -141,6 +142,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
       - `Kernel/Host/Jit/Collect.lean`: The kernels that a declaration launches
       - `Kernel/Host/Jit/Entry.lean`: The entry of a kernel: C that reads the arguments of a launch from Lean's objects
       - `Kernel/Host/Jit/KernelOps.lean`: The host as a backend of code generic in the scalar
+      - `Kernel/Host/Jit/KernelsOf.lean`: `kernels_of%`: the kernels of a library
       - `Kernel/Host/Jit/Launch.lean`: The launch of a kernel through its entry
       - `Kernel/Host/Jit/Precompile.lean`: `@[jit_precompile …]`: the kernels that a declaration launches, compiled with the module
       - `Kernel/Host/Jit/Register.lean`: Kernels compiled with a module, and registered when it is initialised
