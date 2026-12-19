@@ -11,7 +11,8 @@ public import NumLean.Kernel.IR.IntervalLemmas
 # Lemmas about the inputs of a launch
 
 `AnyBuf.Lemmas`: the view of a tensor reads its entries (`read_ofTensor`, `read_ofTensor_pair` for a matrix in
-row-major order; `forall_read_ofTensor`: a fact about every entry and `0` is one about every read), the size and the extents of a view, the
+row-major order; `forall_read_ofTensor`: a fact about every entry and `0` is one about every read), the size and the extents of a view and of the buffer of a tensor over any index type (`size_ofTensor`,
+`dims_ofTensor`), the
 range of a buffer of integers is sound (`erange_sound`, `erange_withRange`, `view_ofInt32In?`). `Ins.Lemmas`: the
 sizes, extents and ranges of the inputs of a signature, buffer by buffer.
 -/
@@ -41,6 +42,29 @@ namespace AnyBuf
   simp [view]
 
 @[simp] theorem Lemmas.view_ofTensor_size {n : Nat} (x : Tensor R (Fin n)) : (AnyBuf.ofTensor x).view.size = n := rfl
+
+omit [ROps R] in
+/-- **The size of the buffer of a tensor over any index type** is the number of its entries: the size side condition
+of an in-place launch, `(ins.get j).size = nI`, by `simp`. -/
+@[simp] theorem Lemmas.size_ofTensor {I : Type} {nI : Nat} {q : Rank} {sh : Shape q} [IndexType I nI]
+    [TensorIndexType I nI q sh] (x : Tensor R I) : (AnyBuf.ofTensor x).size = nI := rfl
+
+omit [ROps R] in
+/-- The size of the buffer of a tensor of small arrays: the number of its entries (of elements, not scalars). -/
+@[simp] theorem Lemmas.size_ofTensorArr {I : Type} {nI : Nat} {q : Rank} {sh : Shape q} [IndexType I nI]
+    [TensorIndexType I nI q sh] {r : Rank} {s : Shape r} (x : Tensor (SmallTensor R s) I) :
+    (AnyBuf.ofTensorArr x).size = nI := rfl
+
+omit [ROps R] in
+/-- The extents of the buffer of a tensor: those of its index type. -/
+@[simp] theorem Lemmas.dims_ofTensor {I : Type} {nI : Nat} {q : Rank} {sh : Shape q} [IndexType I nI]
+    [TensorIndexType I nI q sh] (x : Tensor R I) : (AnyBuf.ofTensor x).dims = sh.toList := rfl
+
+omit [ROps R] in
+/-- The extents of the buffer of a tensor of small arrays: those of its index type. -/
+@[simp] theorem Lemmas.dims_ofTensorArr {I : Type} {nI : Nat} {q : Rank} {sh : Shape q} [IndexType I nI]
+    [TensorIndexType I nI q sh] {r : Rank} {s : Shape r} (x : Tensor (SmallTensor R s) I) :
+    (AnyBuf.ofTensorArr x).dims = sh.toList := rfl
 
 @[simp] theorem Lemmas.view_ofTensor_get {n : Nat} (x : Tensor R (Fin n)) (i : Fin n) :
     (AnyBuf.ofTensor x).view.get i.val = x[i] :=
