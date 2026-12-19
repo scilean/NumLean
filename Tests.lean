@@ -133,6 +133,7 @@ public import Tests.Kernel.Run.InPlace
 public import Tests.Kernel.Run.LaunchLemmas
 public import Tests.Kernel.Run.MultiOut
 public import Tests.Kernel.Run.GroupStage
+public import Tests.Kernel.Run.ElemSplit
 public import Tests.Kernel.Run.Fresh
 public import Tests.Kernel.Run.Built
 public import Tests.Kernel.Run.StoreArr
@@ -358,6 +359,7 @@ def groups : List (String × IO Unit) := [
   ("KernelLang.Host.JitPrecompile.KFunCall.run", NumLean.Tests.KernelLang.Host.JitPrecompile.KFunCall.run),
   ("KernelLang.InPlaceAxes.run", NumLean.Tests.KernelLang.InPlaceAxes.run),
   ("KernelLang.GroupStage.run", NumLean.Tests.KernelLang.GroupStage.run),
+  ("KernelLang.ElemSplit.run", NumLean.Tests.KernelLang.ElemSplit.run),
   ("KernelLang.Host.JitGeneric.run", NumLean.Tests.KernelLang.Host.JitGeneric.run),
   ("Scalar.HostScalar.run", NumLean.Tests.Scalar.HostScalar.run),
   ("Scalar.ModelKernelOps.run", NumLean.Tests.Scalar.ModelKernelOps.run),

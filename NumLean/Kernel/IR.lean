@@ -11,12 +11,15 @@ public import NumLean.Kernel.IR.Builtin
 public import NumLean.Kernel.IR.BuiltinLemmas
 public import NumLean.Kernel.IR.ElemKernel
 public import NumLean.Kernel.IR.ElemKernelLemmas
+public import NumLean.Kernel.IR.ElemSplit
+public import NumLean.Kernel.IR.ElemSplitLemmas
 public import NumLean.Kernel.IR.Eval
 public import NumLean.Kernel.IR.EvalLemmas
 public import NumLean.Kernel.IR.Index
 public import NumLean.Kernel.IR.IndexLemmas
 public import NumLean.Kernel.IR.Internal.Axes
 public import NumLean.Kernel.IR.Internal.ElemKernel
+public import NumLean.Kernel.IR.Internal.ElemSplit
 public import NumLean.Kernel.IR.Internal.Eval
 public import NumLean.Kernel.IR.Internal.Interval
 public import NumLean.Kernel.IR.Internal.Loads
@@ -86,7 +89,8 @@ ways to write and to specify a kernel; elsewhere in the library they are called 
 4. `Eval`: the semantics `Expr.eval`, `Stmt.eval`, `Stmt.writes`, `Body.eval`, `ElemKernel.evalAt`, and the
    conventions a backend must follow (integers, loads out of bounds, the order of sums).
 5. `Prog`: `Kernel`, its program `Prog`, and the semantics of a work-group (`Kernel.evalGroup`).
-6. `ElemKernel`: `ElemKernel.toKernel`.
+6. `ElemKernel`: `ElemKernel.toKernel`; `ElemSplit`: `ElemKernel.toKernelSplit`, an element of `m` reals into `m`
+   outputs.
 
 Tools on the trees:
 
