@@ -30,9 +30,12 @@ Proved for every `L ≥ 2`, number of cells, input and model, from one lemma per
 * `stageG_group`: the stores of a group are those of its work items, `itemOuts` (`Prog.Lemmas.out_eval_share`);
 * `stageG_value`: **the entry `d` of the launch is the scalar `d % 3` of the new cell `d / 3`**, `stageCell`
   (`Kernel.Lemmas.getElem_runNew_of_store`, `mem_outStores_of_group`);
+* `getElem_stageRun_stageK`: **the same entry is the scalar `d % 3` of the element of `stageK` at `d / 3`**, the
+  per-element stage (`stageK_evalAt`: the element of `stageK` is `stageCell`);
 * `stageG_independent`: the launch is independent (`Kernel.Lemmas.independent_of_tileKeys`, from `stageG_group`);
   the safety of the step that shares the faces is read from its store statements (`step1_safe`,
-  `Stmt.Lemmas.sharedKeysAll_writes`).
+  `Stmt.Lemmas.sharedKeysAll_writes`), and so is that of a step that computes the face and stores it
+  (`stageG1_step0_safe`, `Prog.Lemmas.stepSafe_of_storeKeys`, on `stageG1`, the first two steps merged).
 
 `run`: the stores of `stageG` by the reference semantics are those of `stageK`, bit for bit, at `Float64`, on
 1–17 cells and groups of 2, 3 and 8 work items; and so are the launches on the host (`stageRun`, `runFlat`), up
@@ -80,6 +83,35 @@ def stageG (L : Nat) : Kernel := kernel% (n : int) (h τ : real) [u] -> [out] sh
       out[3 * (gid * ↑(L - 1) + lid) + 2] := r[2]
 
 derive_steps stageG
+
+/-- `stageG` with its first two steps merged: one step computes the face and stores it into the shared array, the
+case of `Stmt.Lemmas.sharedKeysAll_writes` (`stageG1_step0_safe`). -/
+def stageG1 (L : Nat) : Kernel := kernel% (n : int) (h τ : real) [u] -> [out] shared [s[3 * L]] items L =>
+  let j := gid * ↑(L - 1) + lid
+  let jm2 := (j - 2 + 2 * n) % n
+  let jm1 := (j - 1 + 2 * n) % n
+  let j0 := (j + 2 * n) % n
+  let jp1 := (j + 1 + 2 * n) % n
+  let a := vec(u[3 * jm2], u[3 * jm2 + 1], u[3 * jm2 + 2])
+  let b := vec(u[3 * jm1], u[3 * jm1 + 1], u[3 * jm1 + 2])
+  let c := vec(u[3 * j0], u[3 * j0 + 1], u[3 * j0 + 2])
+  let d := vec(u[3 * jp1], u[3 * jp1 + 1], u[3 * jp1 + 2])
+  let f := faceK(a, b, c, d)
+  s[3 * lid] := f[0]
+  s[3 * lid + 1] := f[1]
+  s[3 * lid + 2] := f[2]
+  syncgroup
+  if lid < ↑(L - 1) then
+    if gid * ↑(L - 1) + lid < n then
+      let fL := vec(s[3 * lid], s[3 * lid + 1], s[3 * lid + 2])
+      let fR := vec(s[3 * lid + 3], s[3 * lid + 4], s[3 * lid + 5])
+      let r := c + τ * (-1 / h * (fR - fL))
+      out[3 * (gid * ↑(L - 1) + lid)] := r[0]
+      out[3 * (gid * ↑(L - 1) + lid) + 1] := r[1]
+      out[3 * (gid * ↑(L - 1) + lid) + 2] := r[2]
+
+derive_steps stageG1
+
 
 /-- The same stage, one work item per cell, both faces computed by the work item. -/
 def stageK : ElemKernel (.vec 3) := kernel% (n : int) (h τ : real) [u] : real[3] =>
@@ -204,6 +236,16 @@ def stageCell (n : Int) (h τ : R) (u : BufView R .real) (j : Int) : SmallTensor
       (vzip RBin.mul.eval (SmallTensor.const (RBin.div.eval (RUn.neg.eval (litNatVal 1)) h))
         (vzip RBin.sub.eval (faceAt n u (j + 1)) (faceAt n u j))))
 
+/-- **The element of the per-element stage is the new cell**: `stageK` at the work item `i` is `stageCell` there. -/
+theorem stageK_evalAt (n : Int) (h τ : R) (bufs : Bufs R [.real]) (i : Nat) (gdims : List Nat) :
+    stageK.evalAt (R := R) (n, (h, (τ, ()))) bufs i gdims = stageCell n h τ bufs.1 i := by
+  unfold ElemKernel.evalAt
+  simp only [stageK, Body.eval, Expr.eval, Env.get, Env.set, Bufs.get, faceK.correct, eval_cell3]
+  simp only [Env.get, Vars.vals, IBin.eval]
+  unfold stageCell faceAt
+  simp only [wrap, show (i : Int) + 1 - 2 = i - 1 by ring, show (i : Int) + 1 - 1 = i by ring,
+    show (i : Int) + 1 + 1 = i + 2 by ring]
+
 /-- The store of a real to the output, as a store of the launch. -/
 def oW (i : Int) (x : R) : Write R [Ty.real] := { τ := .real, target := .here, idx := i, val := x }
 
@@ -259,6 +301,21 @@ theorem step1_safe (L : Nat) (params : Env R [.int, .real, .real]) (u : BufView 
   · intro δ sh ρ ρ' lid lid' k hk hk'
     rw [Stmt.Lemmas.sharedKeysAll_writes] at hk hk'
     simp [stageG.step1, Stmt.storeKeys, Expr.eval, stepCtx, Env.get, IBin.eval, Var.idx] at hk hk'
+    apply Fin.ext
+    rcases hk with rfl | rfl | rfl <;> simp only [Prod.ext_iff] at hk' <;> omega
+
+/-- **A step that computes the face and stores it is safe**, from the index expressions of its stores alone
+(`Prog.Lemmas.stepSafe_of_storeKeys`): `simp` never evaluates the face. About 6 s of `simp` (2026-12-19); the same proof
+by `Stmt.writes` and `stepSafe_of_disjoint` takes about 1.5 s here, also with a face of 2⁶ uses of the cells, so the
+slow case of the Lanyon stage (over 3 minutes) is not reproduced by this reduction. -/
+theorem stageG1_step0_safe (L : Nat) (params : Env R [.int, .real, .real]) (u : BufView R .real) (groups g : Nat) :
+    Stmt.StepSafe (R := R) (S := stSig) L [groups] params (u, ()) g (stageG1.step0 L) := by
+  refine Prog.Lemmas.stepSafe_of_storeKeys _ _ _ _ _ _ fun δ sh pv => ?_
+  rw [List.nodup_flatMap]
+  refine ⟨fun lid _ => ?_,
+    List.Nodup.pairwise_of_forall_ne (List.nodup_finRange L) fun lid _ lid' _ hne k hk hk' => hne ?_⟩
+  · simp [stageG1.step0, faceK, Stmt.storeKeys, Expr.eval, stepCtx, Env.get, IBin.eval, Var.idx]
+  · simp [stageG1.step0, faceK, Stmt.storeKeys, Expr.eval, stepCtx, Env.get, IBin.eval, Var.idx] at hk hk'
     apply Fin.ext
     rcases hk with rfl | rfl | rfl <;> simp only [Prod.ext_iff] at hk' <;> omega
 
@@ -406,6 +463,14 @@ theorem getElem_stageRun (L : Nat) (hL : 2 ≤ L) (n : Nat) (h τ : R) (ins : In
       = (stageCell (n : Int) h τ (Ins.views [Ty.real] ins).1 ((d / 3 : Nat) : Int))[d % 3]'(Nat.mod_lt _ (by decide)) :=
   stageG_value L hL n h τ ins _ d hd
 
+/-- **The work-group stage is the per-element stage**: its entry `d` is the scalar `d % 3` of the element of
+`stageK` at the cell `d / 3` (`getElem_stageRun`, `stageK_evalAt`). -/
+theorem getElem_stageRun_stageK (L : Nat) (hL : 2 ≤ L) (n : Nat) (h τ : R) (ins : Ins R [Ty.real]) (d : Nat)
+    (hd : d < n * 3) :
+    (stageRun L n h τ ins)[(⟨d, hd⟩ : Fin (n * 3))]
+      = (stageK.evalAt ((n : Int), (h, (τ, ()))) (Ins.views [Ty.real] ins) (d / 3) [n])[d % 3]'(Nat.mod_lt _ (by decide)) := by
+  rw [getElem_stageRun L hL n h τ ins d hd, stageK_evalAt]
+
 end Launch
 
 end
@@ -414,6 +479,11 @@ end
 info: 'NumLean.Tests.KernelLang.GroupStage.getElem_stageRun' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms getElem_stageRun
+
+/--
+info: 'NumLean.Tests.KernelLang.GroupStage.getElem_stageRun_stageK' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms getElem_stageRun_stageK
 
 /--
 info: 'NumLean.Tests.KernelLang.GroupStage.stageG_independent' depends on axioms: [propext, Classical.choice, Quot.sound]
