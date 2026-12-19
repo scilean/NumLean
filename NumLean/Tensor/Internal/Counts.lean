@@ -118,12 +118,19 @@ theorem getElem_prefixArray_le {n : Nat} (counts : IndexArray n) (i : Nat) (h : 
   rw [getElem_prefixArray, total_eq]
   exact pre_le _ _ _ (by rw [size_prefixArray] at h; omega)
 
-/-- The table of the offsets of the counts: the prefix sums as an `IndexArray` of `n + 1` entries, at most the total. -/
+/-- The prefix sums are at most the last one. -/
+theorem getElem_prefixArray_le_last {n : Nat} (counts : IndexArray n) (i : Nat) (h : i < (prefixArray counts).size) :
+    (prefixArray counts)[i] ≤ (prefixArray counts)[n]'(by rw [size_prefixArray]; omega) := by
+  rw [getElem_prefixArray, getElem_prefixArray]
+  exact pre_le _ _ _ (by rw [size_prefixArray] at h; omega)
+
+/-- The table of the offsets of the counts: the prefix sums as an `IndexArray` of `n + 1` entries, at most the last
+one (the total, read from the array: no second pass over the counts). -/
 def prefixTable {n : Nat} (counts : IndexArray n) : IndexArray (n + 1) :=
   let a := prefixArray counts
   have ha : a.size = n + 1 := size_prefixArray counts
-  IndexArray.ofFn (total counts + 1) (fun i : Fin (n + 1) => a[i.val]'(by rw [ha]; exact i.isLt))
-    (fun i => Nat.lt_succ_of_le (getElem_prefixArray_le counts _ _))
+  IndexArray.ofFn (a[n]'(by rw [ha]; omega) + 1) (fun i : Fin (n + 1) => a[i.val]'(by rw [ha]; exact i.isLt))
+    (fun i => Nat.lt_succ_of_le (getElem_prefixArray_le_last counts _ _))
 
 theorem getElem_prefixTable {n : Nat} (counts : IndexArray n) (i : Fin (n + 1)) :
     (prefixTable counts)[i] = pre (fun j : Fin n => counts[j]) i.val := by

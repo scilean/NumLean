@@ -15,7 +15,8 @@ The integer prefix sums, on the host:
 
 * `Tensor.countsTotal counts`: the sum of an `IndexArray` of counts (one pass);
 * `Tensor.Offsets.ofCounts counts : Offsets n (countsTotal counts)`: **the row starts of segments of the given
-  lengths**, the exclusive prefix sum `0, c₀, c₀ + c₁, …, Σ c` (one pass); segment `i` has `counts[i]` positions;
+  lengths**, the exclusive prefix sum `0, c₀, c₀ + c₁, …, Σ c` (one pass over the counts, then the copy into an
+  `IndexArray` of the width of the total); segment `i` has `counts[i]` positions;
 * `Tensor.maskCounts mask`: the counts `0`, `1` of a mask; `Tensor.Offsets.ofMask mask`: their offsets, **the rank
   table of the mask**: position `j` is kept iff its segment is not empty, and its rank among the kept positions is the
   start of its segment (the form `Offsets/Select` reads a selection in);
@@ -41,7 +42,7 @@ variable {n : Nat}
 def countsTotal (counts : IndexArray n) : Nat := total counts
 
 /-- **The offsets of segments of the given lengths**: entry `i` of the table is the sum of the counts before `i`, the
-last entry their total. One pass over the counts. -/
+last entry their total. One pass over the counts (`prefixArray`), then the copy into the table. -/
 def Offsets.ofCounts (counts : IndexArray n) : Offsets n (countsTotal counts) where
   table := prefixTable counts
   valid := offsetsValid_prefixTable counts
