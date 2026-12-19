@@ -10,6 +10,7 @@ public import NumLean.Kernel.IR.Matrix
 public import NumLean.Kernel.IR.Index
 public import NumLean.Kernel.IR.Builtin
 public import NumLean.Kernel.IR.KFun
+public import NumLean.Kernel.IR.KernelEvalLemmas
 public import NumLean.Kernel.Lib.UInt
 public import NumLean.Kernel.Lib.IVec
 

@@ -15,7 +15,10 @@ Triples about statements built from the IR, proved with Lean's `vcgen` and the s
 * straight-line code: `vcgen` chains the specifications and leaves one equation;
 * a loop: `acc := 0; for k in [0:n] do acc := acc + k` leaves `n (n - 1) / 2` in `acc`. The invariant is given
   after `invariants`; what is left is linear arithmetic;
-* a staged loop of stores, and from its triple to `Stmt.writes` (`Stmt.Lemmas.of_triple`).
+* a staged loop of stores, and from its triple to `Stmt.writes` (`Stmt.Lemmas.of_triple`);
+* a per-element kernel that calls a kernel function: `vcgen` takes the call by its specification, and
+  `simp only [kernel_eval]` leaves the value in the model (`twiceK.spec_apply`, declared by `kernel_fn`); from the
+  triple to `ElemKernel.evalAt` (`ElemKernel.Lemmas.evalAt_of_triple`).
 -/
 
 @[expose] public section
@@ -76,5 +79,40 @@ theorem staged_stores_writes (n : Nat) (c : Ctx R { params := [], bufs := [], ou
 info: 'NumLean.Tests.KernelLang.Vcgen.staged_stores_writes' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms staged_stores_writes
+
+/-- `x + x`, as a kernel function. -/
+kernel_fn twiceK (x : real) : real where
+  spec := x + x
+  impl := return x + x
+  correct := by
+    intro R _ Rt _ S Γ c ρ xs d
+    rfl
+
+/-- `kernel_fn` declares the specification at the arguments, for `kernel_eval`. -/
+example (x : R) : twiceK.spec (x, ()) = x + x := twiceK.spec_apply x
+
+/-- A per-element kernel with a call: `2 a u[gid]`, as `twiceK(a) * u[gid]`. -/
+def scaleK : ElemKernel .real := kernel% (a : real) [u] =>
+  let y := twiceK(a)
+  return y * u[gid]
+
+/-- The value of a work item of `scaleK`, in every model: `vcgen` walks the `let`, the call and the `return`; the
+condition is closed by the evaluation (`kernel_eval`). -/
+theorem scaleK_triple (c : Ctx R scaleK.sig) :
+    Triple (Body.At.mk (c := c) scaleK.body) (fun _ => True)
+      (fun v _ => v = (c.params.1 + c.params.1) * c.bufs.1.read (c.gid : Int)) eposts := by
+  unfold scaleK
+  dsimp only
+  vcgen
+  simp only [kernel_eval]
+
+theorem scaleK_evalAt (a : R) (u : BufView R .real) (i : Nat) :
+    scaleK.evalAt (a, ()) (u, ()) i = (a + a) * u.read (i : Int) :=
+  ElemKernel.Lemmas.evalAt_of_triple (eposts := ⟨⟩) scaleK _ _ i [] (scaleK_triple _)
+
+/--
+info: 'NumLean.Tests.KernelLang.Vcgen.scaleK_evalAt' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms scaleK_evalAt
 
 end NumLean.Tests.KernelLang.Vcgen

@@ -304,11 +304,30 @@ def expandKernelFn (stx : Syntax) : KM Syntax :=
       impl ← `(let $x := $(← proj i); $impl)
       specT ← `(let $x := $(← proj i); $specT)
     let nameStr : Term := Syntax.mkStrLit name.getId.toString
-    `($[$doc?:docComment]? def $name $bs* : NumLean.KernelLang.KFun [$tys,*] $(← tyTerm outTy) :=
+    let defn ← `($[$doc?:docComment]? def $name $bs* : NumLean.KernelLang.KFun [$tys,*] $(← tyTerm outTy) :=
         { name := $nameStr
           spec := fun $xs => $specT
           impl := fun $xs $d => $impl
           correct := $proof })
+    -- the specification at a tuple of arguments, for `simp only [kernel_eval]` (the model is named `R`, as in
+    -- the field `spec`, so that the specification may name it). The tuple is not indexed: its type
+    -- `Ty.denote R τ × …` is a reducible match, which `simp` keys as the matcher in the lemma but reduces in the
+    -- goal, so an indexed tuple never matches.
+    let R := mkIdent `R
+    let Rt := mkIdent `Rt
+    let mut tuple : Term ← `(())
+    for (x, _) in args.reverse do
+      tuple ← `(($x, $tuple))
+    let mut argBs : Array (TSyntax ``Lean.Parser.Term.bracketedBinder) := #[]
+    for ((x, _), ty) in args.zip tys do
+      argBs := argBs.push (← `(bracketedBinder| ($x : NumLean.KernelLang.Ty.denote $R $ty)))
+    let applyName := mkIdentFrom name (name.getId ++ `spec_apply)
+    let thm ← `(command|
+        @[kernel_eval] theorem $applyName $bs* {$R : Type} [NumLean.ROps $R]
+        {$Rt : {r : NumLean.Tensor.Rank} → NumLean.Tensor.Shape r → Type} [NumLean.SmallTensorOps $R $Rt]
+        $argBs* : ($name).spec (R := $R) (no_index $tuple) = ($spec : NumLean.KernelLang.Ty.denote $R $(← tyTerm outTy)) :=
+        rfl)
+    return mkNullNode #[defn, thm]
   | _ => Macro.throwUnsupported
 
 open Lean.Elab Lean.Elab.Term Lean.Meta in
