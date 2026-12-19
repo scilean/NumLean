@@ -125,7 +125,33 @@ def hashes : String := Id.run do
     let A : Float^[300, 301] := Tensor.ofFn fun ij => rval (ij.1.val * 301 + ij.2.val)
     let yc := A.scan k (colsL 300 301) (colsL_bij 300 301)
     out := out.push ((List.finRange (300 * 301)).foldl (fun h i => mixHash h (yc.data.getD i.val 0).toBits) 7)
+  -- the sum and the dot product of the host (`Tensor.sum`, `Tensor.dot`: blocks from `2^18` entries)
+  for n in [2 ^ 18, 2 ^ 18 + 12345, 2 ^ 20 + 1] do
+    let x : Float^[n] := Tensor.ofFn fun i => rval i.val
+    let y : Float^[n] := Tensor.ofFn fun i => rval (i.val + 5)
+    out := out.push x.sum.toBits
+    out := out.push (Tensor.dot x y).toBits
   return " ".intercalate (out.toList.map toString)
+
+/-- **The sum and the dot product of the host against a fold**: within `n · 2⁻⁵² · Σ |xⱼ|`, through `Tensor.sum`,
+`Tensor.dot`, of a vector (the blocks from `2^18` entries) and of the columns of a matrix (a layout that is not
+row-major: one group). -/
+def sumCase (n : Nat) : IO Unit := do
+  let x : Float^[n] := Tensor.ofFn fun i => rval i.val
+  let y : Float^[n] := Tensor.ofFn fun i => rval (i.val + 5)
+  let (s, a) := (List.finRange n).foldl (fun (s, a) i => (s + x[i], a + x[i].abs)) ((0 : Float), (0 : Float))
+  let (d, b) := (List.finRange n).foldl (fun (d, b) i => (d + x[i] * y[i], b + (x[i] * y[i]).abs))
+    ((0 : Float), (0 : Float))
+  let tol := fun (m : Float) => 2 * n.toFloat * 2.3e-16 * m + 1e-300
+  check ((x.sum - s).abs ≤ tol a) s!"sum {n}: {x.sum} against {s}"
+  check ((Tensor.dot x y - d).abs ≤ tol b) s!"dot {n}: {Tensor.dot x y} against {d}"
+
+/-- The sum of a matrix through `Tensor.sum`: a row-major layout of two axes (the blocks from `2^18` entries). -/
+def sumMatCase (m n : Nat) : IO Unit := do
+  let A : Float^[m, n] := Tensor.ofFn fun ij => rval (ij.1.val * n + ij.2.val)
+  let s := (List.finRange (m * n)).foldl (fun s i => s + (A.data.getD i.val 0)) (0 : Float)
+  let a := (List.finRange (m * n)).foldl (fun s i => s + (A.data.getD i.val 0).abs) (0 : Float)
+  check ((A.sum - s).abs ≤ 2 * (m * n).toFloat * 2.3e-16 * a + 1e-300) s!"sum {m}x{n}: {A.sum} against {s}"
 
 /-- The child process of the thread test: prints `hashes`. -/
 public def child (_mode : String) : IO Unit := IO.println hashes
@@ -145,6 +171,8 @@ def run : IO Unit := do
     for n in [1, 16, 17, 4097] do vecCase32 k n
     for (m, n) in [(1, 1), (3, 17), (17, 3), (5, 300), (300, 5), (40, 41)] do matCase k m n
     for (a, b, c) in [(2, 3, 4), (3, 33, 2), (1, 300, 3)] do midCase k a b c
+  for n in [1000, 2 ^ 18 - 1, 2 ^ 18, 2 ^ 18 + 1, 2 ^ 18 + 4095, 2 ^ 20 + 3] do sumCase n
+  for (m, n) in [(512, 512), (511, 513), (3, 100000)] do sumMatCase m n
   let here := hashes
   for t in [1, 3] do
     let h ← childHashes t

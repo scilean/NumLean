@@ -74,8 +74,8 @@ it; a dispatch `Host.…Auto` chooses between NumLean's loop and the launch by t
 | `tensorAxpySelf` | `axpySelf` (`Update.lean`) | host and device | |
 | `tensorScal` | `scal` (`Update.lean`) | host and device | |
 | `tensorMul` | `mul` (`Update.lean`): `update .mul` | host and device | |
-| `tensorSum` | no plain form | `sumByLanes G` (`Reduce.lean`): device. `sumByChunksDense` (`ReduceDense.lean`: `sumByChunks` of `Reduce.lean`, a matrix stored by columns as its contiguous range): host | equal over `ℝ` only |
-| `tensorDot` | no plain form | `dotByLanes G`: device. `dotByChunksDense`: host | equal over `ℝ` only |
+| `tensorSum` | no plain form | `sumByLanes G` (`Reduce.lean`): device. `sumByChunksDense` (`ReduceDense.lean`: `sumByChunks` of `Reduce.lean`, a matrix stored by columns as its contiguous range): host; `sumByBlocksDense` (`ReduceBlocks.lean`: blocks of `4096` on the threads for a row-major layout from `2^18` entries, else `sumByChunksDense`): the host's `tensorSum` | equal over `ℝ` only |
+| `tensorDot` | no plain form | `dotByLanes G`: device. `dotByChunksDense`: host; `dotByBlocksDense`: the host's `tensorDot` | equal over `ℝ` only |
 | `tensorGemvNew` | no plain form | `gemvNewByLanes` (`Gemv.lean`): device. `gemvNewByChunks`: host | equal over `ℝ` only |
 | `tensorGemv` | no plain form | `gemvByLanes`: device. `gemvByChunks`: host | equal over `ℝ` only |
 | `tensorGer` | `gerGathered` (`Ger.lean`) | `gerByEntry`: device. `gerByRows`: host | `Ops.Lemmas.gerByEntry_eq`, `gerByRows_eq`, `gerByEntry_eq_gerByRows` |
