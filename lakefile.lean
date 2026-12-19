@@ -191,6 +191,10 @@ lean_exe kernelMapBenchmark where
   root := `Benchmarks.KernelMapBenchmark
   supportInterpreter := true
 
+lean_exe groupStageBenchmark where
+  root := `Benchmarks.GroupStageBenchmark
+  supportInterpreter := true
+
 lean_exe gemmBatchConjBenchmark where
   root := `Benchmarks.GemmBatchConjBenchmark
   supportInterpreter := true
