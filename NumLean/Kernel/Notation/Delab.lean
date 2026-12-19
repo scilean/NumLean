@@ -22,8 +22,11 @@ position counted from the outermost local (the first declaration of a body is `x
 in the whole body, under every later declaration. A parameter is `pₖ` (`k`-th parameter of the signature), an input
 buffer `bₖ`, a writable buffer `oₖ`. When the list `Γ` is not a literal (a variable of a lemma), a local is printed
 by its index from the innermost, `x'ₖ`. The call of a kernel function, `let d := 0; f.impl (a, b) d; …`, prints
-as `let x₃ := f(x₀, x₁)`. A part of the IR with no notation (`Expr.len`, a primitive's arguments, a staged loop)
-prints as `↑(…)`, the ordinary Lean term.
+as `let x₃ := f(x₀, x₁)` when the destination is the new local and no argument reads it; otherwise as the `let` and
+the call `x₁ := f(x₀)` (the destination named). A part of the IR with no notation (`Expr.len`, a primitive's
+arguments, a staged loop) prints as `↑(…)`, the ordinary Lean term.
+
+The integer `/` and `%` are those of `kernel%`: `Int.tdiv` and `Int.tmod` (truncated toward zero).
 
 The forms `kexpr%`, `kstmt%`, `kbody%` are for printing: they do not elaborate. The option `pp.kernelIR` (default
 `true`) turns the delaborators off.
@@ -271,6 +274,15 @@ def callExpr (sc : Scope) (f xs : Lean.Expr) : MetaM (Option (TSyntax `kexpr)) :
   let fn ← fnIdent f
   return some (← `(kexpr| $fn:ident($as,*)))
 
+/-- The call `f(xs)` that initialises a new local, `let x := e; f.impl xs x; …`, as `let x := f(xs)`: only when the
+destination is the new local and no argument reads it (then its initial value `e` is never read, and dropping it
+prints the same program). In the scope `sc'` with the new local. -/
+def initCall? (sc' : Scope) (call : Lean.Expr) : MetaM (Option (TSyntax `kexpr)) := do
+  let some (f, xs, d) := kfunCall? call | return none
+  unless varIdx? d == some 0 do return none
+  if (tupleItems xs).any (fun x => varIdx? x == some 0) then return none
+  callExpr sc' f xs
+
 mutual
 
 /-- The statements of `s` in the kernel notation. -/
@@ -300,11 +312,8 @@ partial def stmts (sc : Scope) (s : Lean.Expr) : MetaM (Array (TSyntax `kstmt)) 
     -- a call of a kernel function: `let x := 0; f.impl xs x; rest`
     match rest.getAppFnArgs with
     | (``Stmt.seq, #[_, _, call, rest']) =>
-      match kfunCall? call with
-      | some (f, xs, _) =>
-        match ← callExpr sc' f xs with
-        | some c => return #[← `(kstmt| let $x := $c)] ++ (← stmts sc' rest')
-        | none => return #[← `(kstmt| let $x := $(← expr sc e))] ++ (← stmts sc' rest)
+      match ← initCall? sc' call with
+      | some c => return #[← `(kstmt| let $x := $c)] ++ (← stmts sc' rest')
       | none => return #[← `(kstmt| let $x := $(← expr sc e))] ++ (← stmts sc' rest)
     | _ => return #[← `(kstmt| let $x := $(← expr sc e))] ++ (← stmts sc' rest)
   | (``Stmt.ite, #[_, _, k, t, e]) =>
@@ -339,11 +348,8 @@ partial def body (sc : Scope) (b : Lean.Expr) : MetaM (Array (TSyntax `kstmt)) :
     let x := newLocal sc
     match rest.getAppFnArgs with
     | (``Body.seq, #[_, _, _, call, rest']) =>
-      match kfunCall? call with
-      | some (f, xs, _) =>
-        match ← callExpr sc' f xs with
-        | some c => return #[← `(kstmt| let $x := $c)] ++ (← body sc' rest')
-        | none => return #[← `(kstmt| let $x := $(← expr sc e))] ++ (← body sc' rest)
+      match ← initCall? sc' call with
+      | some c => return #[← `(kstmt| let $x := $c)] ++ (← body sc' rest')
       | none => return #[← `(kstmt| let $x := $(← expr sc e))] ++ (← body sc' rest)
     | _ => return #[← `(kstmt| let $x := $(← expr sc e))] ++ (← body sc' rest)
   | _ =>

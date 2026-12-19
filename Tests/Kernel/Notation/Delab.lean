@@ -58,6 +58,31 @@ info: NumLean.Tests.KernelLang.Delab.printedK.body_eq :
 -/
 #guard_msgs in #check printedK.body_eq
 
+-- a call into the new local prints as its `let`; a call into another local, or one that reads the new local, prints
+-- the `let` with its initial value and the call apart (two different programs never print alike)
+/-- info: kstmt% let x₁ := twiceK(x₀) : Stmt { params := [], bufs := [] } [Ty.real] -/
+#guard_msgs in
+#check (Stmt.letMut (S := { params := [], bufs := [] }) (Γ := [.real]) (.litNat 5)
+  (.seq (twiceK.impl (Var.there .here, ()) .here) .skip))
+
+/--
+info: kstmt%
+  let x₁ := 5
+  x₀ := twiceK(x₀) : Stmt { params := [], bufs := [] } [Ty.real]
+-/
+#guard_msgs in
+#check (Stmt.letMut (S := { params := [], bufs := [] }) (Γ := [.real]) (.litNat 5)
+  (.seq (twiceK.impl (Var.there .here, ()) (Var.there .here)) .skip))
+
+/--
+info: kstmt%
+  let x₁ := 5
+  x₁ := twiceK(x₁) : Stmt { params := [], bufs := [] } [Ty.real]
+-/
+#guard_msgs in
+#check (Stmt.letMut (S := { params := [], bufs := [] }) (Γ := [.real]) (.litNat 5)
+  (.seq (twiceK.impl (Var.here, ()) .here) .skip))
+
 -- a store, by hand (a statement of a kernel with one writable buffer)
 /-- info: kstmt% o₀[gid + p₀] := x₀ * 2 : Stmt { params := [Ty.int], bufs := [], outs := [Ty.real] } [Ty.real] -/
 #guard_msgs in
@@ -71,7 +96,9 @@ info: NumLean.Tests.KernelLang.Delab.printedK.body_eq :
   (.var (.there .here)))
 
 set_option pp.kernelIR false in
-/-- info: Expr.rbin RBin.add (Expr.var Var.here) (Expr.litNat 1) : Expr { params := [], bufs := [] } [Ty.real] Ty.real -/
+/--
+info: Expr.rbin RBin.add (Expr.var Var.here) (Expr.litNat 1) : Expr { params := [], bufs := [] } [Ty.real] Ty.real
+-/
 #guard_msgs in
 #check (Expr.rbin (S := { params := [], bufs := [] }) (Γ := [.real]) .add (.var .here) (.litNat 1))
 
