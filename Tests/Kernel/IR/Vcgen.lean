@@ -106,6 +106,39 @@ kernel_fn twiceK (x : real) : real where
 /-- `kernel_fn` declares the specification at the arguments, for `kernel_eval`. -/
 example (x : R) : twiceK.spec (x, ()) = x + x := twiceK.spec_apply x
 
+/-- An argument named `R`: the kernel function elaborates, and declares no `spec_apply` (it would shadow the
+model). -/
+kernel_fn negK (R : real) : real where
+  spec := -R
+  impl := return -R
+  correct := by
+    intro R' _ Rt _ S Γ c ρ xs d
+    rfl
+
+/-- A static binder named `Rt`: the same. -/
+kernel_fn idK {Rt : Nat} (x : real[Rt]) : real[Rt] where
+  spec := x
+  impl := return x
+  correct := by
+    intro R' _ Rt' _ S Γ c ρ xs d
+    rfl
+
+/--
+error: Invalid field `spec_apply`: The environment does not contain `NumLean.KernelLang.KFun.spec_apply`, so it is not possible to project the field `spec_apply` from an expression
+  negK
+of type `KFun [Ty.real] Ty.real`
+-/
+#guard_msgs in
+#check negK.spec_apply
+
+/--
+error: Invalid field `spec_apply`: The environment does not contain `NumLean.KernelLang.KFun.spec_apply`, so it is not possible to project the field `spec_apply` from an expression
+  idK
+of type `KFun [Ty.vec 3] (Ty.vec 3)`
+-/
+#guard_msgs in
+#check (idK (Rt := 3)).spec_apply
+
 /-- A per-element kernel with a call: `2 a u[gid]`, as `twiceK(a) * u[gid]`. -/
 @[kernel_body] def scaleK : ElemKernel .real := kernel% (a : real) [u] =>
   let y := twiceK(a)

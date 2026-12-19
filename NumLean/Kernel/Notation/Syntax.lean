@@ -268,7 +268,7 @@ everything a kernel body may have (`let`, `let mut`, loops, branches, calls of o
 
 It also declares `@[kernel_eval] theorem rayleigh.spec_apply (A v) : rayleigh.spec (A, v, ()) = …` (the
 specification at its arguments, for `simp only [kernel_eval]` after `vcgen`), in the model named `R` (and `Rt`), as
-in `spec`. With an argument named `R` or `Rt`, which would shadow the model, it does not. -/
+in `spec`. With an argument or a static binder named `R` or `Rt` (it would clash with the model), it does not. -/
 
 syntax kfnField := ident " := "
 syntax kfnStatic := ("{" ident+ " : " term "}") <|> ("[" term "]")

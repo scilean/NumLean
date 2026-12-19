@@ -321,9 +321,12 @@ def expandKernelFn (stx : Syntax) : KM Syntax :=
     let mut argBs : Array (TSyntax ``Lean.Parser.Term.bracketedBinder) := #[]
     for ((x, _), ty) in args.zip tys do
       argBs := argBs.push (← `(bracketedBinder| ($x : NumLean.KernelLang.Ty.denote $R $ty)))
-    -- an argument named `R` or `Rt` would shadow the model in the statement: then no `spec_apply`
-    -- (`simp only [f.spec]` or `rw` with `rfl` does the same)
-    if args.any (fun (x, _) => x.getId == `R || x.getId == `Rt) then
+    -- an argument or a static binder named `R` or `Rt` would shadow the model in the statement (or be shadowed by
+    -- it): then no `spec_apply` (`simp only [f.spec]` or `rw` with `rfl` does the same)
+    let isModelName (n : Name) : Bool := n == `R || n == `Rt
+    let staticNamesModel := bs.any fun b =>
+      (b.raw.find? fun s => s.isIdent && isModelName s.getId.eraseMacroScopes).isSome
+    if args.any (fun (x, _) => isModelName x.getId) || staticNamesModel then
       return mkNullNode #[defn]
     let applyName := mkIdentFrom name (name.getId ++ `spec_apply)
     let outT ← tyTerm outTy
