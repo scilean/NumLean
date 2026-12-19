@@ -279,8 +279,9 @@ def expandKernelFn (stx : Syntax) : KM Syntax :=
       | _ => Macro.throwUnsupported
     let outTy ← parseTy out
     let tys ← args.mapM fun (_, τ) => tyTerm τ
-    let xs := mkIdent `xs
-    let d := mkIdent `d
+    -- the tuple of the arguments and the destination are hygienic: an argument may be named `xs` or `d`
+    let xs := mkIdent (← MonadQuotation.addMacroScope `xs)
+    let d := mkIdent (← MonadQuotation.addMacroScope `d)
     -- argument number `i` of the nested tuple `xs`
     let proj (i : Nat) : MacroM Term := do
       let mut t : Term ← `($xs)
