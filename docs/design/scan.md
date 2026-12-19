@@ -97,13 +97,15 @@ and the host keeps its `LawfulRoundingTensorRingOps`.
 On the host, with what exists (no integer launch output; `IndexArray`, `LookupMap` unchanged), `Tensor/Counts.lean`:
 
 * `Offsets.ofCounts counts : Offsets n (countsTotal counts)`: the row starts of segments of the given lengths, the
-  exclusive prefix sum in one pass (`start_ofCounts`: the sum of the counts before; `segmentLength_ofCounts`:
+  exclusive prefix sum (`start_ofCounts`: the sum of the counts before; `segmentLength_ofCounts`:
   `counts[i]`);
 * `Offsets.ofMask mask`: the offsets of the `0`/`1` counts of a mask, the **rank table** that `Offsets/Select` and
   the submatrix read a selection as (a position is kept iff its segment is not empty, `segmentLength_ofMask`; its rank
   is its start, `start_ofMask`);
-* `keptPositions mask : LookupMap _ n` and `compact x mask = gather x (keptPositions mask)`: the compaction
-  (`mask_keptPositions`, `toList_keptArray`, `getElem_compact`).
+* `keptPositions mask : LookupMap _ n` and `compact x mask = gather x (keptPositions mask)`: the compaction, **built
+  on the rank table**: `keptVector` writes every kept `j` at its rank `start j`, one pass (`mask_keptPositions`,
+  `start_keptPositions`: the kept position number `r` is kept and has rank `r`; `keptPositions_start`: every kept
+  position is the one numbered by its rank; `keptPositions_lt`: they increase; `getElem_compact`).
 
 **amr-134 (counting sort).** `Tensor.bucket?` already is a counting sort: `Tensor.countOffsets` counts the keys and
 takes the same exclusive prefix sum (`Tensor/Internal/CountOffsets.lean`, `countLoop`, `prefixLoop`), and the bucket
