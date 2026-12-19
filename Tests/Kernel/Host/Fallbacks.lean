@@ -24,7 +24,7 @@ environment and the counts are those of a process:
   tests, `Host.Verdict.i64`) and `0` (without). The child prints `Host.Jit.testedLaunches`: one kernel, three launches,
   the first by the general way, the others by the fast path of C. Under `NUMLEAN_JIT=warn` one line.
 
-The verdicts of `offK` and of two `Tensor.ofFnK` call sites (`Tensor.ofFnKVerdict`) are checked when this module is
+The kernels of this module (`kernels_of%`), the verdicts of `offK` and of three `Tensor.ofFnK` call sites (`Tensor.ofFnKVerdict`) are checked when this module is
 compiled. The type of `Host.Jit.cpuSupports` is pinned when this module is compiled (gap `nf-cpu-supports`, closed by
 `e71a802c`): an action, so `native_decide` has no value of it to evaluate.
 
@@ -89,6 +89,29 @@ def nextN {n : Nat} (x : Float^[n]) : Host.Verdict :=
 #guard twice input == .i64In
 #guard next input == .i64In
 #guard nextN input == .i64
+
+/-! ### The kernels of this module (`kernels_of%`) -/
+
+namespace Given
+
+/-- A launch of a kernel that is an argument: it is known when the definition is called only. -/
+def runGiven (k : ElemKernel .real) (ps : Env Float k.sig.params) (ins : Ins Float k.sig.bufs) :
+    Float^[axesSize [4] * Ty.real.outWidth] :=
+  k.runFlat ps ins [4]
+
+end Given
+
+/-- The kernels that the declarations of this module launch: `offK`, by hand in `offRun`. (`child` launches through
+`offRun`, `twice`, `next`, `nextN` launch nothing.) -/
+def mine : List (Lean.Name × Kernel) :=
+  kernels_of% NumLean.Tests.KernelLang.Host.Fallbacks without NumLean.Tests.KernelLang.Host.Fallbacks.Given
+
+#guard mine.map (·.1) == [`NumLean.Tests.KernelLang.Host.Fallbacks.offRun]
+#guard mine.map (fun (_, k) => k.toHostC .f64 .i32) == [offK.toKernel.toHostC .f64 .i32]
+
+/-- error: kernels_of%: the kernels of 1 declarations cannot be read closed -/
+#guard_msgs (substring := true) in
+example : List (Lean.Name × Kernel) := kernels_of% NumLean.Tests.KernelLang.Host.Fallbacks.Given
 
 /-! ### The children -/
 
