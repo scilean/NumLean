@@ -9,12 +9,14 @@ public import NumLean.Tensor.Lookup
 public import NumLean.Tensor.Internal.CountOffsetsSpec
 
 /-!
-# The prefix sums of counts: the loop and its invariant
+# The prefix sums of counts: the formula, the kernel and their laws
 
-`prefixArray counts`: one pass over the counts that pushes the running total before adding each count, then the
-total: the `n + 1` exclusive prefix sums `0, c₀, c₀ + c₁, …, Σ c`. Its entries (`getElem_prefixArray`) and its size
-(`size_prefixArray`), from the invariant of the loop (`prefixStep_foldl`). `Tensor/Counts.lean` builds the offsets
-on it.
+* `prefixTable counts`, the formula: one pass over the counts that pushes the running total before adding each
+  count, then the total (`prefixArray`): the `n + 1` exclusive prefix sums `0, c₀, c₀ + c₁, …, Σ c`, copied into an
+  `IndexArray`. Its entries (`getElem_prefixTable`), from the invariant of the loop (`prefixStep_foldl`);
+* `prefixTableK counts`, what `Offsets.ofCounts` (`Tensor/Counts.lean`) runs: the total by one pass chooses the entry
+  type of the table, then the unboxed prefix loop of `Tensor.countOffsets` (`prefixLoop`) on the store of the
+  counts, one `withStorage`; it is the formula (`prefixTableK_eq`, from `toList_prefixLoop_of_le`).
 -/
 
 @[expose] public section
