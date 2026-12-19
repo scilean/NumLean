@@ -143,16 +143,20 @@ def sumMatCase (m n : Nat) : IO Unit := do
   let a := (List.finRange (m * n)).foldl (fun s i => s + (A.data.getD i.val 0).abs) (0 : Float)
   check ((A.sum - s).abs ≤ 2 * (m * n).toFloat * 2.3e-16 * a + 1e-300) s!"sum {m}x{n}: {A.sum} against {s}"
 
-/-- The child process of the thread test: prints `hashes`. -/
-public def child (_mode : String) : IO Unit := IO.println (hashes ())
+/-- The child process of the thread test: prints the number of threads it may use, then `hashes`. -/
+public def child (_mode : String) : IO Unit := do
+  IO.println s!"{(← (Host.Par.threads : BaseIO UInt32))}"
+  IO.println (hashes ())
 
-/-- The hashes of a child process with `NUMLEAN_THREADS = t`. -/
-def childHashes (t : Nat) : IO String := do
+/-- The threads and the hashes of a child process with `NUMLEAN_THREADS = t`. -/
+def childHashes (t : Nat) : IO (String × String) := do
   let app ← IO.appPath
   let out ← IO.Process.output
     { cmd := app.toString, env := #[("NUMLEAN_TEST_SCAN_CHILD", some "hashes"), ("NUMLEAN_THREADS", some (toString t))] }
   unless out.exitCode == 0 do throw <| IO.userError s!"scan child with {t} threads: {out.stderr}"
-  return out.stdout.trimAscii.toString
+  match out.stdout.trimAscii.toString.splitOn "\n" with
+  | [th, h] => return (th, h)
+  | _ => throw <| IO.userError s!"scan child with {t} threads: {out.stdout}"
 
 def run : IO Unit := do
   for k in [ScanKind.inclusive, .exclusive] do
@@ -163,10 +167,13 @@ def run : IO Unit := do
     for (a, b, c) in [(2, 3, 4), (3, 33, 2), (1, 300, 3)] do midCase k a b c
   for n in [1000, 2 ^ 18 - 1, 2 ^ 18, 2 ^ 18 + 1, 2 ^ 18 + 4095, 2 ^ 20 + 3] do sumCase n
   for (m, n) in [(512, 512), (511, 513), (3, 100000)] do sumMatCase m n
+  -- the same bits at 1, 3, 8 threads (at most the allowed CPUs) and the default
   let here := hashes ()
-  for t in [1, 3] do
-    let h ← childHashes t
+  let mut used := #[]
+  for t in [1, 3, 8] do
+    let (th, h) ← childHashes t
+    used := used.push th
     check (h == here) s!"scan with {t} threads: {h} against {here}"
-  IO.println "Scan: values and threads ok"
+  IO.println s!"Scan: values and threads ok (threads {", ".intercalate used.toList} and the default {(← (Host.Par.threads : BaseIO UInt32))})"
 
 end NumLean.Tests.KernelLang.Scan
