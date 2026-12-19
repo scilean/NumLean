@@ -6,6 +6,8 @@ module
 
 public import NumLean.Kernel.Notation.Internal.Expand
 public meta import NumLean.Kernel.Notation.Internal.Expand
+public import NumLean.Kernel.Notation.Internal.Fragment
+public meta import NumLean.Kernel.Notation.Internal.Fragment
 public meta import Lean
 
 /-!
@@ -31,6 +33,7 @@ open NumLean.Tensor
 open Lean
 open Lean.Elab Lean.Elab.Command in
 @[command_elab kernelFn] meta def elabKernelFn : CommandElab := fun stx => do
+  let stx ← liftTermElabM (Elab.spliceAll stx)
   -- the functions are looked up under the static parameters: one may be a function argument, `{p : KFun …}`
   let bs ← liftMacroM (Elab.staticBinders stx[3].getArgs)
   let tbl ← runTermElabM fun _ => Term.elabBinders bs fun _ => Elab.fnTable stx
@@ -45,6 +48,7 @@ open Lean.Elab Lean.Elab.Command in
 open Lean.Elab Lean.Elab.Term in
 /-- The elaborator of `kernel%`: the IR term from `expandKernel`, and the info nodes for the editor. -/
 @[term_elab kernelTerm] meta def elabKernel : TermElab := fun stx expected? => do
+  let stx ← Elab.spliceAll stx
   let tbl ← Elab.fnTable stx
   let (t, info) ← liftMacroM ((expandKernel stx).run { fns := tbl.fns, fnDecls := tbl.decls, procs := tbl.procs })
   let e ← elabTerm t expected?
@@ -55,10 +59,43 @@ open Lean.Elab Lean.Elab.Term in
 open Lean.Elab Lean.Elab.Term in
 /-- The elaborator of `kernel%`: the IR term from `expandWorkgroup`, and the info nodes for the editor. -/
 @[term_elab workgroupTerm] meta def elabWorkgroup : TermElab := fun stx expected? => do
+  let stx ← Elab.spliceAll stx
   let tbl ← Elab.fnTable stx
   let (t, info) ← liftMacroM ((expandWorkgroup stx).run { fns := tbl.fns, fnDecls := tbl.decls, procs := tbl.procs })
   let e ← elabTerm t expected?
   try Elab.addKernelInfo info catch _ => pure ()
   return e
+
+open Lean.Elab Lean.Elab.Command in
+/-- The elaborator of `kernel_frag`: the marker constant, the check of the statements as the body of a kernel with
+the header of the fragment, and the entry of the table of fragments (`Internal/Fragment.lean`). -/
+@[command_elab kernelFrag] meta def elabKernelFrag : CommandElab := fun stx => do
+  match stx with
+  | `($[$doc?:docComment]? kernel_frag $name:ident $ps:kparam* $[$kbs?:kfnBufs]? => $body:kseq) =>
+    let mut names : Array Name := #[]
+    for p in ps do
+      if let `(kparam| ($xs* : $_)) := p then
+        names := names ++ xs.map (·.getId)
+    let mut bufs : Array (TSyntax ``kbuf) := #[]
+    if let some kbs := kbs? then
+      if let `(kfnBufs| [$items,*]) := kbs then
+        bufs := items.getElems
+        for b in bufs do
+          names := names.push b.raw[0].getId
+    -- the check: the statements, then a result, as the body of a kernel with the header of the fragment
+    let body' ← liftTermElabM (Elab.spliceAll body)
+    let items := Elab.seqItems ⟨body'⟩
+    let ret ← `(kstmt| return 0.0)
+    let seq ← `(kseq| $[$(items.push ret)]*)
+    let k ← `(kernel% $ps* [$bufs,*] => $seq)
+    -- (no information for the editor: the locals of the fragment are unused here, and the linter would say so)
+    liftTermElabM <| withEnableInfoTree false do
+      let ty ← Term.elabTerm (← `(NumLean.KernelLang.ElemKernel NumLean.KernelLang.Ty.real)) none
+      discard <| Term.elabTermEnsuringType k ty
+      Term.synthesizeSyntheticMVarsNoPostponing
+    elabCommand (← `($[$doc?:docComment]? def $name : Unit := ()))
+    let full ← liftTermElabM (realizeGlobalConstNoOverloadWithInfo name)
+    modifyEnv (Elab.fragmentExt.addEntry · (full, { names, body }))
+  | _ => throwUnsupportedSyntax
 
 end NumLean.KernelLang

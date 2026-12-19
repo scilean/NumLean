@@ -292,6 +292,22 @@ agree. -/
 syntax (name := kernelFn) (docComment)? "kernel_fn " ident kfnStatic* (kfnBufs)? kparam* " : " kfnRet " where"
   ppLine withPosition(kfnField term) ppLine withPosition(kfnField kseq) ppLine withPosition(kfnField term) : command
 
+/-! ### Fragments
+
+`kernel_frag loads (n : int) [u] => let a := …; let b := …` declares a fragment: statements to put in kernels and
+kernel functions, with the names of its header (the parameters, then the buffers) as holes. It is checked once, as
+the body of a kernel with that header. `splice% loads(m, v)` in a sequence of statements is its statements, with
+`n` and `u` replaced by the names `m` and `v` (of a local or a parameter, and of a buffer); the locals that the
+fragment declares are in scope after it, under their names. A fragment may splice another. Errors in the spliced
+statements are reported at the `splice%`.
+-/
+
+/-- A fragment of kernel statements (the section on fragments). -/
+syntax (name := kernelFrag) (docComment)? "kernel_frag " ident kparam* (kfnBufs)? " => " kseq : command
+
+/-- The statements of the fragment `f` (`kernel_frag`), with the names of its header replaced by `a`, `b`, …. -/
+syntax "splice% " ident "(" ident,* ")" : kstmt
+
 /-! ### Relations as inputs
 
 An input `r : rel[s]` is a relation in CSR form between the rows of the launch and pairs `(e, a)` with `a < s`:

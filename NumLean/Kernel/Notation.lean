@@ -7,6 +7,7 @@ module
 public import NumLean.Kernel.Notation.Delab
 public import NumLean.Kernel.Notation.Internal.Elab
 public import NumLean.Kernel.Notation.Internal.Expand
+public import NumLean.Kernel.Notation.Internal.Fragment
 public import NumLean.Kernel.Notation.Kernel
 public meta import NumLean.Kernel.Notation.Kernel
 public import NumLean.Kernel.Notation.Syntax
