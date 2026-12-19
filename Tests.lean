@@ -127,6 +127,7 @@ public import Tests.Kernel.Run.PDE
 public import Tests.Kernel.Run.PDETheorems
 public import Tests.Kernel.Run.WorkGroups
 public import Tests.Kernel.Run.ElemInPlace
+public import Tests.Kernel.Run.InPlaceAxes
 public import Tests.Kernel.Run.InPlace
 public import Tests.Kernel.Run.LaunchLemmas
 public import Tests.Kernel.Run.MultiOut
@@ -352,6 +353,7 @@ def groups : List (String × IO Unit) := [
   ("KernelLang.Host.JitRegister.run", NumLean.Tests.KernelLang.Host.JitRegister.run),
   ("KernelLang.Host.JitPrecompile.run", NumLean.Tests.KernelLang.Host.JitPrecompile.run),
   ("KernelLang.Host.JitPrecompile.KFunCall.run", NumLean.Tests.KernelLang.Host.JitPrecompile.KFunCall.run),
+  ("KernelLang.InPlaceAxes.run", NumLean.Tests.KernelLang.InPlaceAxes.run),
   ("KernelLang.Host.JitGeneric.run", NumLean.Tests.KernelLang.Host.JitGeneric.run),
   ("Scalar.HostScalar.run", NumLean.Tests.Scalar.HostScalar.run),
   ("Scalar.ModelKernelOps.run", NumLean.Tests.Scalar.ModelKernelOps.run),

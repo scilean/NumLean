@@ -22,8 +22,9 @@ underneath.
 
 **In place, elements of any width** (`ElemKernel.runFlatInPlace`): `ElemKernel.Lemmas.inPlaceW_of_ownLoads`:
 a per-element kernel that loads the buffer `j` only at the scalars of its own element may store into it, by a check on the
-syntax (`Body.ownLoads`, `IR/OwnLoads.lean`); `getElem_runFlatInPlace`: the result holds the elements
-computed from the contents of the buffer before the launch.
+syntax (`Body.ownLoads`, `IR/OwnLoads.lean`); `inPlaceW_of_ownLoadsAx`: the same with loads `x[i, j]` at the indices of
+a launch with two axes, when the buffer has the extent of the second axis of the launch; `getElem_runFlatInPlace`: the
+result holds the elements computed from the contents of the buffer before the launch.
 
 **In place, reals** (`ElemKernel.runInPlace`): `ElemKernel.Lemmas.inPlace_of_own`: a per-element kernel of reals that
 loads the buffer `j` at its own index only may store into it, for every launch (the hypothesis is about the
@@ -156,6 +157,31 @@ theorem ElemKernel.Lemmas.inPlaceW_of_ownLoads (k : ElemKernel out) (params : En
       have e := Var.Lemmas.eq_of_idx b j hb
       cases e.1
       exact hp hb c hc) k.body _ (Body.Lemmas.loads_of_ownLoads k.body _ h)
+
+omit [HasDefaultFlatRepr R Rs] [ArrayType Rs R] in
+/-- **`inPlaceW_of_ownLoads` with loads on the axes of the launch**: the check also accepts `x[i, j]` at the indices
+`@[i < m, j < n]` of a launch with two axes (`Expr.isOwnAxesIndex`), when the buffer has the extent of the second
+axis of the launch (`hd`). -/
+theorem ElemKernel.Lemmas.inPlaceW_of_ownLoadsAx (k : ElemKernel out) (params : Env R k.sig.params)
+    (bufs : Bufs R k.sig.bufs) (gdims : List Nat) {σ : Ty} (j : Var k.sig.bufs σ) (m : Nat)
+    (hd : (bufs.get j).dims.getD 1 1 = gdims.getD 1 1)
+    (h : k.body.ownLoads j.idx out.outWidth true = true) : k.toKernel.InPlaceW params bufs gdims σ.outWidth j.idx m :=
+  ElemKernel.Internal.inPlaceW_of_item k params bufs gdims σ.outWidth j.idx m fun g _ =>
+    Body.Lemmas.loads_mono (fun {_} b _ hp hb c hc => by
+      have e := Var.Lemmas.eq_of_idx b j hb
+      cases e.1
+      exact hp hb c hc) k.body _ (Body.Lemmas.loads_of_ownLoadsAx k.body (fun _ {_} b hb => by
+        obtain ⟨rfl, e⟩ := Var.Lemmas.eq_of_idx b j hb
+        subst e
+        exact hd) _ h)
+
+omit [HasDefaultFlatRepr R Rs] [ArrayType Rs R] in
+/-- `inPlaceW_of_ownLoadsAx` for a buffer of reals, as `ElemKernel.runFlatInPlace` asks for it. -/
+theorem ElemKernel.Lemmas.inPlace_of_ownLoadsAx (k : ElemKernel out) (params : Env R k.sig.params)
+    (bufs : Bufs R k.sig.bufs) (gdims : List Nat) (j : Var k.sig.bufs .real) (m : Nat)
+    (hd : (bufs.get j).dims.getD 1 1 = gdims.getD 1 1)
+    (h : k.body.ownLoads j.idx out.outWidth true = true) : k.toKernel.InPlace params bufs gdims j.idx m :=
+  ElemKernel.Lemmas.inPlaceW_of_ownLoadsAx k params bufs gdims j m hd h
 
 omit [HasDefaultFlatRepr R Rs] [ArrayType Rs R] in
 /-- `inPlaceW_of_ownLoads` for a buffer of reals, as `ElemKernel.runFlatInPlace` asks for it. -/

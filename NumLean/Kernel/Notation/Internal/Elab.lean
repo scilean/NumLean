@@ -98,6 +98,10 @@ structure Scope where
   /-- Names that stand for an integer expression of the position in the launch (the index of the group, and its
   index along an axis), with their binders. -/
   launch : Array (Name × Term × Nat) := #[]
+  /-- In a per-element kernel on two axes (`@[i < m, j < n]`): the names of the indices of the work item, with their
+  positions in `locals`. A load `x[i, j]` at them is written on the axes of the launch (`Expr.gaxis`), which the
+  in-place check accepts (`Expr.isOwnAxesIndex`). -/
+  axes : Array (Name × Nat) := #[]
 
 /-- What the front end records for the editor: the binders of the kernel with their kernel types, each use of a
 variable with its binder, and each use of a built-in name. The elaborator turns these into info nodes (hover,
@@ -354,6 +358,16 @@ partial def elabExpr (sc : Scope) (stx : TSyntax `kexpr) (exp : Option MTy) : KM
           let rank := sc.bufRanks.getD b 1
           unless idx.size == 1 || idx.size == rank do
             Macro.throwErrorAt a s!"'{x.getId}' has {rank} axes: it takes {rank} indices, or one (the row-major position)"
+          -- `x[i, j]` at the indices of the work item (not shadowed): on the axes of the launch
+          let atAxes := idx.size == 2 && sc.axes.size == 2 &&
+            (idx.zip sc.axes).all fun (i, (n, p)) => match i with
+              | `(kexpr| $y:ident) => y.getId == n &&
+                  (findLocal sc n).any fun (l, _, _) => sc.locals.size - 1 - l == p
+              | _ => false
+          if atAxes then
+            for (i, (_, p)) in idx.zip sc.axes do useBinder i (sc.localIds[p]!)
+            return (← `(NumLean.KernelLang.Expr.loadN $(← varTerm b)
+              [NumLean.KernelLang.Expr.gaxis 2 0, NumLean.KernelLang.Expr.gaxis 2 1]), τ)
           let is ← idx.mapM fun i => elabChecked sc i .int
           return (← `(NumLean.KernelLang.Expr.loadN $(← varTerm b) [$is,*]), τ)
     let (a', τ) ← elabExpr sc a none

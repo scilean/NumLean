@@ -49,7 +49,7 @@ meta def Compile.ownBuf? (r : Compile.Result) (kernel c x : Lean.Expr) : MetaM (
     unless contains any x && τ.isConstOf ``Ty.real do continue
     let v ← Compile.mkVar tys i
     let own := mkAppN (mkConst ``Body.ownLoads) #[← mkAppM ``ElemKernel.sig #[kernel], ← mkAppM ``Var.idx #[v], outWidth,
-      mkApp (mkConst ``List.nil [0]) (mkConst ``Ty), mkAppN (mkConst ``KernelElem.out) keArgs, ← mkAppM ``ElemKernel.body #[kernel]]
+      mkConst ``Bool.false, mkApp (mkConst ``List.nil [0]) (mkConst ``Ty), mkAppN (mkConst ``KernelElem.out) keArgs, ← mkAppM ``ElemKernel.body #[kernel]]
     unless (← ofExceptKernelException (Kernel.whnf (← getEnv) (← getLCtx) (← instantiateMVars own))).isConstOf ``Bool.true do continue
     let hown := Compile.hint (← mkEqRefl (mkConst ``Bool.true)) (← mkEq own (mkConst ``Bool.true))
     let size ← mkAppM ``AnyBuf.size #[← mkAppM ``Ins.get #[v, r.ins]]

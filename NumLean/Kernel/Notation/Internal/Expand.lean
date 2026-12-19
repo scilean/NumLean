@@ -218,6 +218,11 @@ def expandKernel (stx : Syntax) : KM Term := do
         Macro.throwErrorAt x s!"'{x.getId}' is declared twice"
       let id ← newBinder x x.getId .int
       sc := { sc with locals := sc.locals.push (x.getId, .int, false), localIds := sc.localIds.push id }
+    -- the indices of the work item are the last locals of the prelude
+    if let some axes := axes? then
+      let r := axes.getElems.size
+      let names := (prelude.extract (prelude.size - r) prelude.size).map (·.1.getId)
+      sc := { sc with axes := names.zipIdx.map fun (n, k) => (n, prelude.size - r + k) }
     let ptys ← params.mapM fun (_, τ) => tyTerm τ
     let btys ← bufs.mapM fun (_, τ) => tyTerm τ
     let body ← anfSeq body
