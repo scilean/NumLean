@@ -16,14 +16,19 @@ and did not close in 300 s, so every value proof went by evaluation.
   stores issued so far. A triple in every model is a theorem `∀ R … (c : Ctx R S), Triple …`.
 * **A body's value is the returned value.** `WP (Body.At c Γ τ) (τ.denote R) …`: a postcondition is
   `fun v σ => v = …`, no result slot in the locals.
-* **The every-model triples are gone.** The previous API (`St` with the model as a field, `Assn`, `St.at`) is
-  replaced; its tests are ported (`Tests/Kernel/IR/Vcgen.lean`).
+* **The every-model triples are gone.** The previous API (`Model`, `St` with the model as a field, `Assn`,
+  `St.at`, `St.push`, `St.pop`, `Stmt.Lemmas.wp_stmt`, `of_triple_at`, `at_mk`) is replaced; its tests are ported
+  (`Tests/Kernel/IR/Vcgen.lean`), and the renames are in `docs/migrations/2026-12-kdsl-vcgen.md`.
 * **A `let` and a call name their value.** The rules `spec_letMut` (statements and bodies) and `spec_impl₀ …
   spec_impl₁₂` have the precondition `∀ x, x = e.eval c σ.ρ → …` with the locals `(x, σ.ρ)` after them; `vcgen`
   introduces `x` and its equation. With the value in the locals instead (the first version), the locals after `n`
   `let`s hold every value, each value the locals it was evaluated in: a term shared in memory but exponential when
   traversed. On the Euler stage (about 80 locals with the temporaries of the calls) `simp` reached its maximal
   recursion depth. With the names, the condition is one hypothesis per local and linear in size.
+* **A branch is two implications.** `Stmt.Lemmas.spec_ite` has the precondition
+  `(k.eval c σ.ρ = true → wp t …) ∧ (k.eval c σ.ρ = false → wp e …)`. With `bif k.eval c σ.ρ then wp t … else wp e …`
+  (the first version) `vcgen` walks neither branch when the condition is not decided: a branch in a loop
+  (`k < m` at the index `k`) was left as `if … then wp … else wp …` after `simp`.
 * **The condition is evaluated by an ordinary simp set**, `kernel_eval` (`IR/KernelEvalLemmas.lean`): the
   evaluation of the IR (`Expr.eval`, `Env.get`, `Env.set`, `Vars.vals`, `Bufs.get`), the integer operators and
   comparisons as Lean's (`min`, `max`, `Int.tmod`, `decide`), `select` as `if`, `vec(a, b, c)` as
@@ -129,14 +134,17 @@ version: 3.9 s), `rfl` 0.3 s, the kernel's check of the proof 1.2–1.4 s. The v
 of `simp only [*]` took about 33 s (8.6 s of `subst_vars`, 17 s of sharing, preprocessing and kernel check of the
 larger proof).
 
-K5's evaluation proofs (Lanyon `Euler/Internal/Spec/StageKernel.lean`, read at 527a169): about 40 s for three
-kernels, 15 lines of `simp only` per kernel and about 110 lines of shared helpers (`eval_cell3`, `cellAt_periodic`,
-`flag_periodic`, …), `maxRecDepth 20000`. The two are not the same theorem. K5 states the value at the tensor
+**The comparison with K5 is not like for like.** K5's evaluation proofs (Lanyon
+`Euler/Internal/Spec/StageKernel.lean`, read at 527a169): about 40 s for three kernels, 15 lines of `simp only`
+per kernel and about 110 lines of shared helpers (`eval_cell3`, `cellAt_periodic`, `flag_periodic`, …),
+`maxRecDepth 20000`. The 40 s include the bridge to the tensor level; the 2 s and 7 s here do not, and the part of
+K5's time spent in its evaluation steps alone was not measured. The two are not the same theorem. K5 states the value at the tensor
 level (`… = eulerCell (law γ) .minmod bc h τ u i`, with the boundary as a `SystemBoundary`), so its proof also does
 the bridge from the reads of the buffer to the rows of the tensor (`cellAt_periodic`, `cellAt_outflow`,
 `readCell_fin`). The theorems here stop at the value in the model of the context, with the target written with the
-neighbour index of the kernel (`nbr`) and the cells of the buffer (`cellAt`). They replace the evaluation part of
-K5's proofs (its first five `simp only`s); the bridge is the same work in both. The targets `faceSpeedOf` and
+neighbour index of the kernel (`nbr`) and the cells of the buffer (`cellAt`). They do what the evaluation part of
+K5's proofs does (its first five `simp only`s); the bridge is not done here, and how long it takes on top of them
+is not measured. The targets `faceSpeedOf` and
 `eulerCellOf` are 10 and 22 lines; `cellAt` and `nbr` are 6 lines.
 
 ## The gaps of the brief and their tests
@@ -148,7 +156,8 @@ K5's proofs (its first five `simp only`s); the bridge is the same work in both. 
 | kfn-vcgen-call | `KFun.Lemmas.spec_impl` and `spec_impl₀ … spec_impl₁₂`; `f.spec_apply` of `kernel_fn` | `Tests/Kernel/IR/Vcgen.lean` (`scaleK_triple`), `VcgenEuler.lean` (calls of 2, 3 and 6 arguments) |
 | kernel-unfold | `@[kernel_body]`, `k.body_eq` (`IR/Internal/KernelBodyAttr.lean`) | `Tests/Kernel/IR/Vcgen.lean` (`scaleK_triple`), `VcgenEuler.lean` |
 | ir-delab | `Notation/Delab.lean` | `Tests/Kernel/Notation/Delab.lean` |
-| acceptance | the two kernels by `vcgen` + `kernel_eval` in every model | `Tests/Kernel/IR/VcgenEuler.lean` (`faceSpeedK_evalAt`, `eulerMinmodK_evalAt`) |
+| acceptance | the two kernels by `vcgen` + `kernel_eval` in every model, at the level of the kernel's context (the buffer reads `cellAt`, the index `nbr`); **the tensor-level statement of K5 is open** | `Tests/Kernel/IR/VcgenEuler.lean` (`faceSpeedK_evalAt`, `eulerMinmodK_evalAt`) |
+| (loops and branches in a body) | `spec_ite` as two implications, so that `vcgen` walks both branches under an undecided condition | `Tests/Kernel/IR/Vcgen.lean` (`count_below`) |
 
 ## Open
 

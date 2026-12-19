@@ -321,11 +321,17 @@ def expandKernelFn (stx : Syntax) : KM Syntax :=
     let mut argBs : Array (TSyntax ``Lean.Parser.Term.bracketedBinder) := #[]
     for ((x, _), ty) in args.zip tys do
       argBs := argBs.push (← `(bracketedBinder| ($x : NumLean.KernelLang.Ty.denote $R $ty)))
+    -- an argument named `R` or `Rt` would shadow the model in the statement: then no `spec_apply`
+    -- (`simp only [f.spec]` or `rw` with `rfl` does the same)
+    if args.any (fun (x, _) => x.getId == `R || x.getId == `Rt) then
+      return mkNullNode #[defn]
     let applyName := mkIdentFrom name (name.getId ++ `spec_apply)
+    let outT ← tyTerm outTy
     let thm ← `(command|
         @[kernel_eval] theorem $applyName $bs* {$R : Type} [NumLean.ROps $R]
         {$Rt : {r : NumLean.Tensor.Rank} → NumLean.Tensor.Shape r → Type} [NumLean.SmallTensorOps $R $Rt]
-        $argBs* : ($name).spec (R := $R) (no_index $tuple) = ($spec : NumLean.KernelLang.Ty.denote $R $(← tyTerm outTy)) :=
+        $argBs* :
+          ($name).spec (R := $R) (no_index $tuple) = ($spec : NumLean.KernelLang.Ty.denote $R $outT) :=
         rfl)
     return mkNullNode #[defn, thm]
   | _ => Macro.throwUnsupported

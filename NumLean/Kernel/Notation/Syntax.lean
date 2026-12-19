@@ -264,7 +264,11 @@ parameters (Lean values and instances), the others are the arguments. `spec` is 
 are the values of the model (`A : SmallTensor R h(n, n)`). `impl` is written in the kernel notation, with
 everything a kernel body may have (`let`, `let mut`, loops, branches, calls of other functions) and a final
 `return`. `correct` proves, for the statement `impl xs d` that the notation produces,
-`∀ c ρ xs d, (impl xs d).eval c ρ = ρ.set d (spec (xs.vals ρ))`. -/
+`∀ c ρ xs d, (impl xs d).eval c ρ = ρ.set d (spec (xs.vals ρ))`.
+
+It also declares `@[kernel_eval] theorem rayleigh.spec_apply (A v) : rayleigh.spec (A, v, ()) = …` (the
+specification at its arguments, for `simp only [kernel_eval]` after `vcgen`), in the model named `R` (and `Rt`), as
+in `spec`. With an argument named `R` or `Rt`, which would shadow the model, it does not. -/
 
 syntax kfnField := ident " := "
 syntax kfnStatic := ("{" ident+ " : " term "}") <|> ("[" term "]")
