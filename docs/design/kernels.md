@@ -338,7 +338,9 @@ by `Tests/Kernel/Host/Fallbacks.lean`).
     around steps (a `WP` for `Prog`); `ElemKernel.runSplit` splits elements of reals only (not of small arrays); the
     half step of `B` of `Tests/Kernel/Run/ElemSplit.lean` runs with bounds tests, its three-output launch and each of
     its one-output forms alike (the neighbours `select(j + 1 < ny, j + 1, 0)`, `i * ny + jn` with `i = gid / ny` have
-    no bound), so `Benchmarks/ElemSplitBenchmark.lean` compares two launches with bounds tests.
+    no bound), so `Benchmarks/ElemSplitBenchmark.lean` compares two launches with bounds tests; at `10^6` cells and
+    1 thread the one launch was 0.97× and 1.24× the three (two runs, at loads 33 and 13 on 20 cores: not judged), so
+    the saving of one launch with several outputs on the host is not shown.
 * **`Ty.width` and `Ty.outWidth`** are two widths of an element type; one should go.
 * **The 32-bit index text** computes an index with the wrap of the semantics and is not vectorised; the host runs the
   64-bit text (`docs/performance/host.md`, "The integers of the C").
