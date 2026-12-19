@@ -229,8 +229,6 @@ C at 1 thread) and proved its independence, but not its value: the only route to
 * **The independence of a tile program from its keys** (`Kernel.Lemmas.independent_of_tileKeys`): a group `g` that
   stores the `w` scalars of the cells `g (L - 1) + lid` for `lid < L - 1` is independent, given race-free steps. The
   keys come from the same group equation as the value, so the value proof gives the independence in a few lines.
-* **The keys of a step from its stores alone** (`Stmt.storeKeys`, `Stmt.Lemmas.sharedKeysAll_writes`): the
-  race-freedom of a step that computes and stores in one statement no longer evaluates the computation.
 * **Several outputs per element** are a per-element kernel whose element is a small array of `m` reals, split
   across `m` outputs (`ElemKernel.toKernelSplit`, `ElemKernel.runSplit`, `runSplitInPlace`): the work item `i` stores
   component `c` at position `i` of output `c`. Independence is free as for one output, in place is the check
@@ -341,6 +339,13 @@ by `Tests/Kernel/Host/Fallbacks.lean`).
     no bound), so `Benchmarks/ElemSplitBenchmark.lean` compares two launches with bounds tests; at `10^6` cells and
     1 thread the one launch was 0.97× and 1.24× the three (two runs, at loads 33 and 13 on 20 cores: not judged), so
     the saving of one launch with several outputs on the host is not shown.
+  * the race-freedom of a step that computes and stores in one statement (Lanyon's group-step-split, over 3 minutes
+    of `simp`): `Stmt.storeKeys` and `Stmt.Lemmas.sharedKeysAll_writes` give the keys from the index expressions, but
+    evaluated in the environment the statement builds (`seq` threads `a.eval`, `letMut` threads `e.eval`), so `simp`
+    still meets the computation; on the reductions of `Tests/Kernel/Run/GroupStage.lean` (`stageG1_step0_safe`) this
+    route is no faster than `Stmt.writes`, and neither is slow, so the speed-up is **not shown**. A cheaper route needs
+    keys that skip the `letMut`/`assign` values no index reads, or a `simp` set that keeps `Expr.eval` of them folded;
+    first, measure what makes the Lanyon proof slow on its real stage.
 * **`Ty.width` and `Ty.outWidth`** are two widths of an element type; one should go.
 * **The 32-bit index text** computes an index with the wrap of the semantics and is not vectorised; the host runs the
   64-bit text (`docs/performance/host.md`, "The integers of the C").

@@ -49,5 +49,4 @@ theorem ElemKernel.Internal.lt_of_sizes {k : ElemKernel (.vec m)} (ins : Ins R k
   have := c.isLt
   omega
 
-
 end NumLean.KernelLang

@@ -22,8 +22,7 @@ In the namespace `Prog.Lemmas`:
   state, for a step whose safety depends on the state;
 * `out_eval_share`: **compute, share, use**: the stores to the outputs of three steps, the first computing private
   variables, the second storing into shared arrays, the third reading them (`Prog.SharedHolds`), from what each
-  step does for one work item;
-* `mem_out_step`: a store of the last step of a work item is a store of the group.
+  step does for one work item.
 
 In the namespace `Kernel.Lemmas`: `mem_outStores_of_group`, a store of a group to an output is a store of the
 launch (with `getElem_runNew_of_store`, the entry of the launch); `independent_of_tileKeys`, **the independence of a
@@ -94,14 +93,6 @@ theorem out_eval_share (groupSize : Nat) (gdims : List Nat) (params : Env R S.pa
       = st.out ++ (List.finRange groupSize).flatMap O :=
   Internal.out_eval_share groupSize gdims params bufs g s₀ s₁ s₂ δ st ρ W O h₀ h₁ hsafe hW h₂
 
-/-- A store of the last step of a work item is among the stores of the group. -/
-theorem mem_out_step (groupSize : Nat) (gdims : List Nat) (params : Env R S.params) (bufs : Bufs R S.bufs) (g : Nat)
-    {d : Nat} {Γ : List Ty} (s : Stmt (stepSig S shared d) Γ) (δ : Env R (counters d))
-    (st : GroupState R shared S.outs groupSize Γ) (lid : Fin groupSize) (w : Write R S.outs)
-    (hw : w ∈ Write.toOuts (S := S) (s.writes (stepCtx gdims params bufs g δ st.sh lid.val) st.pv[lid])) :
-    w ∈ ((Prog.step s).eval groupSize gdims params bufs g δ st).out :=
-  Internal.mem_out_step groupSize gdims params bufs g s δ st lid w hw
-
 end Prog.Lemmas
 
 /-- **A store of a group is a store of the launch**: a scalar that a store of the group `g` puts into the output
@@ -120,8 +111,8 @@ section Keys
 variable {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] {S : Sig} {shared : List Ty}
 
 /-- **The keys of the stores of a step to shared arrays, from its stores alone**: the index expressions of the
-stores to the first `shared.length` buffers, evaluated where the statement evaluates them (`Stmt.storeKeys`), and
-not the values stored. -/
+stores to the first `shared.length` buffers, evaluated in the environment the statement builds (`Stmt.storeKeys`),
+and not the values stored. -/
 theorem Stmt.Lemmas.sharedKeysAll_writes {d : Nat} {Γ : List Ty} (c : Ctx R (stepSig S shared d))
     (s : Stmt (stepSig S shared d) Γ) (ρ : Env R Γ) :
     Write.sharedKeysAll (S := S) (s.writes c ρ) = s.storeKeys c shared.length ρ := by

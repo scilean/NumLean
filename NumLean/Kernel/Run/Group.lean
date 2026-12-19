@@ -44,9 +44,11 @@ section Keys
 variable [ROps R] {T : Sig}
 
 /-- **The destinations of the stores of a statement to the first `m` buffers it may store to**, as (buffer,
-index): the index expressions of its stores, evaluated where the statement evaluates them, and not the stored
+index): the index expressions of its stores, evaluated in the environment the statement builds, and not the stored
 values. For a step (`stepSig`, `m` the number of shared arrays) these are `Write.sharedKeysAll` of its stores
-(`Stmt.Lemmas.sharedKeysAll_writes`), so a race-freedom proof by `simp` never evaluates what is stored. -/
+(`Stmt.Lemmas.sharedKeysAll_writes`). The environment is still the evaluated one (`seq` passes `a.eval c ρ`,
+`letMut` passes `e.eval c ρ`), so a proof by `simp` still meets the computations of the step, and a kernel function
+called in it must be unfolded; only the stored values themselves are left out. -/
 def Stmt.storeKeys (c : Ctx R T) (m : Nat) : {Γ : List Ty} → Stmt T Γ → Env R Γ → List (Nat × Int)
   | _, .skip, _ => []
   | _, .seq a b, ρ => a.storeKeys c m ρ ++ b.storeKeys c m (a.eval c ρ)

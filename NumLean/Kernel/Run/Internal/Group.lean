@@ -13,7 +13,7 @@ public import NumLean.Kernel.Run.IndependentLemmas
 
 The proofs of the theorems of `Run/GroupLemmas.lean`, in the namespace `Prog.Internal`: the owner of a position of a
 shared array (`get_sh_step_of_owner`, from `eq_of_filterMap_nodup` and `key_of_at?`), the three steps *compute,
-share, use* (`out_eval_share`), and where the stores of a work item go (`mem_out_step`, `mem_outStores_of_group`);
+share, use* (`out_eval_share`), and where the stores of a group go (`mem_outStores_of_group`);
 the keys of a step from its stores (`Write.Internal.sharedKeysAll_eq_filter`, `Stmt.Internal.storeKeys_eq`) and
 the independence of a tile program (`Kernel.Internal.independent_of_tileKeys`).
 -/
@@ -160,15 +160,6 @@ theorem out_eval_share (groupSize : Nat) (gdims : List Nat) (params : Env R S.pa
       = (List.finRange groupSize).flatMap O :=
     List.flatMap_congr fun lid _ => by rw [hpv₂ lid]; exact h₂ st₂.sh hholds lid
   rw [e₀, e₁, e₂, List.append_nil, List.append_nil]
-
-/-- A store of the last step of a group is among the stores of the group. -/
-theorem mem_out_step (groupSize : Nat) (gdims : List Nat) (params : Env R S.params) (bufs : Bufs R S.bufs) (g : Nat)
-    {d : Nat} {Γ : List Ty} (s : Stmt (stepSig S shared d) Γ) (δ : Env R (counters d))
-    (st : GroupState R shared S.outs groupSize Γ) (lid : Fin groupSize) (w : Write R S.outs)
-    (hw : w ∈ Write.toOuts (S := S) (s.writes (stepCtx gdims params bufs g δ st.sh lid.val) st.pv[lid])) :
-    w ∈ ((Prog.step s).eval groupSize gdims params bufs g δ st).out := by
-  rw [out_eval_step]
-  exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨lid, List.mem_finRange lid, hw⟩)
 
 end Prog.Internal
 

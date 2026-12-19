@@ -305,9 +305,10 @@ theorem step1_safe (L : Nat) (params : Env R [.int, .real, .real]) (u : BufView 
     rcases hk with rfl | rfl | rfl <;> simp only [Prod.ext_iff] at hk' <;> omega
 
 /-- **A step that computes the face and stores it is safe**, from the index expressions of its stores alone
-(`Prog.Lemmas.stepSafe_of_storeKeys`): `simp` never evaluates the face. About 6 s of `simp` (2026-12-19); the same proof
-by `Stmt.writes` and `stepSafe_of_disjoint` takes about 1.5 s here, also with a face of 2⁶ uses of the cells, so the
-slow case of the Lanyon stage (over 3 minutes) is not reproduced by this reduction. -/
+(`Prog.Lemmas.stepSafe_of_storeKeys`): the keys are the index expressions, evaluated in the environment the step
+builds, so `simp` still walks the computation of the face and must unfold `faceK`. A proof by `Stmt.writes` and
+`stepSafe_of_disjoint` is no slower here; the slow case of the Lanyon stage (over 3 minutes) is not reproduced by this
+reduction. -/
 theorem stageG1_step0_safe (L : Nat) (params : Env R [.int, .real, .real]) (u : BufView R .real) (groups g : Nat) :
     Stmt.StepSafe (R := R) (S := stSig) L [groups] params (u, ()) g (stageG1.step0 L) := by
   refine Prog.Lemmas.stepSafe_of_storeKeys _ _ _ _ _ _ fun δ sh pv => ?_
