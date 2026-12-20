@@ -415,6 +415,7 @@ def groups : List (String × IO Unit) := [
   ("OfFnPow.run", NumLean.Tests.KernelLang.OfFnPow.run),
   ("OfFnScalarCapture.run", NumLean.Tests.KernelLang.OfFnScalarCapture.run),
   ("OfFnFrontEnd.run", NumLean.Tests.KernelLang.OfFnFrontEnd.run),
+  ("OfFnFrontEnd.runInPlace", unsafe NumLean.Tests.KernelLang.OfFnFrontEnd.runInPlace),
   ("MachinePrec.run", NumLean.Tests.MachinePrec.run),
   ("ScalarRoundingEval.run", NumLean.Tests.ScalarRoundingEval.run),
   ("Lookup.run", NumLean.Tests.Lookup.run),

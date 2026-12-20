@@ -587,6 +587,12 @@ partial def branches (dep : Bool) (p a b : Lean.Expr) (k : Lean.Expr → CM Emit
 partial def linearize : IdxRep → CM Emit
   | .leaf e => pure e
   | .pair t nB a b => do
+    -- the work item itself: its position is `gid` (a load there is at the own element, `Body.ownLoads`)
+    if t.isFVarOf (← info).item then
+      let sc ← scope
+      return fun ec => do
+        let e := mkApp2 (mkConst ``Expr.gid) ec.S (listTy sc.tys)
+        return (e, ← rflEval ec sc.ρ e (← idxEnc t))
     let ea ← linearize a
     let eb ← linearize b
     let en ← compileNat nB
