@@ -12,7 +12,9 @@ public import NumLean.Kernel.Codegen.Lower
 `Kernel.lowerHostRange k`: the code of `Kernel.lowerHost k` (`Codegen/Lower.lean`) for the groups `hk_lo, …, hk_hi - 1`
 of a launch. A launch by a team of threads runs the ranges of its groups by calls of it, and a launch by the JIT
 (`Host/Jit/`) is the range of all groups. For a grid of several axes it is nested loops (`Codegen.rangeNest`), as the
-code of a whole launch is, so that the C compiler vectorizes the last axis.
+code of a whole launch is, so that the C compiler vectorizes the last axis: the blocks of the outermost axis that lie in
+the range in plain loops whose bounds do not depend on the block (a short inner axis, Euler's `R^[n, 3]`, paid for
+bounds computed per row), only the two ends of the range clamped.
 
 There are no theorems.
 -/
@@ -27,14 +29,14 @@ def Codegen.rangeLoName : String := "hk_lo"
 /-- The name of the end (exclusive) of the range of `Kernel.lowerHostRange`. -/
 def Codegen.rangeHiName : String := "hk_hi"
 
-/-- **The nested loops over the groups `lo, …, hi - 1`** of a grid of `r ≥ 1` axes, around `group`, which reads `g0, …`
-and `gid`. At the axis `a`, `hk_s<a>` is the number of groups of one step of the axis and `base` the first group of
-the block that the outer axes fix; the block meets the range, so `base < hi`, and the steps that meet it are
-`(lo - base) / hk_s<a>` (`0` when the block starts in the range) to `(hi - 1 - base) / hk_s<a>`, at most the last one
-of the axis. The last axis is a plain loop without a division, which the C compiler vectorizes; the bounds of an axis
-are computed once per block. The divisors are not `0` and the numbers are below the number of groups, because the
-whole runs only for `lo < hi`. -/
-def Codegen.rangeNest (r : Nat) (lo hi : C.Expr) (group : C.Stmt) : C.Stmt :=
+/-- **The nested loops over the groups `lo, …, hi - 1`, each axis clamped** to the range, of a grid of `r ≥ 1` axes, around
+`group`, which reads `g0, …` and `gid`. At the axis `a`, `hk_s<a>` is the number of groups of one step of the axis and `base`
+the first group of the block that the outer axes fix; the block meets the range, so `base < hi`, and the steps that meet
+it are `(lo - base) / hk_s<a>` (`0` when the block starts in the range) to `(hi - 1 - base) / hk_s<a>`, at most the last
+one of the axis. The bounds of an axis are computed once per block. The divisors are not `0` and the numbers are below
+the number of groups, because the whole runs only for `lo < hi`. `Codegen.rangeNest` runs the first and the last block
+of the outermost axis so. -/
+def Codegen.rangeNestClamped (r : Nat) (lo hi : C.Expr) (group : C.Stmt) : C.Stmt :=
   let g (a : Nat) : C.Expr := .var s!"g{a}" .int
   let one : C.Expr := C.Expr.int 1
   let s (a : Nat) : C.Expr := .var s!"hk_s{a}" .int
@@ -59,11 +61,48 @@ def Codegen.rangeNest (r : Nat) (lo hi : C.Expr) (group : C.Stmt) : C.Stmt :=
         .loop .int s!"g{a}" (.var s!"hk_f{a}" .int) (.var s!"hk_e{a}" .int) 1 body]
   .ite (.bin .lt lo hi) (C.Stmt.seqOf (steps ++ [go r 0 (C.Expr.int 0)])) .skip
 
+/-- **The nested loops over the groups `lo, …, hi - 1`** of a grid of `r ≥ 2` axes, around `group`, which reads `g0, …` and
+`gid`. A block of the outermost axis (`hk_s0` groups: a row of the grid when `r = 2`) lies in the range or meets it at
+one of its ends: the blocks `hk_F, …, hk_L - 1` that lie in it run in plain loops `0 … gd<a>` over the inner axes, whose
+bounds are those of every block, so that the C compiler vectorizes the last axis once for all of them, also when it is
+short; the part of the range before `hk_F` and after `hk_L` (less than a block each, or the whole range when no block
+lies in it) runs in the clamped loops (`Codegen.rangeNestClamped`), one copy of them for both parts. `hk_F` is
+`lo / hk_s0` rounded up, `hk_L` is `hi / hk_s0` rounded down; the numbers are below the number of groups, the divisor is
+not `0`, because the whole runs only for `lo < hi`. Every group of the range runs once: the parts are
+`lo, …, hk_F hk_s0 - 1`, the blocks, and `hk_L hk_s0, …, hi - 1` when `hk_F < hk_L`, and the range itself otherwise. -/
+def Codegen.rangeNest (r : Nat) (lo hi : C.Expr) (group : C.Stmt) : C.Stmt :=
+  let v (n : String) : C.Expr := .var n .int
+  let const (n : String) (e : C.Expr) : C.Stmt := .decl true .priv .int n [] (.expr e)
+  let s0 : C.Expr := (List.range (r - 1)).foldl (fun acc a => if a == 0 then gdim 1 else .bin .mul acc (gdim (a + 1)))
+    (C.Expr.int 1)
+  let full : C.Expr := .bin .lt (v "hk_F") (v "hk_L")
+  -- the plain loops over the blocks `hk_F, …, hk_L - 1`: no bound depends on the block
+  let gidDecl := const "gid" (rowMajor r (fun a => .var s!"g{a}" .int) gdim)
+  let inner := (List.range (r - 1)).foldr
+    (fun a body => .loop .int s!"g{a + 1}" (C.Expr.int 0) (gdim (a + 1)) 1 body) (.seq gidDecl group)
+  let plain := C.Stmt.loop .int "g0" (v "hk_F") (v "hk_L") 1 inner
+  -- the two ends: `hk_p = 0` the part before the blocks, `hk_p = 1` the one after them
+  let p := v "hk_p"
+  let ends := C.Stmt.loop .int "hk_p" (C.Expr.int 0) (C.Expr.int 2) 1
+    (.block (C.Stmt.seqOf
+      [const "hk_rl" (.cond (.bin .eq p (C.Expr.int 0)) lo (v "hk_T")),
+       const "hk_rh" (.cond (.bin .eq p (C.Expr.int 0)) (v "hk_H") hi),
+       rangeNestClamped r (v "hk_rl") (v "hk_rh") group]))
+  .ite (.bin .lt lo hi) (C.Stmt.seqOf
+    [const "hk_B" s0,
+     const "hk_F" (.bin .add (.bin .div lo (v "hk_B")) (.cond (.bin .ne (.bin .mod lo (v "hk_B")) (C.Expr.int 0))
+       (C.Expr.int 1) (C.Expr.int 0))),
+     const "hk_L" (.bin .div hi (v "hk_B")),
+     const "hk_H" (.cond full (.bin .mul (v "hk_F") (v "hk_B")) hi),
+     const "hk_T" (.cond full (.bin .mul (v "hk_L") (v "hk_B")) hi),
+     ends, plain]) .skip
+
 /-- **The groups `hk_lo, …, hk_hi - 1` of a launch, as `Kernel.lowerHost` runs them**: the body of a range of a
 launch on the host (`Host.bodyText`). The same code of a
-group as `Kernel.lowerHost`, twice under the flag, in the same order within the range; the groups of a launch are the
-union of its ranges. For a kernel whose host grid has `r` axes (`Codegen.gridRank`) it is `r` nested loops over the
-part of each axis that meets the range (`Codegen.rangeNest`). `hk_lo` and `hk_hi`
+group as `Kernel.lowerHost`, twice under the flag; the groups of a launch are the union of its ranges, and every group of
+a range runs once (the groups of a launch may run in any order, `Host.Jit.launchWith`). For a kernel whose host grid has
+`r` axes (`Codegen.gridRank`) it is `r` nested loops: plain ones over the blocks of the outermost axis that lie in the
+range, loops clamped to the range at its two ends (`Codegen.rangeNest`). `hk_lo` and `hk_hi`
 are `size_t` variables of the context (`0 ≤ hk_lo ≤ hk_hi ≤ ng`). Its arguments are those of `Kernel.launchSig k
 istore`; the function is never printed with its head (`C.Fn.printBody`). -/
 def Kernel.lowerHostRange (k : Kernel) (istore : List (Nat × Bool) := []) : C.Fn :=

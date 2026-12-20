@@ -65,7 +65,8 @@ Tests/Kernel/Codegen/host-check.sh
 ```
 
 (from anywhere in the repository), which elaborates this file: the check runs in `#eval main` below and fails the
-build of this module on any difference.
+build of this module on any difference. `NUMLEAN_HOSTCHECK_ONLY=a,b Tests/Kernel/Codegen/host-check.sh` checks only the
+launches whose names contain `a` or `b` (the whole check takes longer than ten minutes on a loaded machine).
 
 `checkTwins` does the same for the C of the elementary functions of compiled Lean code
 (`NumLean/Scalar/Internal/ElementaryCalls.lean`): its text is taken from the environment, for four neighbouring calls and for a
@@ -281,6 +282,9 @@ stores into a buffer it reads); `init` must then be the contents of that input. 
 def check (cc : CC) (X : PrecOps R) (w : IntW) (name : String) (k : Kernel) (params : Env R k.sig.params)
     (ins : Ins R k.sig.bufs) (gdims : List Nat) {m : Nat} (init : Tensor R (Fin m)) (inside : Bool)
     (inPlace : Option Nat := none) (par : Bool := false) : IO Unit := do
+  -- `NUMLEAN_HOSTCHECK_ONLY=a,b`: only the launches whose names contain `a` or `b`
+  if let some only ← IO.getEnv "NUMLEAN_HOSTCHECK_ONLY" then
+    unless (only.splitOn ",").any (fun p => (name.splitOn p).length > 1) do return
   let issues := k.codegenIssues
   unless issues.isEmpty do throw (IO.userError s!"host check: {name}: {issues}")
   let istore := Ins.istore k.sig.bufs ins
@@ -511,6 +515,10 @@ def launches (cc : CC) (X : PrecOps R) (w : IntW) : IO Unit := do
   check cc X w "outerK" outerK.toKernel () (↑(vec 3 (g X 17)), ↑(vec 4 (g X 18)), ()) [3, 4] (z 12) true
     (par := true)
   check cc X w "outerK_1" outerK.toKernel () (↑(vec 5 (g X 17)), ↑(vec 1 (g X 18)), ()) [5] (z 5) true (par := true)
+  -- `rows3`: a grid of two axes with an inner axis of 3; the teams split it inside rows, so a range has a clamped head, full rows
+  -- and a clamped tail, or lies in one row
+  check cc X w "rows3" rows3.toKernel () (↑(vec 33 (g X 20)), ()) [11, 3] (z 33) true (par := true)
+  check cc X w "rows3_wide" rows3.toKernel () (↑(vec 26 (g X 21)), ()) [2, 13] (z 26) true (par := true)
   check cc X w "mixedAxes" mixedAxes.toKernel () (↑(vec 31 (g X 19)), ()) [2, 3, 4] (z 24) true (par := true)
   -- a shared array of vectors, with a store and a load outside it
   check cc X w "sharedVecs" sharedVecs () (↑(vec 6 (g X 23)), ()) [2] (z 6) false
