@@ -27,6 +27,8 @@ and `docs/performance/device.md` (the generated kernels on a GPU against hand-wr
   of a stored small array before it stores the first (`Codegen.bindLoads`). A step that loads and stores one
   shared array is compiled when every work item touches its own entry `[lid]` of it only, loads first (`Prog.stepsOK`). The check is on the
   syntax and refuses more than it must; a kernel with such an issue (`Kernel.codegenIssues`) has no compiled code: the interpreter runs it.
+  The notation does not write such steps (below, "The language of `kernel%`"): a step of `kernel%` that reads a shared array it
+  stores to, at other entries than `[lid]`, reads a copy that the group makes before it.
 
 ## Tuning tables
 
@@ -95,6 +97,9 @@ Consequences, accepted:
   host prints `powf` at `Float32`), so a kernel at `Float64` or `Float32` agrees with `ofFn` bit for bit. Write `x ^ 2` in the body of `Tensor.ofFnK`, `map`, `zipWith` or a real part of
   a complex map, not `x * x`: it is one use of `x` for automatic differentiation. Not yet a power of a complex value
   (see "Open").
+* **A `let` of a pair** of scalars or small tensors (or pairs of these) is two locals, one per component
+  (`pairLet?`, the same term up to `zeta`, the eta law of `Prod` and its projections): each component is computed once,
+  and a small tensor in a pair can be read (`Tests/Kernel/OfFn/PairLet.lean`). A `let` of another type is substituted.
 
 ## Primitives with preconditions
 
@@ -213,6 +218,33 @@ downstream code: `docs/migrations/2026-12-kdsl-fix.md`):
   body of a kernel as an equation, and the IR printed in the kernel notation. K5's face-speed and Euler minmod stage
   kernels: `Tests/Kernel/IR/VcgenEuler.lean`, about 2 s and 7 s.
 
+## The language of `kernel%`: staged choices, powers, copies of shared arrays
+
+What SciLeanAMR's kernels needed (`NUMLEAN_GAPS.md` 29, 35, 37, 47, 63, 104) and what the notation does:
+
+* **`if% c then … else …`**: a choice made when the kernel is built, on a Lean `Prop` `c` (a degree, a flag of the
+  caller): the Lean `ite` of two IR terms, so the IR has one branch only and the proofs `cases`/`decide` on `c`. An
+  expression, a statement (the `else` optional), the last statement of a kernel or of a kernel function (the `else`
+  needed), and around steps of a work-group program. The calls of kernel functions in the branches of an expression
+  `if%` are lowered before it, so both run when it is built (`Tests/Kernel/Notation/StagedIf.lean`).
+* **`x ^ k`** with `k` a numeral, the variable of a staged loop or `↑(n)`: `RUn.npow k`, the power of the model
+  (products for `k ≤ 3`, C `pow` above, as `Float64.powNat`), on reals and by component on vectors. **`prodPow(x, k)`**:
+  `k` products from `1` at every `k`, the IR `Expr.prodPow`, whose meaning is `KernelLang.prodPow` (`x ^ k` at `ℝ`:
+  `Lemmas.prodPow_real`); for a moment of high degree that must not call `pow` (`Tests/Kernel/Notation/Powers.lean`).
+* **A step that reads a shared array it stores to** (`tile[c] := min(tile[c], u)`, a Gauss–Seidel sweep in the group):
+  a step reads the shared arrays as they were when it began; the code stores at once, so such a step is refused
+  (`Prog.stepsOK`). The notation writes it as the meaning it has: the group copies the array into a shared array
+  `_prev_tile` (`for% p in group`, `syncgroup`) and the step reads the copy (`Elab.copyShared`, a pass on the syntax
+  before the steps are elaborated). Nothing trusted changes: the IR is the program, and its steps pass the check. A
+  step whose every access is `[lid]` is left to `Prog.stepsOK`. Cost: a store per entry and a barrier per step
+  (`Tests/Kernel/Host/StoreOrder.lean`, `rotateCopied`, `relaxCopied`).
+* **A function of a position vector** (a tree of signed distances): no new construct. A Lean function lowers the tree
+  to one IR expression of the position by structural recursion, `ir%` puts it in a kernel, and its evaluation lemma is
+  proved by the same recursion (`Tests/Kernel/Notation/PosShapes.lean`).
+* **`floorInt` at the floats** runs C `floor` and a conversion to `int64_t` for `|x| < 2⁶³`, the model beyond
+  (`implemented_by`, trusted, `docs/TRUSTED.md`); the host key of a cell (`Int` of a point) costs 11 ns per point,
+  1.04–1.08× `(Float.floor x).toInt64` (`Benchmarks/FloorBenchmark.lean`, 10⁶ points). In a kernel the floor is `Lib.floorIn` (above).
+
 ## Work-group programs that proofs read: values, independence, several outputs
 
 Lanyon's K5 wrote the minmod stage of Euler 1D as a work-group program (each face once, in shared memory: 0.98–1.14×
@@ -324,6 +356,8 @@ by `Tests/Kernel/Host/Fallbacks.lean`).
   small-tensor `let`s inside loop bodies, vector loads; other leaf index types (`Idx`, `FinHTuple`); reverse mode.
 * **More variants per tuning key** (tile sizes of `gemm`, lanes of the reductions), and the host tuner inside the
   library (it uses the layouts of `Benchmarks/Kernel/Host/TableLayouts.lean`).
+* **Bounds of private integers read from tables** (SciLeanAMR `NUMLEAN_GAPS.md` 37 (3)): an integer assigned from an
+  entry of a buffer has no bound for the integer analysis, so an index made of it is checked at run time. Not done.
 * **NumLeanAD on a device**: its device test imports the former `NumLeanKernelOpenCL` and is not ported.
 * **K5 leftovers**:
   * the kernel functions K5 could not write (buffer arguments, several results, the axis as an argument, function
