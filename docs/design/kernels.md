@@ -145,8 +145,10 @@ Consequences, accepted:
   `[lo, hi)`. The blocks `F … L - 1` of the outermost axis that lie inside the range (one block is a product of the
   inner extents) run in plain loops `0 … gd<a>`, with bounds that do not depend on the block; the parts before and after
   (each less than a block, or the whole range when no block lies in it) run in the clamped nest
-  (`rangeNestClamped`), one copy for both ends. Before, every row recomputed its first and last index of the inner
-  axes, which on an inner axis of 3 cost as much as the body. The C of the group appears twice per copy under the flag.
+  (`rangeNestClamped`), one copy for both ends; the order is the grid's (head, blocks, tail). A whole range, as on one
+  thread, computes `F` and `L` without a division. Before, every row recomputed its first and last index of the inner
+  axes, which on an inner axis of 3 cost as much as the body. The C of the group appears twice in each copy without
+  bounds tests; the copy with them, the slow path, keeps the clamped nest alone.
 * **Direct stores** (`Cfg.fresh`, `Codegen/Lower.lean`): a store of several components computes all of them before the first is
   stored (`bindLoads`), because the output may be the storage of an input that a later component reads (a launch in
   place). When no output is the storage of an input this is not needed. The entry's phase 1 knows that: it has made every output exclusive
