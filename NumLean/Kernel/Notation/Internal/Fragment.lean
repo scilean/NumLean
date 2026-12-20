@@ -56,22 +56,23 @@ expressions `sum%`, `vec%`, `mat%`. -/
 def binderHeads : List String := ["let", "for", "for%", "sum%", "vec%", "mat%"]
 
 /-- The names that `s` binds: the identifiers among the children of a form of `binderHeads` (also in a list of
-names, `(i, j)`), except the one after `in`, which is the array a loop runs over (`for (i, x) in A[e]`). -/
+names, `(i, j)`), except the one after `in`, which is the array a loop runs over (`for (i, x) in A[e]`), and the
+one after `:`, a Lean term bounding a range (`sum% k in [0:n]`). -/
 partial def boundNames (s : Syntax) : Array Name := Id.run do
   let mut out : Array Name := #[]
   if let .node _ _ args := s then
     if let some (Syntax.atom _ v) := args[0]? then
       if binderHeads.contains v then
-        let mut afterIn := false
+        let mut afterInOrColon := false
         for a in args do
           match a with
-          | .ident _ _ n _ => unless afterIn do out := out.push n
+          | .ident _ _ n _ => unless afterInOrColon do out := out.push n
           | .node _ k xs =>
             if k == nullKind then
               for x in xs do
                 if let .ident _ _ n _ := x then out := out.push n
           | _ => pure ()
-          afterIn := match a with | .atom _ "in" => true | _ => false
+          afterInOrColon := match a with | .atom _ "in" => true | .atom _ ":" => true | _ => false
     for a in args do out := out ++ boundNames a
   return out
 
@@ -93,10 +94,20 @@ partial def spliceAll (stx : Syntax) : Term.TermElabM Syntax := do
             this gives {as.size}"
         -- a name given for the header must not be a local of the fragment: the fragment's own `let t` would take
         -- the place of the caller's `t` (the names are replaced without hygiene)
-        let locals := (boundNames (← spliceAll frag.body)).filter (!frag.names.contains ·)
+        let bound := boundNames (← spliceAll frag.body)
+        let locals := bound.filter (!frag.names.contains ·)
         for a in as do
           if locals.contains a.getId then
             throwErrorAt a m!"'{a.getId}' is a local of the fragment '{f.getId}': give it another name"
+        -- one name given for a header name that the fragment binds (a result) and for another header name: the
+        -- result would take the place of the other (`splice% addTo(a, a)` with `let y := 2.0` reads `2.0` for `x`)
+        for i in [0:as.size] do
+          if bound.contains frag.names[i]! then
+            for j in [0:as.size] do
+              if j != i && as[j]!.getId == as[i]!.getId then
+                throwErrorAt as[i]! m!"'{as[i]!.getId}' is given for both '{frag.names[j]!}' and \
+                  '{frag.names[i]!}', and the fragment '{f.getId}' binds '{frag.names[i]!}': give them different \
+                  names"
         let sub : NameMap Syntax := (frag.names.zip as).foldl (fun m (x, a) => m.insert x a.raw) {}
         let body ← spliceAll (substIdents sub it frag.body)
         out := out ++ seqItems ⟨body⟩

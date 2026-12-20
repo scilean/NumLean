@@ -72,7 +72,11 @@ The replacement has no hygiene, so a name given at the splice may not be a local
 in a `let`, `let mut`, `let (…)`, a loop or a `sum%`/`vec%`/`mat%`, and that is not in its header): with
 `kernel_frag addOne (x : real) => let t := 1.0; let r := x + t`, `let t := u[gid]; splice% addOne(t)` would compute
 `1.0 + 1.0`, the fragment's `t` taking the place of the caller's, and is refused ("'t' is a local of the fragment
-'addOne': give it another name"). Rejected: renaming the fragment's locals hygienically, as its locals are in scope
+'addOne': give it another name"). For the same reason a name given for a header name that the fragment binds (a
+result) may not be given for another header name too: `kernel_frag addTo (x y : real) => let y := 2.0; let r := x + y`
+with `splice% addTo(a, a)` would read `2.0` for `x`, and is refused ("'a' is given for both 'x' and 'y', and the
+fragment 'addTo' binds 'y'"); names read only may repeat. A Lean term bounding a range (`sum% k in [0:n]`) is not a
+local of the fragment. Rejected: renaming the fragment's locals hygienically, as its locals are in scope
 after it under their names. A fragment is checked as a kernel body: one meant for a `kernel_fn` that uses what only
 a kernel has (`gid`) is accepted at `kernel_frag` and refused at its splice, where the error is reported. Rejected: a kernel function with several results for the same purpose (the
 loads are calls then, and a proof sees a specification per fragment, which is the point of `KProc`; a fragment is
@@ -131,6 +135,9 @@ load can show.
 
 ## Open
 
+* A call of a `KProcM` is refused in a `KFun` or `KProc` when it is written in the notation; a `KProcM.impl`
+  spliced with `ir%(t)(…)` is not seen (the term is Lean's), and the `correct` of the function is then unprovable
+  without a clear error.
 * A result of a procedure that is not used is still named (`_bL`): `let (…)` takes names, not `_`.
 * A spec `SmallTensor.ofFn1 ![a, b, c]` does not compile (`inline` on `Fin.cases`, the Lean compiler), so a
   specification writes a vector by a helper (`vec3Of`, as Lanyon) and the proof rewrites the literal to it.

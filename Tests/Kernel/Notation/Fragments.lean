@@ -123,6 +123,45 @@ example : ElemKernel .real := kernel% [u] =>
   splice% sumTo(k, u)
   return acc + s
 
+/-- Adds to `x` a `y` that it sets itself (an in/out header name). -/
+kernel_frag addTo (x : real) (y : real) =>
+  let y := 2.0
+  let r := x + y
+
+-- one name for `x` and for `y`, which the fragment binds: `x` would read `2.0`; refused
+/-- error: 'a' is given for both 'x' and 'y', and the fragment 'addTo' binds 'y': give them different names -/
+#guard_msgs in
+example : ElemKernel .real := kernel% [u] =>
+  let a := u[gid]
+  splice% addTo(a, a)
+  return r
+
+/-- Two header names read only: one name for both is allowed. -/
+kernel_frag addBoth (x y : real) =>
+  let r := x + y
+
+example : (kernel% [u] =>
+      let a := u[gid]
+      splice% addBoth(a, a)
+      return r : ElemKernel .real).body =
+    (kernel% [u] =>
+      let a := u[gid]
+      let r := a + a
+      return r : ElemKernel .real).body := rfl
+
+/-- A Lean constant bounding a range. -/
+def rangeN : Nat := 3
+
+/-- `x` plus the sum of the first `rangeN` scalars of `v`. -/
+kernel_frag addSumN (x : real) [v] =>
+  let s := x + sum% k in [0:rangeN], v[k]
+
+-- `rangeN` in the range is a Lean constant, not a local of the fragment: a caller's local of that name is accepted
+example : ElemKernel .real := kernel% [u] =>
+  let rangeN := u[gid]
+  splice% addSumN(rangeN, u)
+  return s
+
 /-- With another name it is the intended kernel. -/
 example : (kernel% [u] =>
       let w := u[gid]

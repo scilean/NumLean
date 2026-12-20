@@ -323,7 +323,10 @@ statements are reported at the `splice%`.
 The names are replaced without hygiene, so a name given at the splice may not be a local of the fragment (a name it
 binds that is not in its header): with `kernel_frag addOne (x : real) => let t := 1.0; let r := x + t`,
 `splice% addOne(t)` is refused ("'t' is a local of the fragment 'addOne'"), as the fragment's `t` would take the
-place of the caller's. A header name that the fragment binds is a result: the name given for it names the result.
+place of the caller's. A header name that the fragment binds is a result: the name given for it names the result,
+and may not also be given for another header name (`splice% step(U, U)` with a fragment that sets its second name
+is refused, as the first would read the result); names read only may repeat (`f(u, u)`). A Lean term bounding a
+range (`[0:n]`) is not a local.
 The check is of a kernel body (`gid`, the parameters and buffers of the header): a fragment for a `kernel_fn` that
 uses what only a kernel has is accepted here and refused at its splice.
 -/
