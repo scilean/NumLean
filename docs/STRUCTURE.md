@@ -76,12 +76,14 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
   - `Kernel/ModelProc.lean`: Kernel procedures specified at a model: `KProcM`
   - `Kernel/Notation.lean`: Notation: `kernel%` and `kernel_fn`
   - `Kernel/OfFn.lean`: `Tensor.ofFnK`: `Tensor.ofFn` as one kernel launch
+  - `Kernel/OfFnSplit.lean`: `Tensor.ofFnK₂`, `Tensor.ofFnK₃`: one launch, several outputs
   - `Kernel/Ops.lean`: Ops: the operations of NumLean's tensor classes, written with kernels
   - `Kernel/Relation.lean`: Relation: index maps given in both directions, for adjoints of gathers
   - `Kernel/Ring.lean`: Ring: `TensorRingOps` from the kernels
   - `Kernel/Run.lean`: Run: a kernel on tensors
   - `Kernel/Softmax.lean`: The maximum, the minimum, `logsumexp` and `softmax`, on the element-wise maps
   - `Kernel/TuningFiles.lean`: Tuning files: how the tuning table of a backend is chosen when NumLean is built
+  - `Kernel/Window.lean`: `Tensor.ofWindowK`: a periodic stencil on a 2D grid, as one launch
   - `Kernel/Codegen/`: Codegen: a kernel as C text
     - `Kernel/Codegen/C.lean`: A small C tree
     - `Kernel/Codegen/Dialect.lean`: Dialects of C
