@@ -172,11 +172,13 @@ NumLean/Scalar/AdaptiveFloat.lean growImpl lcProof=1 unsafe=1
 NumLean/Scalar/Float32.lean exactCeil implemented_by=1
 NumLean/Scalar/Float32.lean exactFloor implemented_by=1
 NumLean/Scalar/Float32.lean exactRound implemented_by=1
+NumLean/Scalar/Float32.lean floorInt implemented_by=1
 NumLean/Scalar/Float32/Storage.lean hostCert32 implemented_by=1
 NumLean/Scalar/Float32/Storage.lean hostCert32Impl unsafe=1 unsafeCast=1
 NumLean/Scalar/Float64.lean exactCeil implemented_by=1
 NumLean/Scalar/Float64.lean exactFloor implemented_by=1
 NumLean/Scalar/Float64.lean exactRound implemented_by=1
+NumLean/Scalar/Float64.lean floorInt implemented_by=1
 NumLean/Scalar/Float64/Storage.lean hostCert64 implemented_by=1
 NumLean/Scalar/Float64/Storage.lean hostCert64Impl unsafe=1 unsafeCast=1
 NumLean/Scalar/Internal/ElementaryCalls.lean acos32 extern=1

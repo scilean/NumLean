@@ -16,6 +16,7 @@ A matrix `real[m, n]` is the small array `Ty.mat m n = Ty.arr h(m, n)`; its valu
   `unrolledAltSum` (left-associated, no leading `0 +` up to 16 terms);
 * `Expr.ofFn1`, `Expr.ofFn2` (`vec% …`, `mat% …`), `Expr.vecGet`, `Expr.matGet` (a component at an index known
   when the kernel is built), `Expr.matRow`, `Expr.matEntry` (at a computed index, zero out of bounds);
+* `Expr.prodPow` (`prodPow(a, k)`): `k` products from `1`, the IR of `KernelLang.prodPow`;
 * `Expr.det` and `Expr.inv`: the determinant (Laplace expansion along the first row) and the inverse (transposed
   cofactors times `1 / det`), which mirror NumLean's `SmallTensor.det` and `SmallTensor.inv` term by term. They
   recurse on the size, which the kernel notation does not express, so they are Lean functions that build IR.
@@ -118,6 +119,17 @@ def inv : {n : Nat} → Expr S Γ (.mat n n) → Expr S Γ (.mat n n)
           matGet A (SmallTensor.succAboveNat j k).val (SmallTensor.succAboveNat i l).val)
         (if (i.val + j.val) &&& 1 = 0 then r else nr)
 
+/-- **`k` products from `1`**, `((1 * a) * a) ⋯ * a` (`prodPow(a, k)` in the notation): the IR of `KernelLang.prodPow`.
+`a` is repeated `k` times in the tree (the C compiler and `Codegen/Share.lean` compute it once). -/
+def prodPow (k : Nat) (a : Expr S Γ .real) : Expr S Γ .real :=
+  Fin.foldl k (fun acc _ => .rbin .mul acc a) (.litNat 1)
+
 end Expr
+
+/-- **`x` to the power `k` by `k` products from `1`**: `((1 * x) * x) ⋯ * x`, at every `k` (the power `x ^ k` of a
+model is `MonoidOps.npow`, which at the floats is C's `pow` above `k = 3`). At `ℝ` it is `x ^ k`
+(`Lemmas.prodPow_real`, `Kernel/Lib/PowLemmas.lean`). -/
+def prodPow {R : Type} [ROps R] (x : R) (k : Nat) : R :=
+  Fin.foldl k (fun acc _ => acc * x) (litNatVal 1)
 
 end NumLean.KernelLang

@@ -6,6 +6,7 @@ module
 
 public import NumLean.Kernel.Lib.Floor
 public import NumLean.Kernel.Lib.FloorLemmas
+public import NumLean.Kernel.Lib.PowLemmas
 public import NumLean.Kernel.Lib.Gather
 public import NumLean.Kernel.Lib.GatherLemmas
 public import NumLean.Kernel.Lib.Gemm

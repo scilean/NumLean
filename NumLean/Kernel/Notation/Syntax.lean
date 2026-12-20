@@ -103,6 +103,8 @@ Integer `/` and `%` round toward zero, with `a / 0 = 0` and `a % 0 = a` (`IBin`)
 | `vec(a, b, …)`, `ivec(a, b, …)` | the vector of reals, of integers, with these components |
 | `vload(x, n, i)` | the vector of the `n` elements `x[n i], …, x[n i + n - 1]` of a buffer of reals |
 | `floorIn[lo, hi](x)` | the floor `⌊x⌋` of a real whose floor is in `[lo, hi)` |
+| `x ^ k` | the power of the model, `k` a natural known when the kernel is built (a numeral, a staged index, `↑(n)`) |
+| `prodPow(x, k)` | `k` products from `1`, `((1 * x) * x) ⋯ * x` (`KernelLang.prodPow`, `x ^ k` at `ℝ`); `k` as for `^` |
 
 `floorIn[lo, hi](x)` takes Lean terms `lo hi : Int`. It is the primitive `Lib.floorIn lo hi`: one conversion in
 the compiled code, with the range `[lo, hi - 1]` for the bound analyses, and a launch needs a proof that every
@@ -158,6 +160,10 @@ term of type `Bool` or a decidable `Prop` (the variable of a staged loop is a `F
 syntax:max (name := kexprIfStaged) "if% " term " then " kexpr " else " kexpr : kexpr
 syntax:max "!" kexpr:max : kexpr
 syntax:75 "-" kexpr:75 : kexpr
+/-- A power by a natural known when the kernel is built: `x ^ k`, `k` a numeral, the variable of a staged loop or
+`↑(n)` (a Lean term of type `Nat`). It is the power of the model (`RUn.npow k`, as `Tensor.ofFnK` translates `x ^ k`):
+products for `k ≤ 3` and C's `pow` above at the floats; `prodPow(x, k)` is `k` products at every `k`. -/
+syntax:75 kexpr:76 " ^ " kexpr:75 : kexpr
 syntax:70 kexpr:70 " * " kexpr:71 : kexpr
 syntax:70 kexpr:70 " / " kexpr:71 : kexpr
 syntax:70 kexpr:70 " % " kexpr:71 : kexpr

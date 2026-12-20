@@ -99,8 +99,9 @@ definition here is a one-line use of `IEEEBinary.ofUnpacked₁` (same file) with
   model. The C call stays because a bit-manipulation path on `toBits`, which could be proved equal
   to the body, is slower (`Benchmarks/FloorBenchmark.lean`). `Tests/Scalar/ExactFloor.lean` pins the logical
   bodies to the C bits in the kernel and compares the compiled path and the model at run time.
-* `NumLean.Float64.floorInt`: the exact `⌊x⌋ : Int` without saturation; `0` for NaN and `±∞`. Model
-  code, off the hot path.
+* `NumLean.Float64.floorInt`: the exact `⌊x⌋ : Int` without saturation; `0` for NaN and `±∞`. The compiled
+  code is C `floor` and a conversion to `int64_t` for `|x| < 2⁶³` (both exact), the model beyond: trusted run-time
+  code, pinned by `Tests/Scalar/ExactFloor.lean`.
 * `NumLean.Float64.two63`: `2⁶³`, the bound of the fast path of `ROps.cellIndex` (the generic body
   is `IEEEBinary.cellIndex`, `Scalar/Internal/FloatModel.lean`, which `Float64/Algebra.lean` instantiates). -/
 
@@ -138,14 +139,30 @@ Trusted run-time code: the compiled code is C `round`, exact, equal to the body 
 def exactRound (x : Float64) : Float64 :=
   IEEEBinary.ofUnpacked₁ unpack pack (Float.Model.UnpackedFloat.roundToIntegral .binary64) x
 
-/-- The exact integer `⌊x⌋`, with no saturation; `0` for `NaN` and `±∞`. Model code, off the hot
-path (see `ROps.cellIndex` for the fast clamped version). -/
-def floorInt (x : Float64) : Int :=
-  IEEEBinary.ofUnpacked₁ unpack id Float.Model.UnpackedFloat.floorInt x
-
 /-- `2⁶³` as a bit pattern: a decimal literal `≥ 2⁵³` goes through the slow software path at run
 time. -/
 def two63 : Float64 := Float.ofBits 0x43E0000000000000
+
+/-- The logical body of `floorInt`: the model's exact floor. It is what `floorInt` computes beyond the fast path of
+its compiled code. -/
+def floorIntModel (x : Float64) : Int :=
+  IEEEBinary.ofUnpacked₁ unpack id Float.Model.UnpackedFloat.floorInt x
+
+/-- The compiled code of `floorInt`: for `|x| < 2⁶³` the C `floor` and one conversion to a 64-bit integer, both exact;
+otherwise (`|x| ≥ 2⁶³`, `±∞`, NaN) the model. -/
+@[inline] private def floorIntNative (x : Float64) : Int :=
+  if Float.abs x < two63 then (Float.toInt64 (Float.floor x)).toInt else floorIntModel x
+
+/-- The exact integer `⌊x⌋`, with no saturation; `0` for `NaN` and `±∞`.
+
+Trusted run-time code: the compiled code is `floorIntNative`, which for `|x| < 2⁶³` is C `floor` (exact) and the
+conversion of an integral value of magnitude at most `2⁶³` to a 64-bit integer (exact: `-2⁶³` and every integral float
+above it and below `2⁶³` is an `int64_t`), so it is the model's `⌊x⌋`; the other inputs run the model
+(`floorIntModel`, the same body). `Tests/Scalar/ExactFloor.lean` compares the two on the boundaries and on random
+values. -/
+@[implemented_by floorIntNative]
+def floorInt (x : Float64) : Int :=
+  IEEEBinary.ofUnpacked₁ unpack id Float.Model.UnpackedFloat.floorInt x
 
 end NumLean.Float64
 

@@ -32,7 +32,7 @@ per type, see `useOverload`). Every other function is a `Prim` or a `KFun`: a Le
 value in scope, or in the namespace `NumLean.KernelLang.KFun` (the library: `matmul`, `det`, `inv`, …). -/
 def builtinNames : List String :=
   ["len", "sqrt", "exp", "log", "sin", "cos", "abs", "min", "max", "real", "select", "dot", "vec", "ivec",
-    "extent", "oextent"]
+    "extent", "oextent", "prodPow"]
 
 
 /-- The types as the macro knows them. The dimension of a vector is a Lean term (it may be a variable of the
@@ -247,6 +247,18 @@ def staticNat (sc : Scope) (e : TSyntax `kexpr) : MacroM Term :=
     | none => Macro.throwErrorAt e "an axis is a numeral or the variable of a staged loop"
   | _ => Macro.throwErrorAt e "an axis is a numeral or the variable of a staged loop"
 
+/-- An exponent known when the kernel is built: a numeral, the variable of a staged loop, or `↑(n)` (a Lean `Nat`). -/
+partial def staticExp (sc : Scope) (e : TSyntax `kexpr) : MacroM Term :=
+  match e with
+  | `(kexpr| ↑($t)) => `(($t : Nat))
+  | `(kexpr| ($e)) => staticExp sc e
+  | `(kexpr| $n:num) => `($n)
+  | `(kexpr| $x:ident) =>
+    match sc.staged.find? (·.1 == x.getId) with
+    | some (_, a, _) => `(($a : Fin _).val)
+    | none => Macro.throwErrorAt e "an exponent is a numeral, the variable of a staged loop or ↑(n), a Lean natural"
+  | _ => Macro.throwErrorAt e "an exponent is a numeral, the variable of a staged loop or ↑(n), a Lean natural"
+
 /-- The call of a binary primitive of the unsigned library, with result type `ret`. -/
 def ucall (prim : Name) (a b : Term) (ret : MTy) : MacroM Term := do
   `((($(mkCIdent prim)).call ($a, $b, PUnit.unit) : NumLean.KernelLang.Expr _ _ $(← tyTerm ret)))
@@ -349,6 +361,13 @@ partial def elabExpr (sc : Scope) (stx : TSyntax `kexpr) (exp : Option MTy) : KM
     | .mat m n => return (← `(NumLean.KernelLang.Expr.vuna NumLean.KernelLang.RUn.neg $a'), .mat m n)
     | .int => return (← `(NumLean.KernelLang.Expr.ineg $a'), .int)
     | .bool | .uint _ | .ivec _ => Macro.throwErrorAt a "'-' needs a real, an int or a vector"
+  | `(kexpr| $a ^ $k) => do
+    let k' ← staticExp sc k
+    let (a', τ) ← elabExpr sc a (match exp with | some (.vec _) | some (.mat _ _) => exp | _ => some .real)
+    match τ with
+    | .real => return (← `(NumLean.KernelLang.Expr.runa (NumLean.KernelLang.RUn.npow $k') $a'), .real)
+    | .vec _ | .mat _ _ => return (← `(NumLean.KernelLang.Expr.vuna (NumLean.KernelLang.RUn.npow $k') $a'), τ)
+    | τ => Macro.throwErrorAt a s!"'^' needs a real, a vector or a matrix, this has type {tyName τ}"
   | `(kexpr| !$a) => do
     let a' ← elabChecked sc a .bool
     return (← `(NumLean.KernelLang.Expr.not $a'), .bool)
@@ -503,6 +522,7 @@ partial def elabExpr (sc : Scope) (stx : TSyntax `kexpr) (exp : Option MTy) : KM
         -- `dot` is NumLean's; `len`, `real`, `select` and `vec` are defined in `Builtin`
         if fn == "dot" then useBuiltin f `NumLean.SmallTensor.dot
         else if ["len", "real", "select", "vec"].contains fn then useBuiltin f ((`NumLean.KernelLang.Builtin).str fn)
+        else if fn == "prodPow" then useBuiltin f `NumLean.KernelLang.prodPow
     match f.getId with
     | `sqrt => unary `(NumLean.KernelLang.RUn.sqrt)
     | `exp => unary `(NumLean.KernelLang.RUn.exp)
@@ -560,6 +580,11 @@ partial def elabExpr (sc : Scope) (stx : TSyntax `kexpr) (exp : Option MTy) : KM
         | w => staticNat sc w
       let i ← elabChecked sc args[2]! .int
       return (← `(NumLean.KernelLang.Expr.loadv $(← bufVar sc b) $nv $i), .vec nv)
+    | `prodPow => do
+      -- `prodPow(x, k)`: `k` products from `1`; `k` known when the kernel is built
+      arity 2
+      let k' ← staticExp sc args[1]!
+      return (← `(NumLean.KernelLang.Expr.prodPow $k' $(← elabChecked sc args[0]! .real)), .real)
     | `oextent => do
       -- `oextent(a)`: the extent of axis `a` of the launch
       arity 1

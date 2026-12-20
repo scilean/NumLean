@@ -225,6 +225,9 @@ No single declaration states this, so it is written here.
 * The `implemented_by` C `floor`, `ceil`, `round` of `exactFloor`, `exactCeil`, `exactRound`
   (`NumLean/Scalar/Float64.lean`, `Float32.lean`) and core extern `fma`/`fmaf`: pinned against the model by
   `Tests/Scalar/ExactFloor.lean`, `Tests/Scalar/Fma.lean`.
+* The `implemented_by` of `floorInt` (`NumLean/Scalar/Float64.lean`, `Float32.lean`): C `floor` and a conversion to
+  `int64_t` for `|x| < 2⁶³`, the model beyond; pinned against the model `floorIntModel` (edges of the fast path, random
+  bit patterns) by `Tests/Scalar/ExactFloor.lean`.
 * The fast float literals and `Nat` conversions (`NumLean/Scalar/Internal/FastLiterals.lean`, `@[extern c inline]`,
   bit-identical to core): `Tests/Scalar/FastLiterals.lean`.
 * The elementary functions of `Float` and `Float32` in compiled code (`NumLean/Scalar/Internal/ElementaryCalls.lean`,
