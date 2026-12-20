@@ -187,6 +187,14 @@ Consequences, accepted:
   `Benchmarks/EulerStageBenchmark.lean`, 64² and 512², at load 8–22, so indicative: K5's Euler and Heun stages take 0.70–0.92 of their base time; the short forms
   take 0.51–0.61. The base launched four of them with bounds tests (the periodic neighbour); now none.
 
+  The cost in code: the host C of `stage3K` grows from 4787 to 6289 bytes (1.31×; 1.59× while the copy with bounds
+  tests also had the blocks), `diff14K` (one axis) 13369 to 16235 (the third copy). The JIT compiles each kernel once
+  per machine (its disk cache): the four Euler 2-D stage kernels of `eulerStageBenchmark` take a median 623 ms each at
+  their first launch against 452 ms on the base (six alternated rounds, fresh caches, load 4–6).
+  Lanyon's Euler 1D rows (a scratch copy of Lanyon 527a169 on this NumLean, `lanyonbench row` against
+  `euler1d_fast bench` in paired rounds, load 3.4): at 1e4 cells minmod 1.07× C and positive 1.88× C, against 1.54×
+  and 2.50× before the slow version (Lanyon's `docs/design/benchmarks.md`) and 2.45× and 3.54× with it.
+
 ## Primitives with preconditions
 
 Motivation: computing the cell of a point, `cell = ⌊ξ⌋` with `ξ ∈ [0, B)`, with **one bare conversion** in the
