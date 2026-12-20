@@ -410,7 +410,7 @@ reads it (`Host.Jit.kernelsOf`), so it also sees a kernel launched by hand. A ke
 a parameter of the declaration) is an error that names the declaration; `without q` leaves out the prefix `q`.
 
 Gaps closed here: Lanyon `lny-silent-interp`, `lny-bounds-verdict` (the verdict and the count; the tighter bound of a
-selected index stays open), `lny-kernels-of`; SciLeanAMR 129 (the per-definition silencer; one attribute for a whole
+selected index followed in "The loops of a host launch"), `lny-kernels-of`; SciLeanAMR 129 (the per-definition silencer; one attribute for a whole
 namespace stays open), and `nf-cpu-supports`, closed before (`Host.Jit.cpuSupports : String → BaseIO Bool`, pinned
 by `Tests/Kernel/Host/Fallbacks.lean`).
 
