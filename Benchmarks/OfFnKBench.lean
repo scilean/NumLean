@@ -9,7 +9,8 @@ import NumLean.Kernel.OfFnLemmas
 /-!
 # `Tensor.ofFnK` against `Tensor.ofFn`
 
-`lake build ofFnKBench && taskset -c <core> .lake/build/bin/ofFnKBench`
+`lake build ofFnKBench && taskset -c <core> .lake/build/bin/ofFnKBench` (`--text`: the host C of the kernels of
+`stage3K` and `diff14K`)
 
 Each case is one body written twice, `Tensor.ofFn fun j => …` and `Tensor.ofFnK fun j => …`, at `Float64`. The
 second is translated to a kernel by `compile_ofFn` and runs as compiled C (by the JIT at its first launch). For every case and
@@ -21,7 +22,8 @@ The cases are bodies of the GradBench benchmarks of NumLeanAD:
 * `minor`: the minor of `det` (a pair index, `succ`/`castSucc`, an `if` on the index);
 * `ode`: the right side of `ode` (a `dite`, a read at `i - 1`);
 * `cell`: the cell of `lstm` (`let`s, `exp`, reads with four indices);
-* `transpose`: `A[j, i]`.
+* `transpose`: `A[j, i]`;
+* `stage3`, `diff14`: a launch on two axes with an inner axis of 3, and elements `R^⟦14⟧` (Lanyon's Euler shapes).
 -/
 
 open NumLean NumLean.Tensor NumLean.KernelLang
@@ -166,6 +168,26 @@ theorem triIdx_lt {d i j : Nat} (hij : i < j) (hj : j < d) :
 @[noinline] def crossK (X Y : Tensor (Float64^⟦3⟧) (Fin n)) : Tensor (Float64^⟦3⟧) (Fin n) :=
   Tensor.ofFnK fun i => SmallTensor.cross₃ X[i] Y[i]
 
+/-! #### Short rows and wide elements
+
+`stage3`: a stencil on `Fin m × Fin 3` (Euler's `R^[n, 3]`), a launch on two axes whose inner axis has 3 entries: the
+cost of the loops of a range of a launch. `diff14`: elements `R^⟦14⟧` that read the inputs, the cost of the order of their
+stores. -/
+
+@[noinline] def stage3F (A : Float64^[m, 3]) : Float64^[m, 3] :=
+  Tensor.ofFn fun ij => if h : ij.1.val = 0 then A[ij.1, ij.2] else
+    A[ij.1, ij.2] - 0.5 * A[(⟨ij.1.val - 1, by omega⟩ : Fin m), ij.2]
+@[noinline] def stage3K (A : Float64^[m, 3]) : Float64^[m, 3] :=
+  Tensor.ofFnK fun ij => if h : ij.1.val = 0 then A[ij.1, ij.2] else
+    A[ij.1, ij.2] - 0.5 * A[(⟨ij.1.val - 1, by omega⟩ : Fin m), ij.2]
+
+@[noinline] def diff14F (U : Float64^[n, 14]) : Tensor (Float64^⟦14⟧) (Fin n) :=
+  Tensor.ofFn fun i => ⊞ (c : Fin 14) => if h : i.val = 0 then U[i, c] else
+    U[i, c] - 0.5 * U[(⟨i.val - 1, by omega⟩ : Fin n), c]
+@[noinline] def diff14K (U : Float64^[n, 14]) : Tensor (Float64^⟦14⟧) (Fin n) :=
+  Tensor.ofFnK fun i => ⊞ (c : Fin 14) => if h : i.val = 0 then U[i, c] else
+    U[i, c] - 0.5 * U[(⟨i.val - 1, by omega⟩ : Fin n), c]
+
 /-! #### Gathers through lookup maps (`ba`'s `obs.cam`, `obs.pt`) -/
 
 @[inline] def reprojObsL (cams : Float64^[n, 11]) (X : Float64^[m, 3]) (w : Float64^[p])
@@ -252,7 +274,28 @@ def row3 {p : Nat} (name size : String) (reps : Nat) (f k : Unit → Tensor (Flo
     {fixed2 (tf.toFloat / (max tk 1).toFloat)}× | {if ok then "yes" else "NO"} |"
   return ok
 
+def sameBits14 {p : Nat} (x y : Tensor (Float64^⟦14⟧) (Fin p)) : Bool :=
+  (List.finRange p).all fun k => (List.finRange 14).all fun c =>
+    (x[k][c]).toBits == (y[k][c]).toBits
+
+/-- One line of the table for tensors of 14-vectors. -/
+def row14 {p : Nat} (name size : String) (reps : Nat) (f k : Unit → Tensor (Float64^⟦14⟧) (Fin p)) : IO Bool := do
+  let (tf, xf) ← timeIt reps f
+  let (tk, xk) ← timeIt reps k
+  let ok := sameBits14 xf xk
+  let n := max p 1
+  IO.println s!"| {name} | {size} | {fixed2 (tf.toFloat / n.toFloat)} | {fixed2 (tk.toFloat / n.toFloat)} | \
+    {fixed2 (tf.toFloat / (max tk 1).toFloat)}× | {if ok then "yes" else "NO"} |"
+  return ok
+
+/-- The host C of the kernels of `stage3K` and `diff14K` (`--text`). -/
+def texts : List (Lean.Name × Kernel) := kernels_of% stage3K ++ kernels_of% diff14K
+
 def main (args : List String) : IO UInt32 := do
+  if args == ["--text"] then
+    for (n, k) in texts do
+      IO.println s!"// {n}\n{k.toHostCRange .f64 .i64}"
+    return 0
   let reps := match args with
     | ["--reps", r] => r.toNat!
     | _ => 21
@@ -334,5 +377,11 @@ def main (args : List String) : IO UInt32 := do
     let X := mat 1000 3 19
     let obs : LookupMap p 1000 := LookupMap.ofFn fun i => ⟨(i.val * 7919) % 1000, Nat.mod_lt _ (by omega)⟩
     ok := ok && (← row "gather X[obs.get i, j]" s!"{p}×3" reps (fun _ => gatherF X obs) (fun _ => gatherN X obs))
+  for m in [1, 1000, 100000, 1000000] do
+    let A := mat m 3 20
+    ok := ok && (← row "stage3 (inner axis of 3)" s!"{m}×3" reps (fun _ => stage3F A) (fun _ => stage3K A))
+  for n in [1, 1000, 100000] do
+    let U := mat n 14 21
+    ok := ok && (← row14 "diff14 (elements R^⟦14⟧)" s!"{n}" reps (fun _ => diff14F U) (fun _ => diff14K U))
   IO.println (if ok then "all results agree bit for bit" else "SOME RESULTS DIFFER")
   return if ok then 0 else 1
