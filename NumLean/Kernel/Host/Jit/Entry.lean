@@ -31,7 +31,8 @@ and defines nothing at the level of the file.
   (`numlean_jit_big`).
 * Phase `1` (`numlean_jit_finish`), the words `ctx, outs, alias`: writes the addresses of the outputs, and of the
   inputs whose storage they are (`alias`: per output, `0` or the number of the input plus one), and returns the address
-  of the function of the body. The outputs are exclusive now, so their addresses are not those of the phase `0`.
+  of the function of the body. The outputs are exclusive now, so their addresses are not those of the phase `0`. When
+  no output is the storage of an input, it raises the flag of a launch in bounds from `1` to `Codegen.flagOwn`.
 * Phase `2` (`numlean_jit_launch_on`), a launch on operands (`KernelOps.launchOperands`, `Run/Operands.lean`): what the phase `0`
   reads from the tuples is given as words, `ctx, big, y, axes, groups, c, i0, …, i7, n0, x0, n1, x1, n2, x2`: the storage `y` of the
   output, exclusive already; the number of the axes of the grid, `0` or `1`, and of its groups; the bits of the real; the integers,
@@ -321,15 +322,22 @@ def prepare (k : Kernel) (args : List LaunchArg) (pl : Plan) (p : Prec) : M Unit
   writeWork k pl
   (args.zipIdx).forM fun (a, i) => do if a.role matches .inBounds then say s!"hk_c[{i + ctxHead}] = hk_res == 2;\n"
 
-/-- The phase `1`. The inputs are the first arguments of a launch (`Kernel.launchSig`). -/
+/-- The phase `1`. The inputs are the first arguments of a launch (`Kernel.launchSig`). `hk_sh` counts the outputs that are
+the storage of an input; when there is none, the flag of a launch in bounds becomes `Codegen.flagOwn`: the storages of the
+outputs are exclusive (`numlean_jit_finish`, `numlean_jit_launch_one`, `numlean_jit_launch_one_in` make them so before this
+phase), so no input points into them, and the code may store the components of an element as it computes them. -/
 def finish (k : Kernel) (args : List LaunchArg) : M Unit := do
-  say "const char* hk_y0 = (const char*)hk_a[1]; const char* hk_i0 = (const char*)hk_a[2];\n"
+  say "const char* hk_y0 = (const char*)hk_a[1]; const char* hk_i0 = (const char*)hk_a[2]; uint64_t hk_sh = 0;\n"
   (List.range k.sig.outs.length).forM fun j => do
     say <| s!"uint64_t hk_o{j} = 0; const char* hk_y{j + 1} = hk_y{j}; const char* hk_i{j + 1} = hk_i{j}; (void)hk_i{j + 1};\n" ++
       s!"if (!{isSmall s!"hk_y{j}"}) \{ hk_o{j} = (uint64_t)(size_t)({field s!"hk_y{j}" 0} + 24); hk_y{j + 1} = {field s!"hk_y{j}" 1};\n" ++
       s!"  if (!{isSmall s!"hk_i{j}"}) \{ uint64_t hk_e = {smallNat (field s!"hk_i{j}" 0)}; hk_i{j + 1} = {field s!"hk_i{j}" 1}; " ++
+      s!"if (hk_e != 0) hk_sh++; " ++
       s!"if (hk_e - 1 < {k.sig.bufs.length}u) hk_c[hk_e + {ctxHead - 1}] = hk_o{j}; } } (void)hk_y{j + 1};\n"
     (args.zipIdx).forM fun (a, i) => do if a.role == .output j then say s!"hk_c[{i + ctxHead}] = hk_o{j};\n"
+  (args.zipIdx).forM fun (a, i) => do
+    if a.role matches .inBounds then
+      say s!"if (hk_sh == 0 && hk_c[{i + ctxHead}] == 1) hk_c[{i + ctxHead}] = {Codegen.flagOwn};\n"
 
 /-- The number of integers that a launch on operands can pass (`NumLean.KernelLang.Operands.ints`). -/
 def maxInts : Nat := 8

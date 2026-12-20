@@ -595,6 +595,10 @@ the storages of the launch, leaves in the storages of the outputs the bits of `K
   `storesInBounds_of_launchInBounds`).
 * **An update in place may store into what it reads**: reading a buffer while the launch stores into it gives what reading its
   contents before the launch gives. From `_hs`.
+* **An output that is no input's storage is stored as it is computed**: the code under `all_in = 2` (`Codegen.flagOwn`) stores the
+  components of an element of a small array one by one, before it loads the others. The phase `1` of the entry sets the flag so
+  only when no output is the storage of an input (`Host.Jit.Entry.finish`, from the list `shared`), after `finish` made every
+  storage of an output exclusive: a storage that an input also holds is copied, so no input points into an output.
 * **The preconditions of the primitives hold** (`Kernel.CallsPre`). From `_hp`, or the kernel has none: the verdict is `0` otherwise.
 * **The groups may run in any order, on any of the threads of a team.** From `_h` (`Stores.Lemmas.run_perm`). Of the pool
   (`c/numlean_par.c`, `Host/Par.lean`) this is assumed: every group runs exactly once, by one thread, with its steps in order on that

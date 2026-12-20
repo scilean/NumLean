@@ -1742,4 +1742,15 @@ __kernel __attribute__((reqd_work_group_size(2, 1, 1))) void kmain_in(__global c
 #guard_msgs in
 #eval IO.print (deviceText (gemmReg 1 2 1 1 1 2))
 
+/-! ## The copy of the host code for outputs that no input shares
+
+`all_in = 2` (`Codegen.flagOwn`): a third copy when it differs (`Codegen.ownCopy`). `swapPairs` has it: its components load
+what, in place, the others are stored to, so the copy for `all_in = 1` loads them first and this one does not. `axpyK`, of
+scalars, and `rows3`, of scalars on two axes, do not. -/
+
+#guard Codegen.ownCopy NumLean.Tests.KernelLang.Codegen.swapPairs.toKernel []
+#guard Codegen.ownCopy NumLean.Tests.KernelLang.Codegen.rotateTriples.toKernel []
+#guard !Codegen.ownCopy axpyK.toKernel []
+#guard !Codegen.ownCopy NumLean.Tests.KernelLang.Codegen.rows3.toKernel []
+
 end NumLean.Tests.KernelLang.Codegen.Text

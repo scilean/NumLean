@@ -63,7 +63,12 @@ without, and the driver chooses by the flag, `LaunchSig.deviceEntry`; the reason
 second is for the launches in which every load and store *that the semantics performs under its guards* is
 inside its buffer: in it a load guarded by a `select`, an `if`, `&&` or `||` of the kernel stays under that guard
 (the sharing of subexpressions does not move it out, `Codegen/Share.lean`), so a load that the guard excludes is
-not performed. Whether a launch may set the flag is the caller's to decide; the specification of "inside" that
+not performed. **On the host there may be a third copy**, for `all_in = Codegen.flagOwn` (`2`): a launch inside its buffers
+whose outputs no input shares (the phase `1` of the entry decides it from where the storages of the outputs come,
+`Host.Jit.Entry.finish`). In the other two copies the components of a store of a small array to an output that load are
+loaded into temporaries before the first is stored (`bindLoads`), since the output may be the storage of an input that
+they load; in the third they are stored as they are computed (`Cfg.fresh`). It is printed only when it differs
+(`Codegen.ownCopy`). Whether a launch may set the flag is the caller's to decide; the specification of "inside" that
 this code needs is `Prog.GuardedLoadsInBounds` and `Prog.StoresInBounds` of `Machine/InBounds.lean`, which
 `Kernel.inBounds … (lz := true)` decides. There the size of an output counts **elements**: for an output of small
 arrays of `n` scalars it is `wn / n` (rounded down), so that an element inside has all its scalars inside.
@@ -89,7 +94,8 @@ host text is compiled and compared bit for bit with `Kernel.evalTensor`). The ov
 * the C compiler with contraction off, and the C library's `exp`, `log`, `sin`, `cos`, `fma`, `tanh` being the
   model's. The host text undoes or refuses the compiler flags that change the floating-point meaning of the
   text (`Dialect.bodyPragmas`, `Dialect.hostGuards` in `Codegen/Dialect.lean`);
-* the two decisions of the caller: the integers of the launch fit the width, and the flag `all_in`.
+* the decisions of the caller: the integers of the launch fit the width, and the flag `all_in` (`2` only when no output
+  is the storage of an input).
 
 ## Primitives
 
@@ -199,6 +205,10 @@ structure Cfg where
   /-- The writable buffer number `i` of the signature, and whether it is a shared array (a store to it is
   tested by element; a store to an output by scalar). -/
   outs : Nat → BufRef × Bool
+  /-- No output is the storage of an input (the copy of the host code under `all_in = 2`, `Codegen.flagOwn`): a store of
+  a small array to an output stores each component as it is computed, as no component can load what an earlier one
+  stored. -/
+  fresh : Bool := false
 
 /-- The local at the level `l`, of scalars of the type `ty`: `v<l>`, or `v<l>[p]` for a private variable of a
 group with several work items. -/
@@ -613,7 +623,8 @@ def stmt (c : Cfg) : {Γ : List Ty} → Stmt S Γ → StateM Nat C.Stmt
           let st := C.Stmt.store B.ptr wiv (rs.getD 1 default)
           pure (if c.tests then .ite inside st .skip else st)
         | some n => do
-          let (ts, vals) ← bindLoads B.elem (rs.drop 1)
+          -- the components loaded first, unless the output is one that no input shares (`Cfg.fresh`)
+          let (ts, vals) ← if c.fresh && !isShared then pure ([], rs.drop 1) else bindLoads B.elem (rs.drop 1)
           if !c.tests then
             pure (C.Stmt.seqOf (ts ++ vals.zipIdx.map fun (r, cc) =>
               .store B.ptr (.bin .add (.bin .mul wiv (nat n)) (nat cc)) r))
@@ -787,13 +798,15 @@ structure KCfg where
   /-- The local index of the work item. -/
   lid : C.Expr
   item : Option C.Expr
+  /-- No output is the storage of an input (`Cfg.fresh`). -/
+  fresh : Bool := false
 
 /-- The configuration of a step inside `d` loops of the group, with `n` private variables: the parameters are the
 local index, the counters `u<d-1>`, …, `u0` (the innermost first), then the kernel's; the buffers are the shared
 arrays, then the kernel's. -/
 def KCfg.step (K : KCfg) (d n : Nat) : Cfg :=
   let nl := K.k.shared.length
-  { tests := K.tests, vecLoad := K.vecLoad, pidx := K.pidx, grid := K.grid, npriv := n, item := K.item
+  { tests := K.tests, vecLoad := K.vecLoad, pidx := K.pidx, grid := K.grid, npriv := n, item := K.item, fresh := K.fresh
     param := fun i ty =>
       if i == 0 then K.lid else if i < 1 + d then .var s!"u{d - 1 - (i - 1)}" .int else .var (paramName (i - 1 - d)) ty
     bufs := fun a => if a < nl then sharedRef K.k K.space a else inputRef K.k K.istore (a - nl)
@@ -841,15 +854,31 @@ def underFlag (code : (tests : Bool) → C.Stmt) (copy : Option Bool := none) : 
   | some tests => code tests
   | none => .ite (.bin .ne (.var flagName .cint) (.atom (.litInt 0 .cint))) (code false) (code true)
 
-/-- The code of one group on the host: its shared arrays (zero), the local indices of its work items (the first
-private variables: the variable at the level `l` is the index along the axis `r - 1 - l`), then its program. -/
-def hostGroup (k : Kernel) (istore : List (Nat × Bool)) (tests : Bool) : C.Stmt :=
+/-- The value of the flag `all_in` for a launch on the host in which every load and store is inside its buffer and **no output
+is the storage of an input** (the phase `1` of the entry knows it, `Host.Jit.Entry.finish`; a device is passed `0` or `1`
+only). The host code has a third copy for it when that differs (`Codegen.underFlagHost`): the components of a store of a
+small array to an output are stored as they are computed, not loaded first (`Cfg.fresh`). -/
+def flagOwn : Nat := 2
+
+/-- The two copies of the code under the flag on the host, and a third for `all_in = flagOwn` when `own` is set: `code tests
+fresh`, without bounds tests when the flag is set, with them otherwise; the copy for `flagOwn` with `fresh`. -/
+def underFlagHost (code : (tests fresh : Bool) → C.Stmt) (own : Bool) : C.Stmt :=
+  let flag : C.Expr := .var flagName .cint
+  if own then
+    .ite (.bin .ne flag (.atom (.litInt 0 .cint)))
+      (.ite (.bin .eq flag (.atom (.litInt flagOwn .cint))) (code false true) (code false false)) (code true false)
+  else .ite (.bin .ne flag (.atom (.litInt 0 .cint))) (code false false) (code true false)
+
+/-- The code of one group on the host and the number of its temporaries: its shared arrays (zero), the local indices of
+its work items (the first private variables: the variable at the level `l` is the index along the axis `r - 1 - l`), then
+its program. `fresh`: no output is the storage of an input (`Cfg.fresh`). -/
+def hostGroupTemps (k : Kernel) (istore : List (Nat × Bool)) (tests : Bool) (fresh : Bool := false) : C.Stmt × Nat :=
   let r := k.groupAxes.length
   let single := k.groupSize == 1
   let p := C.Expr.var "p" .int
   let K : KCfg :=
     { k := k, istore := istore, tests := tests, vecLoad := false, pidx := !tests, space := .priv, grid := gridRank k
-      lid := if single then C.Expr.int 0 else p, item := if single then none else some p }
+      lid := if single then C.Expr.int 0 else p, item := if single then none else some p, fresh := fresh }
   let sharedDecls := k.shared.zipIdx.map fun (τ, a) =>
     C.Stmt.decl false .priv (tyOf τ) s!"s{a}" [max (k.sharedSizes.getD a 0 * τ.width) 1] .zero
   let lidx := (List.range r).flatMap fun l =>
@@ -861,8 +890,18 @@ def hostGroup (k : Kernel) (istore : List (Nat × Bool)) (tests : Bool) : C.Stmt
          (.assign (.index (.var s!"v{l}" .int) p .int)
            (.bin .mod (.bin .div p (C.Expr.int (max (axesSize (k.groupAxes.drop (j + 1))) 1)))
              (C.Expr.int (max (k.groupAxes.getD j 1) 1))))]
-  let prog := ((progSeq K.step K.uniform k.groupSize k.body).run 0).1
-  C.Stmt.seqOf (sharedDecls ++ lidx ++ [prog])
+  let (prog, temps) := (progSeq K.step K.uniform k.groupSize k.body).run 0
+  (C.Stmt.seqOf (sharedDecls ++ lidx ++ [prog]), temps)
+
+/-- The code of one group on the host (`hostGroupTemps`). -/
+def hostGroup (k : Kernel) (istore : List (Nat × Bool)) (tests : Bool) (fresh : Bool := false) : C.Stmt :=
+  (hostGroupTemps k istore tests fresh).1
+
+/-- The copy of the host code for `all_in = flagOwn` differs from the one for `all_in = 1`: some store of a small array to
+an output has a component that loads, so that the copy for `1` loads it into a temporary first (`bindLoads`) and the copy
+for `flagOwn` does not, and has fewer temporaries. -/
+def ownCopy (k : Kernel) (istore : List (Nat × Bool)) : Bool :=
+  (hostGroupTemps k istore false true).2 != (hostGroupTemps k istore false false).2
 
 end Codegen
 
@@ -870,8 +909,8 @@ end Codegen
 the other in row-major order, twice under the flag. Its arguments are those of `Kernel.launchSig k istore`.
 `noAlias`: the outputs are declared `restrict` (not for a launch that stores into a buffer it reads). -/
 def Kernel.lowerHost (k : Kernel) (istore : List (Nat × Bool) := []) (noAlias : Bool := false) : C.Fn :=
-  let nest (tests : Bool) : C.Stmt :=
-    let group := Codegen.hostGroup k istore tests
+  let nest (tests fresh : Bool) : C.Stmt :=
+    let group := Codegen.hostGroup k istore tests fresh
     match Codegen.gridRank k with
     | some r =>
       -- nested loops over the axes of the grid: no index is recovered from `gid` by a division
@@ -882,7 +921,7 @@ def Kernel.lowerHost (k : Kernel) (istore : List (Nat × Bool) := []) (noAlias :
     | none => .loop .int "gid" (C.Expr.int 0) (.var Codegen.groupsName .int) 1 group
   { name := Codegen.fnName
     params := Codegen.fnParams k istore noAlias
-    body := C.Stmt.seqOf (Codegen.paramLocals k ++ [Codegen.underFlag nest]) }
+    body := C.Stmt.seqOf (Codegen.paramLocals k ++ [Codegen.underFlagHost nest (Codegen.ownCopy k istore)]) }
 
 /-- **The kernel as the code of one work item** of a device (see the module documentation), twice under the
 flag. Its arguments are those of `Kernel.launchSig k istore`, and it must be launched as that signature says

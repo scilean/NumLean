@@ -29,7 +29,8 @@ For every launch of the list `launches`, at `Float64` and `Float32` and with 64-
 2. a C program is written around it: the inputs of the launch as arrays (reals by their bit patterns), the call
    of `kmain` **built from `Kernel.launchSig`** (every argument by its role), and a loop that prints the bits of
    the output; once with the flag `all_in = 0` (the code with the bounds tests) and, for a launch whose loads and
-   stores are all inside, once with `all_in = 1` (the code without them);
+   stores are all inside, once with `all_in = 1` (the code without them) and, when the output is not the storage of an
+   input, once with `all_in = 2` (`Codegen.flagOwn`: the components of an element stored as they are computed);
 3. the program is compiled with `cc -O2 -ffp-contract=off -mfma` and run (and, when the compiler has them, again
    with the address and undefined-behaviour sanitizers, which catch a read outside a buffer, and, with `clang`,
    with the flags whose transformations the pragmas of the text undo, `-fno-honor-nans`, `-fassociative-math`,
@@ -294,7 +295,8 @@ def check (cc : CC) (X : PrecOps R) (w : IntW) (name : String) (k : Kernel) (par
   let ref := k.evalTensor params ins gdims init
   let canon (u : UInt64) : UInt64 := if X.isNaN u then 0 else u
   let expected : List UInt64 := (List.finRange m).map fun i => canon (X.bits ref[i])
-  let flags := if inside then [0, 1] else [0]
+  -- `Codegen.flagOwn` too for a launch whose output is its own (the phase `1` of the entry sets it so)
+  let flags := if inside then (if inPlace.isNone then [0, 1, Codegen.flagOwn] else [0, 1]) else [0]
   let out : CArr :=
     { cty := X.cty, bitsTy := some X.bitsTy, elems := m, dims := [m]
       vals := (List.finRange m).map fun i => hex (X.bits init[i]).toNat }

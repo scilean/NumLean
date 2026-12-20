@@ -99,7 +99,7 @@ def Codegen.rangeNest (r : Nat) (lo hi : C.Expr) (group : C.Stmt) : C.Stmt :=
 
 /-- **The groups `hk_lo, …, hk_hi - 1` of a launch, as `Kernel.lowerHost` runs them**: the body of a range of a
 launch on the host (`Host.bodyText`). The same code of a
-group as `Kernel.lowerHost`, twice under the flag; the groups of a launch are the union of its ranges, and every group of
+group as `Kernel.lowerHost`, under the flag as there (two copies, or three, `Codegen.underFlagHost`); the groups of a launch are the union of its ranges, and every group of
 a range runs once (the groups of a launch may run in any order, `Host.Jit.launchWith`). For a kernel whose host grid has
 `r` axes (`Codegen.gridRank`) it is `r` nested loops: plain ones over the blocks of the outermost axis that lie in the
 range, loops clamped to the range at its two ends (`Codegen.rangeNest`). `hk_lo` and `hk_hi`
@@ -108,13 +108,13 @@ istore`; the function is never printed with its head (`C.Fn.printBody`). -/
 def Kernel.lowerHostRange (k : Kernel) (istore : List (Nat × Bool) := []) : C.Fn :=
   let lo : C.Expr := .cast .int (.var Codegen.rangeLoName .uns)
   let hi : C.Expr := .cast .int (.var Codegen.rangeHiName .uns)
-  let nest (tests : Bool) : C.Stmt :=
-    let group := Codegen.hostGroup k istore tests
+  let nest (tests fresh : Bool) : C.Stmt :=
+    let group := Codegen.hostGroup k istore tests fresh
     match Codegen.gridRank k with
     | some r => Codegen.rangeNest r lo hi group
     | none => .loop .int "gid" lo hi 1 group
   { name := Codegen.fnName
     params := Codegen.fnParams k istore false
-    body := C.Stmt.seqOf (Codegen.paramLocals k ++ [Codegen.underFlag nest]) }
+    body := C.Stmt.seqOf (Codegen.paramLocals k ++ [Codegen.underFlagHost nest (Codegen.ownCopy k istore)]) }
 
 end NumLean.KernelLang
