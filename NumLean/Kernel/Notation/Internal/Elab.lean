@@ -285,6 +285,11 @@ partial def elabExpr (sc : Scope) (stx : TSyntax `kexpr) (exp : Option MTy) : KM
     for a in stx.raw[7].getSepArgs do
       as := as.push (← elabExpr sc ⟨a⟩ none).1
     return (← `((($t) $as* : NumLean.KernelLang.Expr _ _ $(← tyTerm τ))), τ)
+  -- `if% c then a else b`: one of the branches, chosen when the kernel is built (its parts: `if% c then a else b`)
+  if stx.raw.isOfKind ``kexprIfStaged then
+    let c : Term := ⟨stx.raw[1]⟩
+    let ((a', τ), (b', _)) ← elabPair sc ⟨stx.raw[3]⟩ ⟨stx.raw[5]⟩ exp
+    return (← `((if $c then $a' else $b' : NumLean.KernelLang.Expr _ _ $(← tyTerm τ))), τ)
   match stx with
   | `(kexpr| ($e)) => elabExpr sc e exp
   | `(kexpr| $x:ident) => do
@@ -828,6 +833,12 @@ partial def elabStmt (sc : Scope) (stx : TSyntax `kstmt) : KM Term :=
       | some e => elabStmts sc (seqItems e).toList
       | none => `(NumLean.KernelLang.Stmt.skip)
     `(NumLean.KernelLang.Stmt.ite $c' $t' $e')
+  | `(kstmt| if% $c then $t $[else $e?]?) => do
+    let t' ← elabStmts sc (seqItems t).toList
+    let e' ← match e? with
+      | some e => elabStmts sc (seqItems e).toList
+      | none => `(NumLean.KernelLang.Stmt.skip)
+    `((if $c then $t' else $e' : NumLean.KernelLang.Stmt _ _))
   | `(kstmt| return $_) => Macro.throwErrorAt stx "'return' must be the last statement of the kernel"
   | _ => Macro.throwErrorAt stx "unsupported statement"
 
@@ -869,6 +880,14 @@ partial def elabBody (sc : Scope) (out : MTy) (ref : Syntax) : List (TSyntax `ks
     | `(kstmt| return $e) => do
       unless rest.isEmpty do Macro.throwErrorAt s "'return' must be the last statement of the kernel"
       `(NumLean.KernelLang.Body.ret $(← elabChecked sc e out))
+    -- the last statement a staged conditional: each branch is a body, ending in `return`
+    | `(kstmt| if% $c then $t $[else $e?]?) => do
+      if rest.isEmpty then
+        let some e := e? | Macro.throwErrorAt s "the kernel must end with 'return e': a last 'if%' needs an 'else'"
+        let t' ← elabBody sc out s (seqItems t).toList
+        let e' ← elabBody sc out s (seqItems e).toList
+        `((if $c then $t' else $e' : NumLean.KernelLang.Body _ _ _))
+      else `(NumLean.KernelLang.Body.seq $(← elabStmt sc s) $(← elabBody sc out s rest))
     | `(kstmt| let mut $x:ident $[: $ty?]? := $e) => do
       let (sc', e') ← elabLet sc x ty? e
       `(NumLean.KernelLang.Body.letMut $e' $(← elabBody sc' out s rest))
@@ -948,6 +967,9 @@ partial def anfSyn (stx : Syntax) : StateT (Array (TSyntax `kstmt)) KM Syntax :=
     -- `ir%(t …)(args)`: only the arguments are expressions of the kernel (`t` is a Lean term)
     if kind == ``kexprIr then
       return .node info kind (args.set! 7 (← anfSyn args[7]!))
+    -- `if% c then a else b`: `c` is a Lean term
+    if kind == ``kexprIfStaged then
+      return .node info kind ((args.set! 3 (← anfSyn args[3]!)).set! 5 (← anfSyn args[5]!))
     if kind == ``kstmtIr then
       return .node info kind (args.set! 5 (← anfSyn args[5]!))
     match (⟨stx⟩ : TSyntax `kexpr) with
@@ -1064,6 +1086,13 @@ partial def anfStmt (s : TSyntax `kstmt) : StateT (Array (TSyntax `kstmt)) KM (T
       let e' ← liftM (m := KM) (anfSeq e)
       `(kstmt| if $c' then $t' else $e')
     | none => `(kstmt| if $c' then $t')
+  | `(kstmt| if% $c then $t $[else $e?]?) => do
+    let t' ← liftM (m := KM) (anfSeq t)
+    match e? with
+    | some e =>
+      let e' ← liftM (m := KM) (anfSeq e)
+      `(kstmt| if% $c then $t' else $e')
+    | none => `(kstmt| if% $c then $t')
   | `(kstmt| return $e) => do
     let e' ← anfExpr e
     `(kstmt| return $e')

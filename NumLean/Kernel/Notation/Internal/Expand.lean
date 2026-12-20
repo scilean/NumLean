@@ -268,6 +268,14 @@ partial def Elab.elabFnBody (sc : Scope) (outs : Array MTy) (dests : Array Term)
       unless outs.size == 1 do
         Macro.throwErrorAt s s!"the function has {outs.size} results: return them as a tuple, return (e₁, …)"
       `(NumLean.KernelLang.Stmt.assign $(← thereN sc.locals.size dests[0]!) $(← elabChecked sc e outs[0]!))
+    -- the last statement a staged conditional: each branch ends in `return`
+    | `(kstmt| if% $c then $t $[else $e?]?) => do
+      if rest.isEmpty then
+        let some e := e? | Macro.throwErrorAt s "the implementation must end with 'return e': a last 'if%' needs an 'else'"
+        let t' ← Elab.elabFnBody sc outs dests s (seqItems t).toList
+        let e' ← Elab.elabFnBody sc outs dests s (seqItems e).toList
+        `((if $c then $t' else $e' : NumLean.KernelLang.Stmt _ _))
+      else `(NumLean.KernelLang.Stmt.seq $(← elabStmt sc s) $(← Elab.elabFnBody sc outs dests s rest))
     | `(kstmt| kcall% $r:ident := $f:ident($as,*)) => do
       let (sc', call) ← elabCall sc r f as.getElems
       `(NumLean.KernelLang.Stmt.letMut (NumLean.KernelLang.Expr.zeroOf _)
@@ -714,6 +722,16 @@ partial def Elab.elabW (sc usc : Scope) : List (TSyntax `kstmt) → KM Term
       if hasSync t || (e?.map (hasSync ·)).getD false then
         Macro.throwErrorAt s "'syncgroup' under a condition: a step ends for the whole group, not for some work items"
       else step sc usc (s :: rest)
+    | `(kstmt| if% $c then $t $[else $e?]?) =>
+      if hasSync t || (e?.map (hasSync ·)).getD false then do
+        -- a staged conditional around steps: the steps of one branch, chosen when the kernel is built
+        let t' ← elabW sc usc (seqItems t).toList
+        let e' ← match e? with
+          | some e => elabW sc usc (seqItems e).toList
+          | none => `($(wname `Prog.skip))
+        let rest' ← elabW sc usc rest
+        `($(wname `Prog.seq) (if $c then $t' else $e') $rest')
+      else step sc usc (s :: rest)
     | `(kstmt| for% $a:ident in [$z:num : $n] do $body) =>
       if hasSync body then do
         -- a staged loop of the whole group: its iterations one after the other, the counter known when the
@@ -736,6 +754,7 @@ where
       | `(kstmt| syncgroup) => true
       | `(kstmt| for $_:ident in [$_ : $_] do $body) => hasSync body
       | `(kstmt| for% $_:ident in [$_:num : $_] do $body) => hasSync body
+      | `(kstmt| if% $_ then $t $[else $e?]?) => hasSync t || (e?.map (hasSync ·)).getD false
       | _ => false
     let seg := ss.takeWhile (!isEnd ·)
     let rest := ss.dropWhile (!isEnd ·)

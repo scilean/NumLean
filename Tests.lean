@@ -123,6 +123,7 @@ public import Tests.Kernel.Notation.ModelSpecs
 public import Tests.Kernel.Notation.Procs
 public import Tests.Kernel.Notation.Programs
 public import Tests.Kernel.Notation.StagedCalls
+public import Tests.Kernel.Notation.StagedIf
 public import Tests.Kernel.Notation.VecLocals
 public import Tests.Kernel.Notation.StaticFns
 public import Tests.Kernel.Notation.Tokens

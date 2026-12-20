@@ -61,6 +61,12 @@ def horner : ElemKernel .real := kernel% (a : real) (m : int) [x, y] =>
 * **Staged loops**: `for% a in [0:d] do …` is unrolled when the kernel is built: `d` is any Lean term of type
   `Nat`, and `a` is an integer known at build time in the body. The body is repeated `d` times, so a variable
   updated in it (`stride := stride * w`) is a sequence of assignments, not a loop, for the range analysis.
+* **Staged conditionals**: `if% c then … else …` is one of its branches, chosen when the kernel is built: `c` is a
+  Lean term of type `Bool` or a decidable `Prop` (a variable of the definition around the kernel, or of a staged
+  loop, which is a `Fin d` there: `if% a.val ≠ 0 then …`). It is a statement (its declarations are local to the
+  branch), the last statement of a kernel or of a kernel function (both branches end in `return`), an expression
+  `if% c then a else b`, and in a work-group program it may contain `syncgroup`s. The IR is a Lean `if`, which
+  reduces to the branch.
 * **Staged expressions**: `sum% i in [0:d], e` is the sum of `e` over `i < d`, `vec% i in [0:n] => e` the vector
   with the components `e`, and `mat% i in [0:m], j in [0:n] => e` the matrix with the entries `e`. They are
   written out for the sizes (`Expr.sumFin`, `Expr.ofFn1`, `Expr.ofFn2`, `IR/Matrix.lean`), and a component at
@@ -147,6 +153,9 @@ syntax:max (name := kexprFloorIn) atomic(ident noWs "[" term ", " term "]" noWs 
 syntax:max "sum% " ident " in " "[" num ":" term "]" ", " kexpr:66 : kexpr
 syntax:max "vec% " ident " in " "[" num ":" term "]" " => " kexpr : kexpr
 syntax:max "mat% " ident " in " "[" num ":" term "]" ", " ident " in " "[" num ":" term "]" " => " kexpr : kexpr
+/-- A staged conditional expression: `if% c then a else b` is `a` or `b`, chosen when the kernel is built; `c` is a Lean
+term of type `Bool` or a decidable `Prop` (the variable of a staged loop is a `Fin d` there). -/
+syntax:max (name := kexprIfStaged) "if% " term " then " kexpr " else " kexpr : kexpr
 syntax:max "!" kexpr:max : kexpr
 syntax:75 "-" kexpr:75 : kexpr
 syntax:70 kexpr:70 " * " kexpr:71 : kexpr
@@ -193,6 +202,9 @@ syntax "for " ident noWs "@" noWs "(" ident ", " ident ")" " in " ident noWs "["
 `(jy, jx) = (ey, ex)` when `0 ≤ ey < my` and `0 ≤ ex < mx`, and not at all otherwise. Any number of axes. -/
 syntax "for " "(" ident,+ ")" " in " &"grid" noWs "[" kexpr,+ "]" noWs "(" kexpr,+ ")" " do " kseq : kstmt
 syntax "if " kexpr " then " kseq (" else " kseq)? : kstmt
+/-- A staged conditional: `if% c then … else …` is one of its branches, chosen when the kernel is built (`c` a Lean term
+of type `Bool` or a decidable `Prop`). At the end of a kernel or of a kernel function both branches end in `return`. -/
+syntax (name := kstmtIfStaged) "if% " term " then " kseq (" else " kseq)? : kstmt
 syntax "return " kexpr : kstmt
 /-- The results of a kernel function with several results (`kernel_fn f … : (real[m], real[m])`). -/
 syntax "return " "(" kexpr ", " kexpr,+ ")" : kstmt
