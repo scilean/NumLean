@@ -1024,7 +1024,8 @@ bounds (the launch keeps its tests). With `lz := true` the loads are the ones pe
 (`Prog.LoadsInBounds`). When the analysis took a bound under a condition of the launch (`InBounds.St.used`), the
 conditions are those under which one of three runs holds (`InBounds.orAll`): that one, the one with the sides of a
 selection exchanged (`InBounds.St.flip`: the bound of `select(c, a, b)` is the one of `a` under `a ≥ b`, or the one of
-`b` under `b ≥ a`, their maximum), and the one without such bounds; a kernel that took none has the conditions of one
+`b` under `b ≥ a`, their maximum, when the kernel has one such selection: the run exchanges all of them at once), and
+the one without such bounds; a kernel that took none has the conditions of one
 run. -/
 def Kernel.boundsWhen (k : Kernel) (lz : Bool := false) : Option (List InBounds.Cond) :=
   let s := k.boundsState lz true false
