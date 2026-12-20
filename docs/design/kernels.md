@@ -364,6 +364,13 @@ by `Tests/Kernel/Host/Fallbacks.lean`).
   library (it uses the layouts of `Benchmarks/Kernel/Host/TableLayouts.lean`).
 * **Bounds of private integers read from tables** (SciLeanAMR `NUMLEAN_GAPS.md` 37 (3)): an integer assigned from an
   entry of a buffer has no bound for the integer analysis, so an index made of it is checked at run time. Not done.
+* **The copies of shared arrays** (`Elab.copyShared`, above): a launch of `relaxCopied` under a proof needs a general
+  `Prog.Lemmas.stepSafe_groupFor_own` (any `L`, `n`; the test's `stepSafe_copy` covers `L = n = 4` only) and a lemma
+  for a step that stores to a neighbour's entry; nothing reports the shared memory the copies add (`sharedSizes`), which
+  a device backend should check against the local memory of a group.
+* **`pairLet?`**: a `let` of a structure other than `Prod` is not split into its fields; it is substituted.
+* **Expression `if%`**: the calls of kernel functions in both branches are lowered before the choice, so both run;
+  hoisting them into each branch (`anfSyn`) is the fix if a caller pays for it.
 * **NumLeanAD on a device**: its device test imports the former `NumLeanKernelOpenCL` and is not ported.
 * **K5 leftovers**:
   * the kernel functions K5 could not write (buffer arguments, several results, the axis as an argument, function
