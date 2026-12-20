@@ -16,6 +16,7 @@ Cases of Lanyon, SciLeanAMR and SciLeanManual, reduced, each a definition generi
   (b < a))`), and a `Bool` of the caller (a launch parameter);
 * **closed natural numbers as literals** (Lanyon K3): `4 * 3`, a constant, `if` on them decided when translating (`#guard`
   on the parameters of the kernels);
+* **complex functions in maps** (SciLeanManual): `RCOps.cexp` (the other complex functions are refused with a message);
 * **a kernel over a function argument** (Lanyon K1): a generic `rhs` over a conservation law takes its kernel as an
   auto-parameter, translated where the law is known;
 
@@ -56,6 +57,17 @@ def cPack {n : Nat} (u : R^[n]) : (R^⟦4⟧)^[n] :=
 -- the `Bool` of the caller is the one parameter
 #guard bParam.ofFnK_1.sig.params.length == 1
 
+/-! ### Complex functions in maps -/
+
+section Complex
+
+variable {K Ks : Type} [ComplexModelOps R K Ks] [PairStorage R K Rs Ks] [ComplexPairMapArith R K]
+
+def zExp {n : Nat} (z : K^[n]) : K^[n] := z.map RCOps.cexp
+def zExpMul {n : Nat} (z w : K^[n]) : K^[n] := z.zipWith (fun a b => RCOps.cexp (a * b) + a) w
+
+end Complex
+
 /-! ### A kernel over a function argument -/
 
 /-- A scalar conservation law (Lanyon's `ConservationLaw`, reduced). -/
@@ -83,8 +95,12 @@ def xs64 (n : Nat) : Float^[n] := Tensor.ofFn fun i =>
   if i.val % 7 == 3 then Float.ofBits 0x7FF8000000000123 else (i.val.toFloat - 17) / 7
 def xs32 (n : Nat) : Float32^[n] := Tensor.ofFn fun i =>
   if i.val % 7 == 3 then Float32.ofBits 0x7FC00123 else (i.val.toFloat32 - 17) / 7
-def ys64 (n : Nat) : Float^[n] := Tensor.ofFn fun i => if i.val % 3 == 0 then (xs64 n)[i] else (i.val.toFloat - 9) / 5
-def ys32 (n : Nat) : Float32^[n] := Tensor.ofFn fun i => if i.val % 3 == 0 then (xs32 n)[i] else (i.val.toFloat32 - 9) / 5
+def ys64 (n : Nat) : Float^[n] :=
+  let x := xs64 n
+  Tensor.ofFn fun i => if i.val % 3 == 0 then x[i] else (i.val.toFloat - 9) / 5
+def ys32 (n : Nat) : Float32^[n] :=
+  let x := xs32 n
+  Tensor.ofFn fun i => if i.val % 3 == 0 then x[i] else (i.val.toFloat32 - 9) / 5
 
 /-- Equal bits. -/
 def same64 {n : Nat} (u v : Float^[n]) : Bool := (List.finRange n).all fun i => u[i].toBits == v[i].toBits
@@ -104,12 +120,34 @@ def cases {R Rs : Type} [RealModelOps R Rs] (same : {n : Nat} → R^[n] → R^[n
    ("rhsBurgers", same (rhsBurgers x) (Tensor.ofFn (rhsBody burgers x))),
    ("rhsLinear", same (rhsLinear (ROps.sqrt 2) x) (Tensor.ofFn (rhsBody ⟨fun v => ROps.sqrt 2 * v⟩ x)))]
 
+def zs64 (n : Nat) : Complex64^[n] :=
+  let x := xs64 n
+  let y := ys64 n
+  Tensor.ofFn fun i => ⟨x[i], y[i]⟩
+def zs32 (n : Nat) : Complex32^[n] :=
+  let x := xs32 n
+  let y := ys32 n
+  Tensor.ofFn fun i => ⟨x[i], y[i]⟩
+def sameC64 {n : Nat} (u v : Complex64^[n]) : Bool :=
+  (List.finRange n).all fun i => u[i].re.toBits == v[i].re.toBits && u[i].im.toBits == v[i].im.toBits
+def sameC32 {n : Nat} (u v : Complex32^[n]) : Bool :=
+  (List.finRange n).all fun i => u[i].re.toBits == v[i].re.toBits && u[i].im.toBits == v[i].im.toBits
+
+/-- The complex maps at `Complex64` and `Complex32` (above the floor of the maps, so that they launch). -/
+def complexCases (_ : Unit) : List (String × Bool) :=
+  let z := zs64 5000
+  let w := zs32 5000
+  [("zExp 64", sameC64 (zExp z) (Tensor.ofFn fun i => RCOps.cexp z[i])),
+   ("zExpMul 64", sameC64 (zExpMul z z) (Tensor.ofFn fun i => RCOps.cexp (z[i] * z[i]) + z[i])),
+   ("zExp 32", sameC32 (zExp w) (Tensor.ofFn fun i => RCOps.cexp w[i])),
+   ("zExpMul 32", sameC32 (zExpMul w w) (Tensor.ofFn fun i => RCOps.cexp (w[i] * w[i]) + w[i]))]
+
 -- not a closed term: the program would launch these kernels when it starts, in every test group
 set_option compiler.extract_closed false in
 /-- Every case at both floats. -/
 def agree (_ : Unit) : List (String × Bool) :=
   (cases same64 (xs64 5000) (ys64 5000)).map (fun (n, b) => (n ++ " 64", b)) ++
-    (cases same32 (xs32 5000) (ys32 5000)).map (fun (n, b) => (n ++ " 32", b))
+    (cases same32 (xs32 5000) (ys32 5000)).map (fun (n, b) => (n ++ " 32", b)) ++ complexCases ()
 
 /-- **The group**: every case, bit for bit. -/
 def run : IO Unit := do

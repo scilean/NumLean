@@ -238,7 +238,7 @@ def addBuf (x : Lean.Expr) : CM Nat := do
 def unsupported {α : Type} (what : String) (e : Lean.Expr) : CM α :=
   throwError "compile_ofFn: unsupported {what}{indentExpr e}\nThe body of the function may use: `let`, \
     `if`/`dite`, `+ - * /`, unary `-`, `x ^ n` (a literal `n : Nat`), \
-    `ROps.exp`/`log`/`sqrt`/`sin`/`cos`/`tanh`/`abs`/`min`/`max`, numeric literals, \
+    `ROps.exp`/`log`/`sqrt`/`sin`/`cos`/`tanh`/`abs`/`min`/`max`, `RCOps.cexp`, numeric literals, \
     reads `x[t]` of captured tensors of scalars, and on indices `Fin.val`, `Fin.succ`, `Fin.castSucc`, \
     `Fin.mk`, pairs and their projections, natural numbers with `+ - * / %`, comparisons, `¬ ∧ ∨`, \
     folds `Fin.foldl`, small tensors of literal shapes; closed subterms are computed by the caller. Other \
@@ -786,6 +786,19 @@ partial def compileComplex (cx : Complex) (z : Lean.Expr) (im : Bool) : CM Emit 
     let r := z.appFn!.appArg!; let x := z.appArg!
     return ← step (pick ``Lemmas.cxReSMul ``Lemmas.cxImSMul) [r, x] (irRBin ``RBin.mul)
       [← compileReal r, ← compileComplex cx x im]
+  -- a complex function without a formula on the parts: its value at a float is computed by functions the kernels do not have
+  -- (`atan2`, `sinh`, the sign bit), so it is not unfolded
+  if [``RCOps.csin, ``RCOps.ccos, ``RCOps.cpow, ``RCOps.clog, ``RCOps.csqrt, ``RCOps.ctan, ``RCOps.csinh, ``RCOps.ccosh,
+      ``RCOps.ctanh].any z.isAppOf then
+    unsupported "complex function (of the complex functions only `RCOps.cexp` has a formula on the parts)" z
+  if z.isAppOfArity ``RCOps.cexp 5 then
+    let x := z.appArg!
+    return ← step (pick ``Lemmas.cxReExp ``Lemmas.cxImExp) [x] (fun ec xs => do
+      let Γ := (← inferType xs[0]!).getAppArgs[1]!
+      let ex := mkApp4 (mkConst ``Expr.runa) ec.S Γ (mkConst ``RUn.exp) xs[0]!
+      let tr := mkApp4 (mkConst ``Expr.runa) ec.S Γ (mkConst (if im then ``RUn.sin else ``RUn.cos)) xs[1]!
+      return mkApp5 (mkConst ``Expr.rbin) ec.S Γ (mkConst ``RBin.mul) ex tr)
+      [← compileComplex cx x false, ← compileComplex cx x true]
   if z.isAppOfArity ``RCOps.make 6 then
     let x := z.appFn!.appArg!; let y := z.appArg!
     return ← step (pick ``Lemmas.cxReMake ``Lemmas.cxImMake) [x, y] same [← compileReal (if im then y else x)]
