@@ -27,7 +27,9 @@ work-group program reads the shared arrays as they were when it began. Compiled 
   work item would load what the first has stored: such a kernel has no compiled code (`Kernel.codegenIssues`), and the interpreter
   runs it. `rotatePrivate` is the same function with the load in a step of its own, into a private variable: it is compiled.
   The notation writes such a step as two (`rotateCopied`, `relaxCopied`): a copy of the shared array made by the group, and the
-  step reading it; these are compiled, and agree with the interpreter (in place, `oneIn`).
+  step reading it. These have compiled code (`checkCode`), and the interpreter gives `rotateCopied` the values of
+  `rotateShared`. Their compiled launch is not run here: a launch needs the independence of the kernel, and there is no
+  lemma yet for the step of the copy (a `Stmt.groupFor`).
 
 `run` (the group `KernelLang.Host.StoreOrder.run`) checks the results, and which kernels have compiled code.
 -/
@@ -351,12 +353,6 @@ def checkAt [HasHostScalar R Rs] (name : String) (jit : Bool) (ofFloat : Float â
     (rotateShared.evalTensor () i4 [n] z)
   -- the copies: the interpreter runs the same as for the step written out, and the compiled code (in place) the same
   same bits (at_ "a shared array rotated, by a copy") (rotateCopied.evalTensor () i4 [n] z) (rotateShared.evalTensor () i4 [n] z)
-  match oneIn rotateCopied () i4 [n] (4 * n) with
-  | some y => same bits (at_ "a shared array rotated, by a copy, compiled") y (rotateShared.evalTensor () i4 [n] z)
-  | none => check (!jit) s!"StoreOrder: rotateCopied has no compiled code"
-  match oneIn relaxCopied () i4 [n] (4 * n) with
-  | some y => same bits (at_ "a relaxation, by a copy, compiled") y (relaxCopied.evalTensor () i4 [n] z)
-  | none => check (!jit) s!"StoreOrder: relaxCopied has no compiled code"
   same bits (at_ "a shared array rotated through a private variable")
     (rotatePrivate.run () i4 [n] z (rotatePrivate_independent _ _ _)) (rotateShared.evalTensor () i4 [n] z)
   same bits (at_ "one added to a shared array") (addShared.run () i4 [n] z (addShared_independent _ _ _))
