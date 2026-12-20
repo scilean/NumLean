@@ -786,7 +786,6 @@ def clampAll (_ : Unit) : List (Bool × Bool) × List (Bool × Bool) :=
     (List.range 4).flatMap fun nx => (List.range 4).flatMap fun my => (ints (-1) 5).flatMap fun ny =>
       (List.range 14).map fun se => nextColumnL nx my ny se)
 
--- the test accepts only launches in bounds, and the launches of the grids themselves
 -- 960 and 1120 launches, with negative parameters among them: the test accepts only launches in bounds, 340 and 538
 #guard let (a, b) := clampAll (); a.length = 960 && b.length = 1120 && sound a && sound b && accepted a = 340 &&
   accepted b = 538
