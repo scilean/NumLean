@@ -111,9 +111,11 @@ Consequences, accepted:
   whose structure argument `law` is known at its call site: `compile_ofFn` introduces the binders of the goal, so the kernel
   is translated where the caller writes `rhs burgers` and is one kernel for every `u`. A kernel is not specialized at a
   `law` that only the caller's caller knows (Lanyon's `@[kernel_specialize]`, not done: the auto-parameter is the route).
-* **Complex functions in maps**: `RCOps.cexp` is `exp re · cos im`, `exp re · sin im` (`ComplexPairMapArith.re_cexp`,
+* **Complex functions in maps**: `RCOps.cexp` is `exp re · cos im`, `exp re · sin im` (`ComplexPairExpArith.re_cexp`,
   `im_cexp`, `rfl` at the float scalars), the formula of the Lean code at `Complex64` and `Complex32`, so the kernel has its
-  bits. The other functions of `RCOps` are refused with a message: their formulas need `sinh`, `cosh`, `atan2` or the sign
+  bits. The laws are a class of their own, not fields of `ComplexPairMapArith`: a complex scalar whose `exp` is computed
+  otherwise (a device's) keeps the rest of `compile_map`, and `cexp` is refused, with a message, where the class has no
+  instance. The other functions of `RCOps` are refused with a message: their formulas need `sinh`, `cosh`, `atan2` or the sign
   of a zero, which the IR has not (see "Open").
 
 ## The forms of a launch: updates, several outputs, windows
@@ -395,8 +397,10 @@ by `Tests/Kernel/Host/Fallbacks.lean`).
 * **The device**: the fused complex matrix-vector product (`docs/performance/device.md`, "Open").
 * **The front end of `ofFnK`**: `RCOps.csin`, `ccos`, `cpow`, `clog`, `csqrt`, `ctan`, `csinh`, `ccosh`, `ctanh` in maps (the
   primitives `sinh`, `cosh`, `atan2`, `copysign` first); several outputs that are small tensors or complex, and
-  `updateK` of several fields (`runSplitInPlace` exists, no front end); peeling the edges of `ofWindowK`; a `Tensor.ofFn` over
-  a product index is 2.3× the raw loop (over `Fin n` it is at the raw loop: `Benchmarks/FinIndexBench.lean`, D).
+  `updateK` of several fields (`runSplitInPlace` exists, no front end); peeling the edges of `ofWindowK` (an interior loop
+  without remainders, which the compiler could vectorize); the cost of `Tensor.ofFn` per entry against the flat loop,
+  at a generic scalar and over a product index, not judged (`Benchmarks/FinIndexBench.lean`, D, was run on a loaded
+  machine); the conditions `b = false` (a closed `b`) and `==` on `Nat` and `Fin`, still refused (write `!b`, `=`).
 * **`compile_ofFn`**: the rest of the fixed cost (the run-time test whose bounds are known by typing, the zero fill);
   the direct launch for kernels with buffers of integers; small tensors at non-literal indices, ranks above 2,
   small-tensor `let`s inside loop bodies, vector loads; other leaf index types (`Idx`, `FinHTuple`); reverse mode.

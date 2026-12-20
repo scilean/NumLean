@@ -77,13 +77,17 @@ theorem Lemmas.cxReSub {a b : Expr S Γ .real} (z w : K) (ha : a.eval c ρ = RCO
 theorem Lemmas.cxImSub {a b : Expr S Γ .real} (z w : K) (ha : a.eval c ρ = RCOps.im z) (hb : b.eval c ρ = RCOps.im w) :
     (Expr.rbin .sub a b).eval c ρ = RCOps.im (z - w) := (sub ha hb).trans (ComplexPairArith.im_sub z w).symm
 
-theorem Lemmas.cxReExp {a b : Expr S Γ .real} (z : K) (ha : a.eval c ρ = RCOps.re z) (hb : b.eval c ρ = RCOps.im z) :
+omit [ComplexPairMapArith R K] in
+theorem Lemmas.cxReExp [ComplexPairExpArith R K] {a b : Expr S Γ .real} (z : K) (ha : a.eval c ρ = RCOps.re z)
+    (hb : b.eval c ρ = RCOps.im z) :
     (Expr.rbin .mul (Expr.runa .exp a) (Expr.runa .cos b)).eval c ρ = RCOps.re (RCOps.cexp z) :=
-  (mul (exp ha) (cos hb)).trans (ComplexPairMapArith.re_cexp z).symm
+  (mul (exp ha) (cos hb)).trans (ComplexPairExpArith.re_cexp z).symm
 
-theorem Lemmas.cxImExp {a b : Expr S Γ .real} (z : K) (ha : a.eval c ρ = RCOps.re z) (hb : b.eval c ρ = RCOps.im z) :
+omit [ComplexPairMapArith R K] in
+theorem Lemmas.cxImExp [ComplexPairExpArith R K] {a b : Expr S Γ .real} (z : K) (ha : a.eval c ρ = RCOps.re z)
+    (hb : b.eval c ρ = RCOps.im z) :
     (Expr.rbin .mul (Expr.runa .exp a) (Expr.runa .sin b)).eval c ρ = RCOps.im (RCOps.cexp z) :=
-  (mul (exp ha) (sin hb)).trans (ComplexPairMapArith.im_cexp z).symm
+  (mul (exp ha) (sin hb)).trans (ComplexPairExpArith.im_cexp z).symm
 
 theorem Lemmas.cxReNeg {a : Expr S Γ .real} (z : K) (ha : a.eval c ρ = RCOps.re z) :
     (Expr.runa .neg a).eval c ρ = RCOps.re (-z) := (neg ha).trans (ComplexPairMapArith.re_neg z).symm

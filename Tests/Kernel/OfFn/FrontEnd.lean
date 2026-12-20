@@ -54,6 +54,7 @@ def cPack {n : Nat} (u : R^[n]) : (R^⟦4⟧)^[n] :=
 -- one parameter less than before: the bound is a literal
 #guard cMul.ofFnK_1.sig.params.length == 0
 #guard cConst.ofFnK_1.sig.params.length == 0
+#guard cPack.ofFnK_1.sig.params.length == 0
 -- the `Bool` of the caller is the one parameter
 #guard bParam.ofFnK_1.sig.params.length == 1
 
@@ -61,7 +62,7 @@ def cPack {n : Nat} (u : R^[n]) : (R^⟦4⟧)^[n] :=
 
 section Complex
 
-variable {K Ks : Type} [ComplexModelOps R K Ks] [PairStorage R K Rs Ks] [ComplexPairMapArith R K]
+variable {K Ks : Type} [ComplexModelOps R K Ks] [PairStorage R K Rs Ks] [ComplexPairMapArith R K] [ComplexPairExpArith R K]
 
 def zExp {n : Nat} (z : K^[n]) : K^[n] := z.map RCOps.cexp
 def zExpMul {n : Nat} (z w : K^[n]) : K^[n] := z.zipWith (fun a b => RCOps.cexp (a * b) + a) w
@@ -98,13 +99,27 @@ def nextP {n : Nat} [NeZero n] (j : Fin n) : Fin n := ⟨(j.val + 1) % n, Nat.mo
 def yeeBx {nx ny : Nat} [NeZero ny] (a : R) (ez bx : R^[nx, ny]) : R^[nx, ny] :=
   bx.updateK fun ij v => v - a * (ez[(ij.1, nextP ij.2)] - ez[ij])
 
-/-- An update that reads `u` at a neighbour too: correct, into a fresh tensor. -/
+/-- An update that reads `u` at a neighbour too: correct, into a fresh tensor (the launch's operands hold `u` twice). -/
 def smoothU {n : Nat} [NeZero n] (u : R^[n]) : R^[n] := u.updateK fun j v => v + u[nextP j]
 
-/-- The kernel of `yeeBx` stores into its own buffer, that of `smoothU` does not. -/
+/-- An entry of `yeeBx`, by `getElem_updateK`. -/
 example {nx ny : Nat} [NeZero ny] (a : R) (ez bx : R^[nx, ny]) (i : Fin nx × Fin ny) :
     (yeeBx a ez bx)[i] = bx[i] - a * (ez[(i.1, nextP i.2)] - ez[i]) := by
   simp [yeeBx]
+
+open Lean Elab Command in
+/-- The value of the definition `n` holds an own buffer of a map (`some` of an `OfFnKernel.OwnBuf`), or `none` of one. -/
+def ownBufOf (n : Name) (isSome : Bool) : CommandElabM Bool := do
+  let some (.defnInfo d) := (← getEnv).find? n | throwError "no definition {n}"
+  let hd := if isSome then ``Option.some else ``Option.none
+  return (d.value.find? fun e => e.isAppOf hd && (e.getArg! 0).isAppOf ``KernelLang.OfFnKernel.OwnBuf).isSome
+
+-- the kernel of `yeeBx` has its own buffer (the read `bx[ij]` is at the work item). That of `smoothU` has one too, but
+-- its operands also hold the captured `u`, the same tensor at run time: the launch sees it held and stores into a fresh
+-- one (`runInPlace` checks the values and the storage)
+open Lean Elab Command in
+run_cmd do
+  unless (← ownBufOf ``yeeBx true) && !(← ownBufOf ``yeeBx false) do throwError "yeeBx: no own buffer"
 
 /-! ### Several outputs -/
 
@@ -122,6 +137,11 @@ def tripleOut {n : Nat} (x : R^[n]) : R^[n] × R^[n] × R^[n] :=
 def lap5 {nx ny : Nat} [NeZero nx] [NeZero ny] (u : R^[nx, ny]) : R^[nx, ny] :=
   Tensor.ofWindowK 1 (fun _ : Fin 1 => u) fun _ _ w =>
     w 0 0 1 + w 0 2 1 + w 0 1 0 + w 0 1 2 - 4 * w 0 1 1
+
+/-- A window of radius 2 over two fields (`k = 2`): offsets `-2`, `-1`, `0`, `+1` on both axes, and both fields. -/
+def win2 {nx ny : Nat} [NeZero nx] [NeZero ny] (u v : R^[nx, ny]) : R^[nx, ny] :=
+  Tensor.ofWindowK 2 (fun c : Fin 2 => if c.val = 0 then u else v) fun _ _ w =>
+    w 0 0 2 - w 1 2 1 * w 0 3 4 + w 1 2 2 - w 0 1 0
 
 /-- The previous periodic position. -/
 def prevP {n : Nat} [NeZero n] (j : Fin n) : Fin n := ⟨(j.val + n - 1) % n, Nat.mod_lt _ (Nat.pos_of_neZero n)⟩
@@ -160,6 +180,10 @@ def cases {R Rs : Type} [RealModelOps R Rs] (same : {n : Nat} → R^[n] → R^[n
       same p.1 (Tensor.ofFn fun i => if x[i] < 0 then -x[i] else x[i]) &&
       same p.2.1 (Tensor.ofFn fun i => if x[i] < 0 then x[i] * x[i] else x[i] + x[i]) &&
       same p.2.2 (Tensor.ofFn fun i => if x[i] < 0 then 1 else 0)),
+   ("cPack", (List.finRange 4).all fun k =>
+      let p := cPack x
+      same (Tensor.ofFn fun i : Fin 5000 => (p[i] : R^⟦4⟧)[(k : Fin 4)])
+        (Tensor.ofFn fun i : Fin 5000 => if k.val < 3 then x[i] * x[i] else x[i])),
    ("smoothU", same (smoothU x) (Tensor.ofFn fun i => x[i] + x[nextP i])),
    ("rhsBurgers", same (rhsBurgers x) (Tensor.ofFn (rhsBody burgers x))),
    ("rhsLinear", same (rhsLinear (ROps.sqrt 2) x) (Tensor.ofFn (rhsBody ⟨fun v => ROps.sqrt 2 * v⟩ x)))]
@@ -208,6 +232,8 @@ def vec64 (n s : Nat) : Float^[n] := Tensor.ofFn fun i => (i.val + s).toFloat
   let a := ptrAddrUnsafe x.data
   ptrAddrUnsafe (f x).data == a
 
+@[noinline] def smooth64 (n : Nat) [NeZero n] (u : Float^[n]) : Float^[n] := smoothU u
+
 /-- One size of `runInPlace`. -/
 unsafe def inPlaceAt (m n : Nat) [NeZero m] [NeZero n] : IO Unit := do
   let ez := mat64 m n 3
@@ -216,6 +242,13 @@ unsafe def inPlaceAt (m n : Nat) [NeZero m] [NeZero n] : IO Unit := do
     throw (IO.userError s!"ofFn front end: updateK at {m} x {n} did not keep the storage")
   unless keepsStorage1 (up64 (vec64 (m * n) 1)) (vec64 (m * n) 2) do
     throw (IO.userError s!"ofFn front end: updateK at {m * n} did not keep the storage")
+  -- an update that reads its tensor at a neighbour: a fresh tensor, with the values of `ofFn`, even when nothing else holds it
+  if keepsStorage1 (smooth64 (m * n)) (vec64 (m * n) 3) then
+    throw (IO.userError s!"ofFn front end: smoothU at {m * n} stored into the tensor that it reads")
+  let s3 := vec64 (m * n) 4
+  let sm := smooth64 (m * n) (vec64 (m * n) 4)
+  unless (List.finRange (m * n)).all (fun i => sm[i].toBits == (s3[i] + s3[nextP i]).toBits) do
+    throw (IO.userError s!"ofFn front end: the values of smoothU at {m * n}")
   let bx := mat64 m n 5
   let ref : Float^[m, n] := Tensor.ofFn fun ij => bx[ij] - 0.25 * (ez[(ij.1, nextP ij.2)] - ez[ij])
   let out := yee64 ez bx
@@ -224,13 +257,22 @@ unsafe def inPlaceAt (m n : Nat) [NeZero m] [NeZero n] : IO Unit := do
     ez[(prevP ij.1, ij.2)] + ez[(nextP ij.1, ij.2)] + ez[(ij.1, prevP ij.2)] + ez[(ij.1, nextP ij.2)] - 4 * ez[ij]
   unless (List.finRange m).all (fun i => (List.finRange n).all fun j => lap[(i, j)].toBits == lapRef[(i, j)].toBits) do
     throw (IO.userError s!"ofFn front end: the values of the periodic stencil at {m} x {n}")
+  let bx := mat64 m n 5
+  let w2 := win2 ez bx
+  let at2 (t : Float^[m, n]) (i : Fin m) (j : Fin n) (di dj : Nat) : Float :=
+    t[(i + Fin.ofNat m di - Fin.ofNat m 2, j + Fin.ofNat n dj - Fin.ofNat n 2)]
+  let w2Ref : Float^[m, n] := Tensor.ofFn fun ij =>
+    at2 ez ij.1 ij.2 0 2 - at2 bx ij.1 ij.2 2 1 * at2 ez ij.1 ij.2 3 4 + at2 bx ij.1 ij.2 2 2 - at2 ez ij.1 ij.2 1 0
+  unless (List.finRange m).all (fun i => (List.finRange n).all fun j => w2[(i, j)].toBits == w2Ref[(i, j)].toBits) do
+    throw (IO.userError s!"ofFn front end: the values of the window of radius 2 at {m} x {n}")
   unless (List.finRange m).all (fun i => (List.finRange n).all fun j => out[(i, j)].toBits == ref[(i, j)].toBits) do
     throw (IO.userError s!"ofFn front end: the values of updateK at {m} x {n}")
 
-/-- **In place**: `yeeBx` (and a 1D update) keeps the storage of `bx` that nothing else holds, at sizes below and above the floor of the maps;
-its values are those of `Tensor.ofFn`. -/
+/-- **In place**: `yeeBx` (and a 1D update) keeps the storage of `bx` that nothing else holds, at 3 × 5, 64 × 64 and
+400 × 400 (below and above the floor of the maps); its values, and those of the windows `lap5` and `win2`, are those of
+`Tensor.ofFn`. -/
 public unsafe def runInPlace : IO Unit := do
-  for (m, n) in [(2, 4), (63, 63), (399, 399)] do
+  for (m, n) in [(2, 4), (63, 63), (399, 399)] do  -- 3 × 5, 64 × 64, 400 × 400
     -- sizes that the compiler does not know: a tensor of constants is held by the program
     let m := m + (← IO.rand 0 0)
     let n := n + (← IO.rand 0 0)

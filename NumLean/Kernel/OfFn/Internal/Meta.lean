@@ -830,6 +830,9 @@ partial def compileComplex (cx : Complex) (z : Lean.Expr) (im : Bool) : CM Emit 
     unsupported "complex function (of the complex functions only `RCOps.cexp` has a formula on the parts)" z
   if z.isAppOfArity ``RCOps.cexp 5 then
     let x := z.appArg!
+    -- the formula on the parts is a law of the scalar (`ComplexPairExpArith`), which a scalar may not have
+    unless (← trySynthInstance (← mkAppOptM ``ComplexPairExpArith #[i.R, cx.K, i.instROps, cx.instRC])) matches .some _ do
+      unsupported "complex exponential (the scalar has no instance of `ComplexPairExpArith`)" z
     return ← step (pick ``Lemmas.cxReExp ``Lemmas.cxImExp) [x] (fun ec xs => do
       let Γ := (← inferType xs[0]!).getAppArgs[1]!
       let ex := mkApp4 (mkConst ``Expr.runa) ec.S Γ (mkConst ``RUn.exp) xs[0]!
