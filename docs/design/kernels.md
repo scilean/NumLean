@@ -225,7 +225,9 @@ What SciLeanAMR's kernels needed (`NUMLEAN_GAPS.md` 29, 35, 37, 47, 63, 104) and
 * **`if% c then … else …`**: a choice made when the kernel is built, on a Lean `Prop` `c` (a degree, a flag of the
   caller): the Lean `ite` of two IR terms, so the IR has one branch only and the proofs `cases`/`decide` on `c`. An
   expression, a statement (the `else` optional), the last statement of a kernel or of a kernel function (the `else`
-  needed), and around steps of a work-group program. The calls of kernel functions in the branches of an expression
+  needed), and around steps of a work-group program. There, as a loop of the group, an `if%` that holds a `syncgroup`
+  ends the step before it and the step after it, whichever branch is taken: it is not its branch written in its place
+  when the statements around it would share a step. The calls of kernel functions in the branches of an expression
   `if%` are lowered before it, so both run when it is built (`Tests/Kernel/Notation/StagedIf.lean`).
 * **`x ^ k`** with `k` a numeral, the variable of a staged loop or `↑(n)`: `RUn.npow k`, the power of the model
   (products for `k ≤ 3`, C `pow` above, as `Float64.powNat`), on reals and by component on vectors. **`prodPow(x, k)`**:
@@ -236,8 +238,10 @@ What SciLeanAMR's kernels needed (`NUMLEAN_GAPS.md` 29, 35, 37, 47, 63, 104) and
   (`Prog.stepsOK`). The notation writes it as the meaning it has: the group copies the array into a shared array
   `_prev_tile` (`for% p in group`, `syncgroup`) and the step reads the copy (`Elab.copyShared`, a pass on the syntax
   before the steps are elaborated). Nothing trusted changes: the IR is the program, and its steps pass the check. A
-  step whose every access is `[lid]` is left to `Prog.stepsOK`. Cost: a store per entry and a barrier per step
-  (`Tests/Kernel/Host/StoreOrder.lean`, `rotateCopied`, `relaxCopied`).
+  step whose every access is `[lid]` is left to `Prog.stepsOK`. Cost: a store per entry and a barrier per step, and
+  the shared memory of every array copied twice over (the copy is one more entry of `Kernel.shared`, once per array): on
+  a device this can exceed the local memory of a group where the program as written would fit. Nothing reports the
+  added size yet (`Tests/Kernel/Host/StoreOrder.lean`, `rotateCopied`, `relaxCopied`).
 * **A function of a position vector** (a tree of signed distances): no new construct. A Lean function lowers the tree
   to one IR expression of the position by structural recursion, `ir%` puts it in a kernel, and its evaluation lemma is
   proved by the same recursion (`Tests/Kernel/Notation/PosShapes.lean`).

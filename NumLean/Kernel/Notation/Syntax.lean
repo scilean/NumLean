@@ -61,12 +61,15 @@ def horner : ElemKernel .real := kernel% (a : real) (m : int) [x, y] =>
 * **Staged loops**: `for% a in [0:d] do …` is unrolled when the kernel is built: `d` is any Lean term of type
   `Nat`, and `a` is an integer known at build time in the body. The body is repeated `d` times, so a variable
   updated in it (`stride := stride * w`) is a sequence of assignments, not a loop, for the range analysis.
-* **Staged conditionals**: `if% c then … else …` is one of its branches, chosen when the kernel is built: `c` is a
+* **Staged conditionals**: `if% c then … else …` keeps one of its branches, chosen when the kernel is built: `c` is a
   Lean term of type `Bool` or a decidable `Prop` (a variable of the definition around the kernel, or of a staged
   loop, which is a `Fin d` there: `if% a.val ≠ 0 then …`). It is a statement (its declarations are local to the
   branch), the last statement of a kernel or of a kernel function (both branches end in `return`), an expression
   `if% c then a else b`, and in a work-group program it may contain `syncgroup`s. The IR is a Lean `if`, which
-  reduces to the branch.
+  reduces to the branch. In a work-group program an `if%` that holds a `syncgroup` is steps of its own, as a loop of
+  the group is: it ends the step before it and the step after it, whichever branch is taken. So it is not the same
+  program as its branch written in its place when the statements around it would share a step (an `else` without a
+  `syncgroup` still puts a step boundary there).
 * **Staged expressions**: `sum% i in [0:d], e` is the sum of `e` over `i < d`, `vec% i in [0:n] => e` the vector
   with the components `e`, and `mat% i in [0:m], j in [0:n] => e` the matrix with the entries `e`. They are
   written out for the sizes (`Expr.sumFin`, `Expr.ofFn1`, `Expr.ofFn2`, `IR/Matrix.lean`), and a component at
@@ -208,8 +211,9 @@ syntax "for " ident noWs "@" noWs "(" ident ", " ident ")" " in " ident noWs "["
 `(jy, jx) = (ey, ex)` when `0 ≤ ey < my` and `0 ≤ ex < mx`, and not at all otherwise. Any number of axes. -/
 syntax "for " "(" ident,+ ")" " in " &"grid" noWs "[" kexpr,+ "]" noWs "(" kexpr,+ ")" " do " kseq : kstmt
 syntax "if " kexpr " then " kseq (" else " kseq)? : kstmt
-/-- A staged conditional: `if% c then … else …` is one of its branches, chosen when the kernel is built (`c` a Lean term
-of type `Bool` or a decidable `Prop`). At the end of a kernel or of a kernel function both branches end in `return`. -/
+/-- A staged conditional: `if% c then … else …` keeps one of its branches, chosen when the kernel is built (`c` a Lean term
+of type `Bool` or a decidable `Prop`). At the end of a kernel or of a kernel function both branches end in `return`. In a
+work-group program an `if%` that holds a `syncgroup` ends the step before it and the step after it, in either branch. -/
 syntax (name := kstmtIfStaged) "if% " term " then " kseq (" else " kseq)? : kstmt
 syntax "return " kexpr : kstmt
 /-- The results of a kernel function with several results (`kernel_fn f … : (real[m], real[m])`). -/
@@ -437,7 +441,9 @@ their sizes in brackets (Lean numbers) and elements of type `real` unless a type
 * **A step that reads a shared array it stores to** (`tile[c] := min(tile[c], u)`, other than every work item at
   its own entry `[lid]`) reads it as it was when the step began, as every step does. The notation writes it as two
   steps: the group copies the array into a shared array `_prev_tile` of its own, `syncgroup`, then the step reading
-  the copy (`Elab.copyShared`, `Notation/Internal/Expand.lean`): one store per entry and one barrier more.
+  the copy (`Elab.copyShared`, `Notation/Internal/Expand.lean`): one store per entry and one barrier more, and the
+  copy is a shared array as large as the one copied, once per array copied (`Kernel.shared`, `sharedSizes` list it):
+  on a device the shared memory of the group may then exceed the local memory where the program without it fits.
 * A `let` or `let mut` at the level of the steps is a **private variable** of the work item: it lives until the end
   of the block it is declared in, across `syncgroup`s.
 * A `for` loop with a `syncgroup` inside is run by the whole group together: its bounds may only mention `group`, the

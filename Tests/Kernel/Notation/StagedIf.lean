@@ -22,6 +22,7 @@ written by hand: the IR is the same term (`rfl`) and the results agree bit for b
 * `stagedK d`: a condition on the variable of a staged loop (a `Fin d` in the Lean term);
 * `pickFn`: a kernel function whose implementation ends in `if%`, with its proof;
 * `wgK two`: a work-group program with a `syncgroup` inside one branch.
+* `bndK two`: the steps an `if%` with a `syncgroup` ends, in the branch without one too.
 -/
 
 @[expose] public section
@@ -156,7 +157,43 @@ def xv : BufView Float64 .real := { size := 8, get := fun j => u.data.toArray.ge
   (wgTwoH.outStores (R := Float64) () (xv, ()) [2] 0).map (fun p => (p.1, p.2.toBits))
 #guard ((wgK false).outStores (R := Float64) () (xv, ()) [2] 0).map (fun p => (p.1, p.2.toBits)) ==
   (wgOneH.outStores (R := Float64) () (xv, ()) [2] 0).map (fun p => (p.1, p.2.toBits))
-#guard [wgK true, wgK false, (degK 2).toKernel, (stagedK 3).toKernel].all (·.codegenIssues.isEmpty)
+
+/-- An `if%` that holds a `syncgroup` ends the step before it and the step after it, in either branch: `bndK false` is
+`bndSyncH`, a `syncgroup` in the place of the `if%`, not `bndNoneH`, where the store and the load share a step (and the
+load reads the copy of the array made before the step: zeros). -/
+def bndK (two : Bool) : Kernel := kernel% [x] -> [out] shared [s[4]] items 4 =>
+  s[lid] := x[gid * 4 + lid]
+  if% two then
+    syncgroup
+    s[lid] := 2.0 * s[lid]
+  out[gid * 4 + lid] := s[(lid + 1) % 4]
+
+def bndTwoH : Kernel := kernel% [x] -> [out] shared [s[4]] items 4 =>
+  s[lid] := x[gid * 4 + lid]
+  syncgroup
+  s[lid] := 2.0 * s[lid]
+  syncgroup
+  out[gid * 4 + lid] := s[(lid + 1) % 4]
+
+def bndSyncH : Kernel := kernel% [x] -> [out] shared [s[4]] items 4 =>
+  s[lid] := x[gid * 4 + lid]
+  syncgroup
+  out[gid * 4 + lid] := s[(lid + 1) % 4]
+
+def bndNoneH : Kernel := kernel% [x] -> [out] shared [s[4]] items 4 =>
+  s[lid] := x[gid * 4 + lid]
+  out[gid * 4 + lid] := s[(lid + 1) % 4]
+
+/-- The stores of `k` on two groups, by bits. -/
+def storesOf (k : Kernel) (params : Env Float64 k.sig.params) (bufs : Bufs Float64 k.sig.bufs) : List (Int × UInt64) :=
+  (k.outStores params bufs [2] 0).map (fun p => (p.1, p.2.toBits))
+
+#guard storesOf (bndK true) () (xv, ()) == storesOf bndTwoH () (xv, ())
+#guard storesOf (bndK false) () (xv, ()) == storesOf bndSyncH () (xv, ())
+#guard storesOf (bndK false) () (xv, ()) != storesOf bndNoneH () (xv, ())
+#guard (storesOf bndNoneH () (xv, ())).all (·.2 == (0 : Float64).toBits)
+#guard [wgK true, wgK false, bndK true, bndK false, (degK 2).toKernel, (stagedK 3).toKernel].all
+  (·.codegenIssues.isEmpty)
 
 /-! ### Errors -/
 
