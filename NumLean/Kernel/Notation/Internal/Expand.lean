@@ -871,8 +871,9 @@ partial def Elab.elabW (sc usc : Scope) : List (TSyntax `kstmt) → KM Term
       else step sc usc (s :: rest)
     | _ => step sc usc (s :: rest)
 where
-  /-- One step: the statements up to the next `syncgroup` or loop of the group. Its declarations become private
-  variables, declared before the step (so that they live on after it) and assigned where they are written. -/
+  /-- One step: the statements up to the next one that ends a step (`Elab.endsStep`: a `syncgroup`, or a loop of the
+  group or an `if%` that holds one). Its declarations become private variables, declared before the step (so that
+  they live on after it) and assigned where they are written. -/
   step (sc usc : Scope) (ss : List (TSyntax `kstmt)) : KM Term := do
     let isEnd := Elab.endsStep
     let seg := ss.takeWhile (!isEnd ·)
