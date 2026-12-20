@@ -1181,7 +1181,8 @@ partial def isLocalTy (t : Lean.Expr) : CM Bool := do
 `X` and `Y` are kept as locals (`isLocalTy`), the same term up to `zeta`, the eta law of structures and the
 projections of a pair, which are reduced in `b`. So each component is computed once, as a local of the kernel, and not
 at each use (a pair is no kernel value: without this the `let` is substituted). A value that is a pair `(a, c)` gives
-its components. -/
+its components; a value `let e := a; w` is first `let e := a; let p := w; b` (the same term up to `zeta`), so what the
+components share is computed once. Structures other than `Prod` are not split. -/
 def pairLet? (e : Lean.Expr) : CM (Option Lean.Expr) := do
   let .letE n t v b _ := e | return none
   let t ← instantiateMVars t
@@ -1189,7 +1190,12 @@ def pairLet? (e : Lean.Expr) : CM (Option Lean.Expr) := do
   let X := t.getArg! 0
   let Y := t.getArg! 1
   unless (← isLocalTy X) && (← isLocalTy Y) do return none
-  let v ← instantiateMVars v
+  let v := (← instantiateMVars v).consumeMData
+  -- a value with `let`s (a function that computes what its components share): the `let`s first, so that what they
+  -- bind is computed once and not once per component
+  if let .letE n' t' v' w _ := v then
+    return some (← withLocalDeclD n' t' fun x =>
+      return mkLet n' t' v' ((mkLet n t (w.instantiate1 x) b).abstract #[x]))
   let (v₁, v₂) ← if v.isAppOfArity ``Prod.mk 4 then pure (v.getArg! 2, v.getArg! 3)
     else pure (← mkAppM ``Prod.fst #[v], ← mkAppM ``Prod.snd #[v])
   let n₁ := n.appendAfter "₁"

@@ -17,7 +17,8 @@ pair. The C of each kernel below has as many calls of `exp` as the body computes
 
 * `pairK`: a pair literal, used three times;
 * `facesK`: a pair returned by a function (as Lanyon's `rec.faces a b c`), of a scalar and a small tensor;
-* `nestedK`: a pair of pairs.
+* `nestedK`: a pair of pairs;
+* `sharedK`: a pair returned by a function whose components share a `let` (computed once).
 -/
 
 open NumLean NumLean.KernelLang NumLean.Tensor
@@ -27,6 +28,16 @@ namespace NumLean.Tests.KernelLang.OfFnPairLet
 /-- A pair made by a function: the state and the flux of a face. -/
 @[inline] def faces (a b : Float64) : Float64 × Float64^⟦2⟧ :=
   (ROps.exp (a - b), ⊞ k => a * (k.val.toFloat + 1) + b)
+
+/-- A pair whose components share a value: `e` is computed once, not once per component. -/
+@[inline] def shared2 (a b : Float64) : Float64 × Float64^⟦2⟧ :=
+  let e := ROps.exp (a - b)
+  (e, ⊞ k => e * (k.val.toFloat + 1))
+
+@[jit_precompile Float64] def sharedK {n : Nat} (u : Float64^[n]) : Float64^[n] :=
+  Tensor.ofFnK fun i =>
+    let fs := shared2 u[i] 0.5
+    fs.1 * fs.2[0] + fs.2[1]
 
 @[jit_precompile Float64] def pairK {n : Nat} (u : Float64^[n]) : Float64^[n] :=
   Tensor.ofFnK fun i =>
@@ -50,6 +61,7 @@ def exps {τ : Ty} (k : ElemKernel τ) : Nat := ((Kernel.toHostC k.toKernel .f64
 #guard exps pairK.ofFnK_1 == 2
 #guard exps facesK.ofFnK_1 == 2
 #guard exps nestedK.ofFnK_1 == 4
+#guard exps sharedK.ofFnK_1 == 2
 
 def N : Nat := 9
 def u : Float64^[N] := Tensor.ofFn fun i => 0.1 * i.val.toFloat - 0.3
@@ -60,6 +72,9 @@ def same (a b : Float64^[N]) : Bool := (List.finRange N).all fun i => a[i].toBit
 #guard same (facesK u) (Tensor.ofFn fun i =>
   let fs := faces u[i] 0.5
   fs.1 * fs.2[0] + fs.1 * fs.2[1] + fs.1)
+#guard same (sharedK u) (Tensor.ofFn fun i =>
+  let fs := shared2 u[i] 0.5
+  fs.1 * fs.2[0] + fs.2[1])
 #guard same (nestedK u) (Tensor.ofFn fun i =>
   ROps.exp u[i] * ROps.exp (2 * u[i]) + ROps.exp u[i] * (u[i] + 1) + ROps.exp (2 * u[i]))
 
