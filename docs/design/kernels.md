@@ -241,7 +241,9 @@ What SciLeanAMR's kernels needed (`NUMLEAN_GAPS.md` 29, 35, 37, 47, 63, 104) and
   step whose every access is `[lid]` is left to `Prog.stepsOK`. Cost: a store per entry and a barrier per step, and
   the shared memory of every array copied twice over (the copy is one more entry of `Kernel.shared`, once per array): on
   a device this can exceed the local memory of a group where the program as written would fit. Nothing reports the
-  added size yet (`Tests/Kernel/Host/StoreOrder.lean`, `rotateCopied`, `relaxCopied`).
+  added size yet (`Tests/Kernel/Host/StoreOrder.lean`: `rotateCopied` launched under its proof of independence and
+  compared with the interpreter; `relaxCopied`, whose step stores to the neighbour's entry, only by its code and the
+  interpreter, for want of a lemma for such a step).
 * **A function of a position vector** (a tree of signed distances): no new construct. A Lean function lowers the tree
   to one IR expression of the position by structural recursion, `ir%` puts it in a kernel, and its evaluation lemma is
   proved by the same recursion (`Tests/Kernel/Notation/PosShapes.lean`).

@@ -28,8 +28,9 @@ work-group program reads the shared arrays as they were when it began. Compiled 
   runs it. `rotatePrivate` is the same function with the load in a step of its own, into a private variable: it is compiled.
   The notation writes such a step as two (`rotateCopied`, `relaxCopied`): a copy of the shared array made by the group, and the
   step reading it. These have compiled code (`checkCode`), and the interpreter gives `rotateCopied` the values of
-  `rotateShared`. Their compiled launch is not run here: a launch needs the independence of the kernel, and there is no
-  lemma yet for the step of the copy (a `Stmt.groupFor`).
+  `rotateShared`; `rotateCopied` is launched (`rotateCopied_independent`, with `stepSafe_copy` for the step of the copy)
+  and its compiled code gives the same, and at 80000 work items. `relaxCopied` is not launched: its independence needs
+  a step that stores to the neighbour's entry, for which there is no lemma here.
 
 `run` (the group `KernelLang.Host.StoreOrder.run`) checks the results, and which kernels have compiled code.
 -/
@@ -205,6 +206,23 @@ theorem stepSafe_assign_lid {S : Sig} {shared Γ : List Ty} (n : Nat) (gdims : L
     simp only [Prod.mk.injEq, true_and] at h
     exact Fin.ext (by exact_mod_cast h)
 
+/-- The copy of a shared array of four entries by a group of four (`Elab.copyShared`): one iteration, at the local
+index, so it is safe as a store at `[lid]` is. -/
+theorem stepSafe_copy {S : Sig} {shared Γ : List Ty} (gdims : List Nat) (params : Env R S.params)
+    (bufs : Bufs R S.bufs) (g : Nat) {τ : Ty} (v : Var shared τ) (w : Var (shared ++ S.outs) τ)
+    (hw : Var.split shared w = .inl v) (e : Expr (stepSig S shared 0) (.int :: Γ) τ) :
+    Stmt.StepSafe (R := R) 4 gdims params bufs g
+      (Stmt.groupFor (.param .here) 4 4 (.store w (.var .here) e) : Stmt (stepSig S shared 0) Γ) := by
+  refine stepSafe_of_disjoint _ _ _ _ _ _ ?_ ?_
+  · intro δ sh ρ lid
+    simp [Stmt.groupFor, Stmt.seqOf, Write.sharedKeysAll, Stmt.writes]
+    split <;> simp [hw]
+  · intro δ sh ρ ρ' lid lid' k hk hk'
+    simp [Stmt.groupFor, Stmt.seqOf, Write.sharedKeysAll, Stmt.writes, hw, Expr.eval, stepCtx, Env.get, IBin.eval] at hk hk'
+    have h := hk.2.trans hk'.2.symm
+    simp only [Prod.mk.injEq, true_and] at h
+    exact Fin.ext (by exact_mod_cast h)
+
 /-- A launch is independent when its steps are safe and the group `g` stores at `4 g, …, 4 g + 3`. -/
 theorem independent_of_keys (k : Kernel) (params : Env R k.sig.params) (bufs : Bufs R k.sig.bufs) (n m : Nat)
     (hs : ∀ g, k.body.AllSteps (fun s => Stmt.StepSafe (R := R) k.groupSize [n] params bufs g s))
@@ -238,6 +256,19 @@ theorem rotateShared_independent (x : BufView R .real) (n m : Nat) :
   · unfold Kernel.evalGroup Kernel.initState Kernel.groupSize
     simp only [rotateShared, eval_seq, eval_skip]
     rw [out_eval_step, out_eval_of_noOut _ _ _ _ _ _ (by decide), out_eval_of_noOut _ _ _ _ _ _ (by decide)]
+    simp [Stmt.writes, Write.toOuts, Var.split, Write.scalarsAt, Expr.eval, stepCtx, Var.idx, List.finRange_succ,
+      axesSize, IBin.eval, Env.get]
+
+theorem rotateCopied_independent (x : BufView R .real) (n m : Nat) :
+    rotateCopied.Independent (R := R) () (x, ()) [n] m := by
+  refine independent_of_keys rotateCopied _ _ n m (fun g => ?_) (fun g => ?_)
+  · simp only [rotateCopied, Prog.AllSteps]
+    exact ⟨stepSafe_lid _ _ _ _ _ .here _ rfl _, stepSafe_copy _ _ _ _ (.there .here) _ rfl _,
+      stepSafe_lid _ _ _ _ _ .here _ rfl _, stepSafe_of_noShared _ _ _ _ _ _ (by decide), trivial⟩
+  · unfold Kernel.evalGroup Kernel.initState Kernel.groupSize
+    simp only [rotateCopied, eval_seq, eval_skip]
+    rw [out_eval_step, out_eval_of_noOut _ _ _ _ _ _ (by decide), out_eval_of_noOut _ _ _ _ _ _ (by decide),
+      out_eval_of_noOut _ _ _ _ _ _ (by decide)]
     simp [Stmt.writes, Write.toOuts, Var.split, Write.scalarsAt, Expr.eval, stepCtx, Var.idx, List.finRange_succ,
       axesSize, IBin.eval, Env.get]
 
@@ -351,8 +382,10 @@ def checkAt [HasHostScalar R Rs] (name : String) (jit : Bool) (ofFloat : Float �
   let z : R^[4 * n] := Tensor.replicate 0
   same bits (at_ "a shared array rotated") (rotateShared.run () i4 [n] z (rotateShared_independent _ _ _))
     (rotateShared.evalTensor () i4 [n] z)
-  -- the copies: the interpreter runs the same as for the step written out, and the compiled code (in place) the same
+  -- the copy: the interpreter gives the values of the step written out, and so does the launch (compiled code)
   same bits (at_ "a shared array rotated, by a copy") (rotateCopied.evalTensor () i4 [n] z) (rotateShared.evalTensor () i4 [n] z)
+  same bits (at_ "a shared array rotated, by a copy, launched")
+    (rotateCopied.run () i4 [n] z (rotateCopied_independent _ _ _)) (rotateShared.evalTensor () i4 [n] z)
   same bits (at_ "a shared array rotated through a private variable")
     (rotatePrivate.run () i4 [n] z (rotatePrivate_independent _ _ _)) (rotateShared.evalTensor () i4 [n] z)
   same bits (at_ "one added to a shared array") (addShared.run () i4 [n] z (addShared_independent _ _ _))
@@ -367,6 +400,9 @@ def checkLarge (name : String) (ofFloat : Float → R) (bits : R → UInt64) : I
   same bits s!"one added to a shared array at {name}, 80000 work items"
     (addShared.run () (AnyBuf.ofTensor x, ()) [20000] (Tensor.replicate 0 : R^[80000]) (addShared_independent _ _ _))
     (Tensor.ofFn fun i => x[i] + ofFloat 1.0)
+  same bits s!"a shared array rotated, by a copy, at {name}, 80000 work items"
+    (rotateCopied.run () (AnyBuf.ofTensor x, ()) [20000] (Tensor.replicate 0 : R^[80000]) (rotateCopied_independent _ _ _))
+    (Tensor.ofFn fun i => x[(⟨i.val / 4 * 4 + (i.val % 4 + 1) % 4, by omega⟩ : Fin 80000)])
 
 variable (R) in
 /-- Whether the host has compiled code for `k` at `R`. -/
