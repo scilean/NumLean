@@ -173,7 +173,8 @@ Consequences, accepted:
   condition (`St.used`), it runs again with the sides of a selection exchanged (`St.flip`) and once without such bounds
   (`St.cond`), and the conditions of the kernel are those under which one of the runs holds (`orAll`: the conditions
   common to the runs, and the disjunctions of one other condition of each run). So a launch that fails the condition of one run keeps the
-  verdict of another. With the two runs of a selection, its bound is the maximum of its sides: `x[select(gid < p, gid,
+  verdict of another. With the two runs of a selection, the bound of a kernel's one such selection is the maximum of its sides
+  (with several, `St.flip` exchanges all of them at once; the mixed combinations are not tried): `x[select(gid < p, gid,
   p - 4)]` with `p = 4` over ten work items of ten scalars runs without bounds tests (one bound would be `groups`, one
   too large). A kernel that takes no such bound is analysed once, with the conditions it had.
 * Measured (`Benchmarks/OfFnKBench.lean`, one thread, the base `142fc09b` against this, alternated three times on an idle
@@ -194,8 +195,10 @@ Consequences, accepted:
   per machine (its disk cache): the four Euler 2-D stage kernels of `eulerStageBenchmark` take a median 623 ms each at
   their first launch against 452 ms on the base (six alternated rounds, fresh caches, load 4–6).
   Lanyon's Euler 1D rows (a scratch copy of Lanyon 527a169 on this NumLean, `lanyonbench row` against
-  `euler1d_fast bench` in paired rounds, load 3.4): at 1e4 cells minmod 1.07× C and positive 1.88× C, against 1.54×
-  and 2.50× before the slow version (Lanyon's `docs/design/benchmarks.md`) and 2.45× and 3.54× with it.
+  `euler1d_fast bench` in paired rounds; two runs, 3 rounds at load 3.4 and 4 at load 4.3–5.7, so indicative): at 1e4
+  cells minmod 1.07–1.31× C and positive 1.88–2.04× C, at 1e6 1.29–1.46× and 2.49–2.60×; before the slow version
+  (Lanyon's `docs/design/benchmarks.md`) 1.54× / 1.65× and 2.49× / 2.62×, with it 2.45× and 3.37–3.54×. The thinnest
+  margin is the positive scheme at 1e6.
 
 ## Primitives with preconditions
 
