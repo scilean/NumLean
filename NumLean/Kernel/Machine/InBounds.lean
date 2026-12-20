@@ -98,6 +98,13 @@ What the analysis does not follow gives no bounds:
 * a small array of integers, the result of an integer primitive, an element of a shared array of integers;
 * a negative `int` parameter or a buffer of integers with a negative element: the conditions fail; a remainder
   by a parameter that is zero (an axis without indices): the condition `c ≥ 1` fails;
+* an upper bound of `select(c, a, b)` or `max(a, b)` that is not evidently at least the other side's: of both only the
+  positive part of a bound of each (`upperOfBoth`), and for a selection with a literal on the other side the bound
+  itself, under a condition of the launch (`upperIf`: `select(j + 1 < ny, j + 1, 0) ≤ ny - 1` when `ny ≥ 1`); likewise
+  a lower bound of `min(a, b)` and of a selection (`lowerIf`: `min(max(j, 0), n - 1) ≥ 0` when `n ≥ 1`). Such a
+  condition is asked even when another bound would have been enough for the loads, so a launch that fails it runs
+  with bounds tests; the condition is asked even when another bound
+  would have been enough for the loads, so a launch that fails it (here `ny = 0`) runs with bounds tests;
 * relations between two integers other than the ones above: a local enters a bound only as itself (not a local
   that may be negative, not a real relation between two locals that are both assigned in a loop), and at most
   three symbolic and three other bounds of a value are kept (`cap`);
@@ -235,20 +242,93 @@ def St.ask (s : St) (c : Cond) : St :=
 
 /-! ### The operations on abstract values -/
 
-/-- The lower bounds of `a` and `b` that are evidently lower bounds of both; without one, `0`, with the
-conditions that both are non-negative. -/
+/-- A literal lower bound `x` of `u` and a lower bound `y` of `v` in the numbers of the launch, neither evidently at most
+the other (`lowerIf`). -/
+def lowerIfPick (u v : List SPoly) : Option (SPoly × SPoly) :=
+  u.findSome? fun x =>
+    if x.lit?.isSome then (v.find? fun y => y.launch && !(x.le y) && !(y.le x)).map fun y => (x, y) else none
+
+/-- **A lower bound of both under a condition of the launch**, the mirror of `upperIf`: a literal lower bound `x` of one
+list and a lower bound `y` of the other in the numbers of the launch (`lowerIfPick`), with the condition `y - x ≥ 0`,
+under which `x` is at most both. The clamp `min(max(j, 0), n - 1)` is so at least `0`, when `n ≥ 1`. At most one. -/
+def lowerIf (a b : List SPoly) (s : St) : List SPoly × St :=
+  match lowerIfPick a b with
+  | some (x, y) => ([x], s.need [y.sub x])
+  | none =>
+    match lowerIfPick b a with
+    | some (y, x) => ([y], s.need [x.sub y])
+    | none => ([], s)
+
+/-- The lower bounds of `a` and `b` that are evidently lower bounds of both, with the one of `lowerIf` and its
+condition; without one evidently of both, `0`, with the conditions that both are non-negative. -/
 def lowerOfBoth (a b : List SPoly) (s : St) : List SPoly × St :=
   let c := (a.filter fun x => b.any fun y => x.le y) ++ (b.filter fun y => a.any fun x => y.le x)
-  if c.isEmpty then ([SPoly.const 0], (s.need a).need b) else (cap c, s)
+  if c.isEmpty then ([SPoly.const 0], (s.need a).need b)
+  else
+    let u := lowerIf a b s
+    (cap (c ++ u.1), u.2)
+
+/-- The bound of a list that `upperOfBoth` takes when no bound is evidently one of both: one without subtracted terms,
+else one in the numbers of the launch, else the first. -/
+def upperPick (l : List SPoly) : Option SPoly :=
+  match l.find? (·.nonneg) with
+  | some x => some x
+  | none =>
+    match l.find? (·.launch) with
+    | some x => some x
+    | none => l.head?
 
 /-- The upper bounds of `a` and `b` that are evidently upper bounds of both; without one, the coefficient-wise
-maximum of two bounds without subtracted terms; `none` when there are none. -/
+maximum of the positive parts of a bound of each (`upperPick`): a bound is at most its positive part, as the atoms are
+natural numbers, so `max(gid - 2, 0)` is at most `groups`; `none` when one of the lists is empty. -/
 def upperOfBoth (a b : List SPoly) : Option (List SPoly) :=
   let c := (a.filter fun x => b.any fun y => y.le x) ++ (b.filter fun y => a.any fun x => x.le y)
   if !c.isEmpty then some (cap c)
-  else match a.find? (·.nonneg), b.find? (·.nonneg) with
+  else match upperPick a, upperPick b with
     | some x, some y => some [⟨x.pos.cmax y.pos, ⟨[]⟩⟩]
     | _, _ => none
+
+/-- An upper bound `x` of `u` in the numbers of the launch and a literal upper bound `y` of `v`, neither evidently at least
+the other (`upperIf`). -/
+def upperIfPick (u v : List SPoly) : Option (SPoly × SPoly) :=
+  v.findSome? fun y =>
+    if y.lit?.isSome then (u.find? fun x => x.launch && !(y.le x) && !(x.le y)).map fun x => (x, y) else none
+
+/-- For a selection whose sides have no bound evidently of both and no bound without subtracted terms on one of them (where
+`upperOfBoth` has only the positive parts): the first bound `y` of the second side in the numbers of the launch and the
+first `x` of the first side, neither evidently at least the other (`upperIf`). The second side of a neighbour index
+that wraps is the far end of the axis, `select(0 < j, j - 1, ny - 1)`, which is at least the first when `ny` is the
+extent of the axis. -/
+def upperIfWrap (a b : List SPoly) : Option (SPoly × SPoly) :=
+  let c := (a.filter fun x => b.any fun y => y.le x) ++ (b.filter fun y => a.any fun x => x.le y)
+  if !c.isEmpty || ((a.find? (·.nonneg)).isSome && (b.find? (·.nonneg)).isSome) then none
+  else
+    match a.find? (·.launch), b.find? (·.launch) with
+    | some x, some y => if !(x.le y) && !(y.le x) then some (y, x) else none
+    | _, _ => none
+
+/-- **An upper bound of both under a condition of the launch**: an upper bound `x` of one list in the numbers of the launch
+and a literal upper bound `y` of the other (`upperIfPick`), with the condition `x - y ≥ 0`, under which `x` is at least
+both. The clamp of a neighbour index `select(j + 1 < ny, j + 1, 0)` is so at most `ny - 1`, when `ny ≥ 1`; no bound of
+both without a condition is as small (at `ny = 0` the clamp is `0`, above `ny - 1`, and a load at `i * ny + jn` may
+then be outside its buffer). Without a literal, the bound of the second side of a wrapping neighbour (`upperIfWrap`):
+`select(0 < j, j - 1, ny - 1) ≤ ny - 1` when `ny - 1 ≥ gdim1 - 2`. At most one such bound. -/
+def upperIf (a b : List SPoly) (s : St) : List SPoly × St :=
+  match upperIfPick a b with
+  | some (x, y) => ([x], s.need [x.sub y])
+  | none =>
+    match upperIfPick b a with
+    | some (y, x) => ([y], s.need [y.sub x])
+    | none =>
+      match upperIfWrap a b with
+      | some (y, x) => ([y], s.need [y.sub x])
+      | none => ([], s)
+
+/-- The upper bounds of both lists (`upperOfBoth`) with the one of `upperIf` and its condition. -/
+def upperOfBothIn (a b : List SPoly) (s : St) : Option (List SPoly) × St :=
+  match upperOfBoth a b with
+  | some h => let u := upperIf a b s; (some (cap (h ++ u.1)), u.2)
+  | none => (none, s)
 
 /-- The value times the literal `c`. A quotient bound by `c` itself is an upper bound of the product. -/
 def SV.scale (c : Int) (v : SV) : SV :=
@@ -624,8 +704,9 @@ def exprSV (cx : Cx) {Γ : List Ty} (ρ : AEnv) : {τ : Ty} → Expr S Γ τ →
     match ra.1.sv?, rb.1.sv? with
     | some x, some y =>
       let l := lowerOfBoth x.lo y.lo rb.2
-      match upperOfBoth x.hi y.hi with
-      | some h => (.int { lo := l.1, hi := h }, l.2)
+      let u := upperOfBothIn x.hi y.hi l.2
+      match u.1 with
+      | some h => (.int { lo := l.1, hi := h }, u.2)
       | none => (.none, rb.2)
     | _, _ => (.none, rb.2)
   | _, .select k a b, F, s =>
