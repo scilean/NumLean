@@ -10,7 +10,7 @@ import NumLean.Kernel.OfFnLemmas
 # `Tensor.ofFnK` against `Tensor.ofFn`
 
 `lake build ofFnKBench && taskset -c <core> .lake/build/bin/ofFnKBench` (`--text`: the host C of the kernels of
-`stage3K` and `diff14K`)
+every case, to compare two versions by their C where timings are noisy)
 
 Each case is one body written twice, `Tensor.ofFn fun j => …` and `Tensor.ofFnK fun j => …`, at `Float64`. The
 second is translated to a kernel by `compile_ofFn` and runs as compiled C (by the JIT at its first launch). For every case and
@@ -288,8 +288,12 @@ def row14 {p : Nat} (name size : String) (reps : Nat) (f k : Unit → Tensor (Fl
     {fixed2 (tf.toFloat / (max tk 1).toFloat)}× | {if ok then "yes" else "NO"} |"
   return ok
 
-/-- The host C of the kernels of `stage3K` and `diff14K` (`--text`). -/
-def texts : List (Lean.Name × Kernel) := kernels_of% stage3K ++ kernels_of% diff14K
+/-- The host C of the kernels of the cases (`--text`), to compare the C of two versions where timings are noisy. -/
+def texts : List (Lean.Name × Kernel) :=
+  kernels_of% scale2K ++ kernels_of% minorK ++ kernels_of% odeK ++ kernels_of% cellK ++ kernels_of% transposeK ++
+    kernels_of% sqDistsK ++ kernels_of% qTimesXK ++ kernels_of% nestedK ++ kernels_of% reprojK ++
+    kernels_of% rowSum3K ++ kernels_of% matVecK ++ kernels_of% crossK ++ kernels_of% stage3K ++
+    kernels_of% diff14K ++ kernels_of% reprojLK ++ kernels_of% gatherN
 
 def main (args : List String) : IO UInt32 := do
   if args == ["--text"] then

@@ -139,6 +139,45 @@ Consequences, accepted:
   as a fresh `ofFnK`; `ofFnK₂` 4.6–5.3 against 5.2–6.2 for two launches (12–16 % less); the 5-point `ofWindowK` 14.1–14.2
   against 13.6–14.2 for `ofFnK` with explicit neighbours (24–30 before the cases of `periodicIdx`).
 
+## The loops of a host launch: blocks, stores, conditional bounds
+
+* **The range of a launch on several axes** (`Codegen.rangeNest`, `Codegen/Range.lean`): a thread runs the flat indices
+  `[lo, hi)`. The blocks `F … L - 1` of the outermost axis that lie inside the range (one block is a product of the
+  inner extents) run in plain loops `0 … gd<a>`, with bounds that do not depend on the block; the parts before and after
+  (each less than a block, or the whole range when no block lies in it) run in the clamped nest
+  (`rangeNestClamped`), one copy for both ends. Before, every row recomputed its first and last index of the inner
+  axes, which on an inner axis of 3 cost as much as the body. The C of the group appears twice per copy under the flag.
+* **Direct stores** (`Cfg.fresh`, `Codegen/Lower.lean`): a store of several components computes all of them before the first is
+  stored (`bindLoads`), because the output may be the storage of an input that a later component reads (a launch in
+  place). When no output is the storage of an input this is not needed. The entry's phase 1 knows that: it has made every output exclusive
+  (`numlean_jit_finish`) and counted the aliases. With none, it sets the flag of the launch `all_in` to `2`
+  (`Codegen.flagOwn`), and the host code has a third copy of the group with the stores direct. The copy exists only when it
+  differs (`Codegen.ownCopy`: the store binds temporaries); a kernel whose components share every load
+  (`cross₃`) has none. The decision rests on what phase 1 found about the storages, not on a pattern of the kernel; no
+  `ArgRole` was added, so the device driver is unchanged. Rejected: a role of its own (the device driver matches on the roles
+  exhaustively), a comparison of pointers in the C (a view may start inside a storage).
+* **Bounds of clamped and wrapping neighbours** (`Machine/InBounds.lean`; proofs in `Internal/InBoundsValues.lean`):
+  * `upperOfBoth`: the positive parts of a bound of each side when neither bound is evidently the larger;
+  * `lowerIf`: a literal lower bound of `min` and `select` under a condition of the launch;
+  * `upperIf`: in a `select`, a bound of one side under the condition that it is at least a literal of the other, or the far end of the axis for a
+    wrapping neighbour.
+
+  Lanyon's Euler stage index `select(per == 1, (gid - 2 + 2n) % n, min(max(gid - 2, 0), n - 1))` and Maxwell's flat
+  neighbour `ez[i * ny + jn]`, `jn := select(j + 1 < ny, j + 1, 0)` (and `select(0 < j, j - 1, ny - 1 - (ny - 1) w)`)
+  now have conditions, so they run without bounds tests. The conditions are pinned in
+  `Tests/Kernel/Machine/InBounds.lean`, which also checks 4320 small launches against the brute-force semantics.
+* Measured (`Benchmarks/OfFnKBench.lean`, one thread, the base `142fc09b` against this, alternated three times on an idle
+  P-core pair, load 5–8 of 20, minimum of three). The rows split by whether their C changed (`--text`); the rows whose C is the same are
+  the control:
+  * `stage3` (inner axis 3): 0.82–0.84 from 1000 rows on;
+  * `gather X[obs.get i, j]` (inner axis 3): 0.80–0.85;
+  * `diff14`: 1.01–1.07, the direct stores gain nothing measurable at `R^⟦14⟧`;
+  * the other changed rows from 64 elements on: 0.86–1.07;
+  * the one-element launches: 1.08–1.22, against 0.84–1.14 for the control rows of one element.
+
+  `Benchmarks/EulerStageBenchmark.lean`, 64² and 512², at load 8–22, so indicative: K5's Euler and Heun stages take 0.70–0.92 of their base time; the short forms
+  take 0.51–0.61. The base launched four of them with bounds tests (the periodic neighbour); now none.
+
 ## Primitives with preconditions
 
 Motivation: computing the cell of a point, `cell = ⌊ξ⌋` with `ξ ∈ [0, B)`, with **one bare conversion** in the
