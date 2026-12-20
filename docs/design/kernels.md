@@ -165,7 +165,14 @@ Consequences, accepted:
   Lanyon's Euler stage index `select(per == 1, (gid - 2 + 2n) % n, min(max(gid - 2, 0), n - 1))` and Maxwell's flat
   neighbour `ez[i * ny + jn]`, `jn := select(j + 1 < ny, j + 1, 0)` (and `select(0 < j, j - 1, ny - 1 - (ny - 1) w)`)
   now have conditions, so they run without bounds tests. The conditions are pinned in
-  `Tests/Kernel/Machine/InBounds.lean`, which also checks 4320 small launches against the brute-force semantics.
+  `Tests/Kernel/Machine/InBounds.lean`, which also checks 5664 small launches against the brute-force semantics.
+* **A condition of the launch is never the only way in** (`Kernel.boundsWhen`): when the analysis took a bound under a
+  condition (`St.used`), it runs again with the sides of a selection exchanged (`St.flip`) and once without such bounds
+  (`St.cond`), and the conditions of the kernel are those under which one of the runs holds (`orAll`: the conditions
+  common to the runs, and the disjunctions of one other condition of each run). So a launch that fails the condition of one run keeps the
+  verdict of another. With the two runs of a selection, its bound is the maximum of its sides: `x[select(gid < p, gid,
+  p - 4)]` with `p = 4` over ten work items of ten scalars runs without bounds tests (one bound would be `groups`, one
+  too large). A kernel that takes no such bound is analysed once, with the conditions it had.
 * Measured (`Benchmarks/OfFnKBench.lean`, one thread, the base `142fc09b` against this, alternated three times on an idle
   P-core pair, load 5–8 of 20, minimum of three). The rows split by whether their C changed (`--text`); the rows whose C is the same are
   the control:

@@ -101,10 +101,11 @@ What the analysis does not follow gives no bounds:
 * an upper bound of `select(c, a, b)` or `max(a, b)` that is not evidently at least the other side's: of both only the
   positive part of a bound of each (`upperOfBoth`), and for a selection with a literal on the other side the bound
   itself, under a condition of the launch (`upperIf`: `select(j + 1 < ny, j + 1, 0) ≤ ny - 1` when `ny ≥ 1`); likewise
-  a lower bound of `min(a, b)` and of a selection (`lowerIf`: `min(max(j, 0), n - 1) ≥ 0` when `n ≥ 1`). Such a
-  condition is asked even when another bound would have been enough for the loads, so a launch that fails it runs
-  with bounds tests; the condition is asked even when another bound
-  would have been enough for the loads, so a launch that fails it (here `ny = 0`) runs with bounds tests;
+  a lower bound of `min(a, b)` and of a selection (`lowerIf`: `min(max(j, 0), n - 1) ≥ 0` when `n ≥ 1`). When such a
+  bound is taken, `Kernel.boundsWhen` also runs the analysis without these bounds and asks the conditions of either
+  (`orAll`), and once with the sides of a selection exchanged, so that a launch that fails the condition of one run
+  keeps the verdict of another: `x[select(gid < p, gid, p - 4)]` is in bounds when `max(groups - 1, p - 4)` is below the
+  size of `x`;
 * relations between two integers other than the ones above: a local enters a bound only as itself (not a local
   that may be negative, not a real relation between two locals that are both assigned in a loop), and at most
   three symbolic and three other bounds of a value are kept (`cap`);
@@ -219,6 +220,15 @@ def Cond.impliedBy (c d : Cond) : Bool :=
 structure St where
   ok : Bool := true
   conds : List Cond := []
+  /-- Whether the bounds under a condition of the launch are taken (`upperIfOn`, `lowerIfOn`). -/
+  cond : Bool := true
+  /-- Whether `upperIfOn` takes the bound of `upperIf` with the sides of the selection exchanged: a second run of the
+  analysis, in which the bound of a wrapping neighbour is the one of the first side (`Kernel.boundsWhen`). -/
+  flip : Bool := false
+  /-- Whether such a bound was taken and its condition asked (`Kernel.boundsWhen` then also runs the analysis with the
+  sides of a selection exchanged and without these bounds, so that a launch that fails one condition keeps the verdict
+  of another run). -/
+  used : Bool := false
 
 /-- The polynomials of a list without the ones that another polynomial of the list is evidently at least. -/
 def maxima (l : List SPoly) : List SPoly :=
@@ -232,6 +242,9 @@ def St.need (s : St) (alts : List SPoly) : St :=
   else
     let l := maxima (alts.filter (·.launch))
     if l.isEmpty then { s with ok := false } else { s with conds := .any l :: s.conds }
+
+/-- The state with the mark that a bound under a condition of the launch was taken (`St.used`). -/
+def St.mark (s : St) : St := { s with used := true }
 
 /-- Something had no bounds. -/
 def St.fail (s : St) : St := { s with ok := false }
@@ -259,13 +272,21 @@ def lowerIf (a b : List SPoly) (s : St) : List SPoly × St :=
     | some (y, x) => ([y], s.need [x.sub y])
     | none => ([], s)
 
+/-- `lowerIf` when the state takes bounds under a condition (`St.cond`), with the mark when it took one (`St.used`);
+nothing otherwise. -/
+def lowerIfOn (a b : List SPoly) (s : St) : List SPoly × St :=
+  if s.cond then
+    let u := lowerIf a b s
+    (u.1, if u.1.isEmpty then u.2 else u.2.mark)
+  else ([], s)
+
 /-- The lower bounds of `a` and `b` that are evidently lower bounds of both, with the one of `lowerIf` and its
 condition; without one evidently of both, `0`, with the conditions that both are non-negative. -/
 def lowerOfBoth (a b : List SPoly) (s : St) : List SPoly × St :=
   let c := (a.filter fun x => b.any fun y => x.le y) ++ (b.filter fun y => a.any fun x => y.le x)
   if c.isEmpty then ([SPoly.const 0], (s.need a).need b)
   else
-    let u := lowerIf a b s
+    let u := lowerIfOn a b s
     (cap (c ++ u.1), u.2)
 
 /-- The bound of a list that `upperOfBoth` takes when no bound is evidently one of both: one without subtracted terms,
@@ -324,10 +345,18 @@ def upperIf (a b : List SPoly) (s : St) : List SPoly × St :=
       | some (y, x) => ([y], s.need [y.sub x])
       | none => ([], s)
 
+/-- `upperIf` when the state takes bounds under a condition (`St.cond`), of the sides exchanged when `St.flip`, with the
+mark when it took one (`St.used`); nothing otherwise. -/
+def upperIfOn (a b : List SPoly) (s : St) : List SPoly × St :=
+  if s.cond then
+    let u := if s.flip then upperIf b a s else upperIf a b s
+    (u.1, if u.1.isEmpty then u.2 else u.2.mark)
+  else ([], s)
+
 /-- The upper bounds of both lists (`upperOfBoth`) with the one of `upperIf` and its condition. -/
 def upperOfBothIn (a b : List SPoly) (s : St) : Option (List SPoly) × St :=
   match upperOfBoth a b with
-  | some h => let u := upperIf a b s; (some (cap (h ++ u.1)), u.2)
+  | some h => let u := upperIfOn a b s; (some (cap (h ++ u.1)), u.2)
   | none => (none, s)
 
 /-- The value times the literal `c`. A quotient bound by `c` itself is an upper bound of the product. -/
@@ -867,6 +896,28 @@ only for one that is kept (in either direction of the list), so the kept ones im
 (`InBounds.Lemmas.prune_sound`). -/
 def prune (cs : List Cond) : List Cond := (pruneFwd (pruneFwd cs).reverse).reverse
 
+/-- A condition that holds when `c` or `d` holds: one of the alternatives of both when both are `.any` (without the ones
+that another is evidently at least, `maxima`), else `c` (which implies it). -/
+def Cond.or (c d : Cond) : Cond :=
+  match c, d with
+  | .any cs, .any ds => .any (maxima (cs ++ ds))
+  | _, _ => c
+
+/-- **Conditions that hold when all of `cs` or all of `ds` hold** (`InBounds.Lemmas.orConds_sound`): the ones of both, and
+`Cond.or` of every other one of `cs` with every other one of `ds` (`(A ∧ X) ∨ (A ∧ Y)` is `A ∧ (X ∨ Y)`, and a
+disjunction of conjunctions is the conjunction of the disjunctions of their pairs). -/
+def orConds (cs ds : List Cond) : List Cond :=
+  let cs' := cs.filter (· ∉ ds)
+  let ds' := ds.filter (· ∉ cs)
+  cs.filter (· ∈ ds) ++ cs'.flatMap fun c => ds'.map fun d => c.or d
+
+/-- Conditions that hold when all the conditions of one of the lists hold (`InBounds.Lemmas.orAll_sound`, for a list
+that is not empty). -/
+def orAll : List (List Cond) → List Cond
+  | [] => []
+  | [cs] => cs
+  | cs :: rest => orConds cs (orAll rest)
+
 end InBounds
 
 /-! ### What the conditions are for
@@ -958,17 +1009,30 @@ end Spec
 
 /-! ### The entry points: the conditions of a kernel and the test of a launch -/
 
+/-- The state after the analysis of the kernel (`InBounds.progSV`), with the bounds under a condition of the launch
+(`cond`, `InBounds.upperIfOn`, `InBounds.lowerIfOn`; of the sides of a selection exchanged when `flip`) or without them. -/
+def Kernel.boundsState (k : Kernel) (lz : Bool) (cond flip : Bool) : InBounds.St :=
+  -- the local indices of a work item along the axes of its group: its first private variables
+  let lranges : InBounds.AEnv := (List.range k.groupAxes.length).map fun j =>
+    some { lo := [InBounds.SPoly.const 0], hi := [InBounds.SPoly.const ((k.groupAxes.getD j 1 : Nat) - 1)] }
+  (InBounds.progSV k.sharedSizes k.groupSize lz k.body [] lranges { cond := cond, flip := flip }).2
+
 /-- **The conditions on the numbers of a launch under which every load of the kernel is inside its buffer and
 every store inside its output or its shared array**, found once per kernel; `none` when some load or store has no
 bounds (the launch keeps its tests). With `lz := true` the loads are the ones performed by code that evaluates
 `select`, `&&` and `||` lazily (`Prog.GuardedLoadsInBounds`); with `lz := false` every load of the semantics
-(`Prog.LoadsInBounds`). -/
+(`Prog.LoadsInBounds`). When the analysis took a bound under a condition of the launch (`InBounds.St.used`), the
+conditions are those under which one of three runs holds (`InBounds.orAll`): that one, the one with the sides of a
+selection exchanged (`InBounds.St.flip`: the bound of `select(c, a, b)` is the one of `a` under `a ≥ b`, or the one of
+`b` under `b ≥ a`, their maximum), and the one without such bounds; a kernel that took none has the conditions of one
+run. -/
 def Kernel.boundsWhen (k : Kernel) (lz : Bool := false) : Option (List InBounds.Cond) :=
-  -- the local indices of a work item along the axes of its group: its first private variables
-  let lranges : InBounds.AEnv := (List.range k.groupAxes.length).map fun j =>
-    some { lo := [InBounds.SPoly.const 0], hi := [InBounds.SPoly.const ((k.groupAxes.getD j 1 : Nat) - 1)] }
-  let s := (InBounds.progSV k.sharedSizes k.groupSize lz k.body [] lranges {}).2
-  if s.ok then some (InBounds.prune s.conds.reverse) else none
+  let s := k.boundsState lz true false
+  if s.used then
+    -- a bound under a condition was taken: the launch is in bounds when the conditions of one of the runs hold
+    let runs := [s, k.boundsState lz true true, k.boundsState lz false false].filter (·.ok)
+    if runs.isEmpty then none else some (InBounds.prune (InBounds.orAll (runs.map fun r => InBounds.prune r.conds.reverse)))
+  else if s.ok then some (InBounds.prune s.conds.reverse) else none
 
 section Atoms
 

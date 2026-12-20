@@ -744,30 +744,54 @@ def nextColumn : ElemKernel .real := kernel% (ny : int) [ez] : real @[i < _nx, j
 #guard conds clampMinMax.toKernel true = some
   ["p0 ≥ 0", "1 ≤ p0", "(3 + 3 groups ≤ size0 or 3 p0 ≤ size0)", "groups ≤ osize0"]
 #guard conds clampSel.toKernel true = some ["p1 ≥ 0", "p0 ≥ 0", "2 ≤ 2 p0", "1 ≤ p0", "3 p0 ≤ size0", "groups ≤ osize0"]
--- `jn ≤ ny - 1` when `ny ≥ 1`: the flat index is below `gaxis0_2 ny`
+-- `jn ≤ ny - 1` when `ny ≥ 1`: the flat index is below `gaxis0_2 ny`; or, without that bound, `jn ≤ gdim1`
 #guard conds nextColumn.toKernel true = some
-  ["p0 ≥ 0", "1 ≤ p0", "(1 + gdim1 + gaxis0_2 p0 ≤ size0 + p0 or gaxis0_2 p0 ≤ size0)", "groups ≤ osize0"]
+  ["p0 ≥ 0", "(1 + gdim1 + gaxis0_2 p0 ≤ size0 + p0 or gaxis0_2 p0 ≤ size0)", "groups ≤ osize0",
+    "(1 ≤ p0 or 1 + gdim1 + gaxis0_2 p0 ≤ size0 + p0)"]
 
 /-- The previous column, wrapping to `ny - 1` (to `0` on a wall, `w = 1`), on a flat buffer (Maxwell's `exK`). -/
 def prevColumn : ElemKernel .real := kernel% (ny w : int) [bz] : real @[i < _nx, j < _ny] =>
   let jp := select(0 < j, j - 1, ny - 1 - (ny - 1) * w)
   return bz[i * ny + jp]
 
--- `jp ≤ ny - 1` when `ny - 1 ≥ gdim1 - 2` (`upperIfWrap`), `jp ≥ 0` when `(ny - 1)(1 - w) ≥ 0`
+-- `jp ≥ 0` when `(ny - 1)(1 - w) ≥ 0`; `jp ≤ ny - 1` when `ny - 1 ≥ gdim1 - 2` (`upperIfWrap`), or `jp ≤ gdim1 - 2` when
+-- `gdim1 - 2 ≥ ny - 1` (the run with the sides exchanged, `St.flip`), or the positive parts (the run without either)
 #guard conds prevColumn.toKernel true = some
-  ["p0 ≥ 0", "p1 ≥ 0", "1 ≤ p0", "1 + p0 p1 ≤ p0 + p1", "gdim1 ≤ 1 + p0", "gaxis0_2 p0 ≤ size0", "groups ≤ osize0"]
+  ["p0 ≥ 0", "p1 ≥ 0", "1 ≤ p0", "1 + p0 p1 ≤ p0 + p1", "groups ≤ osize0",
+    "(gdim1 ≤ 1 + p0 or 1 + p0 ≤ gdim1 or 1 + gdim1 + gaxis0_2 p0 ≤ size0)",
+    "(gdim1 ≤ 1 + p0 or gdim1 + gaxis0_2 p0 ≤ 1 + size0 + p0)", "(gaxis0_2 p0 ≤ size0 or 1 + p0 ≤ gdim1)",
+    "(gaxis0_2 p0 ≤ size0 or gdim1 + gaxis0_2 p0 ≤ 1 + size0 + p0)"]
 
 /-- `prevColumn` on a grid `nx × my` with the parameters `ny`, `w` and a buffer of `se` scalars. -/
 def prevColumnL (nx my : Nat) (ny w : Int) (se : Nat) : Bool × Bool :=
   (prevColumn.toKernel.inBounds (R := Float32) (ny, w, ()) (rbuf se, ()) [nx, my] [nx * my] [] (lz := true),
     brute prevColumn.toKernel (R := Float32) (ny, w, ()) (rbuf se, ()) [nx, my] [nx * my] (lz := true))
 
--- 2240 launches: the test accepts only launches in bounds, 946 of them
+-- 2240 launches: the test accepts only launches in bounds, 1036 of them
 #guard let l := (List.range 4).flatMap fun nx => (List.range 4).flatMap fun my => (ints (-1) 5).flatMap fun ny =>
     (ints 0 2).flatMap fun w => (List.range 14).map fun se => prevColumnL nx my ny w se
-  l.length = 2240 && sound l && accepted l = 946
+  l.length = 2240 && sound l && accepted l = 1036
 #guard prevColumnL 3 4 4 1 12 = (true, true)
 #guard prevColumnL 3 4 4 0 12 = (true, true)
+
+/-- A selection between the work item and a parameter, `x[select(gid < p, gid, p - 4)]`: its index is at most
+`max(groups - 1, p - 4)`, which no single bound of the analysis is; one run takes `p - 4` under `p - 4 ≥ groups - 1`,
+the run with the sides exchanged `groups - 1` under the converse (`Kernel.boundsWhen`). -/
+def selParam : ElemKernel .real := kernel% (p : int) [x] : real => return x[select(gid < p, gid, p - 4)]
+
+/-- `selParam` over `g` work items with the parameter `p` and a buffer of `sx` scalars. -/
+def selParamL (g : Nat) (p : Int) (sx : Nat) : Bool × Bool :=
+  (selParam.toKernel.inBounds (R := Float32) (p, ()) (rbuf sx, ()) [g] [g] [] (lz := true),
+    brute selParam.toKernel (R := Float32) (p, ()) (rbuf sx, ()) [g] [g] (lz := true))
+
+-- in bounds with `p = 4`, ten work items and ten scalars (the bound `groups` of the positive parts is one too large)
+#guard selParamL 10 4 10 = (true, true)
+#guard selParamL 10 10 10 = (true, true)
+-- `p - 4` is past the end, but the guard never selects it: the analysis does not use the guard (kernels.md, "Open")
+#guard selParamL 10 15 10 = (false, true)
+-- 1344 launches: the test accepts only launches in bounds, 424 of them
+#guard let l := (List.range 8).flatMap fun g => (ints (-2) 14).flatMap fun p => (List.range 12).map fun sx => selParamL g p sx
+  l.length = 1344 && sound l && accepted l = 424
 
 /-- `clampSel` over `g` cells with the parameters `n`, `per`, a buffer of `su` scalars and an output of `so` elements. -/
 def clampSelL (g : Nat) (n per : Int) (su so : Nat) : Bool × Bool :=
@@ -786,9 +810,9 @@ def clampAll (_ : Unit) : List (Bool × Bool) × List (Bool × Bool) :=
     (List.range 4).flatMap fun nx => (List.range 4).flatMap fun my => (ints (-1) 5).flatMap fun ny =>
       (List.range 14).map fun se => nextColumnL nx my ny se)
 
--- 960 and 1120 launches, with negative parameters among them: the test accepts only launches in bounds, 340 and 538
+-- 960 and 1120 launches, with negative parameters among them: the test accepts only launches in bounds, 340 and 722
 #guard let (a, b) := clampAll (); a.length = 960 && b.length = 1120 && sound a && sound b && accepted a = 340 &&
-  accepted b = 538
+  accepted b = 722
 #guard clampSelL 6 6 0 18 6 = (true, true)
 #guard clampSelL 6 6 1 18 6 = (true, true)
 #guard clampSelL 6 6 1 17 6 = (false, false)
