@@ -583,6 +583,13 @@ partial def compileIdx (t : Lean.Expr) : CM IdxRep := do
     return .leaf fun ec => do
       let (ir, pf) ← a ec
       return (ir, hint pf (← evalEq ec sc.ρ ir (← idxEnc t)))
+  -- a branch whose condition is closed: the branch it takes
+  if let some t' ← decideIte? t then
+    let a ← linearize (← compileIdx t')
+    let sc ← scope
+    return .leaf fun ec => do
+      let (ir, pf) ← a ec
+      return (ir, hint pf (← evalEq ec sc.ρ ir (← idxEnc t)))
   if t.isAppOfArity ``ite 5 || t.isAppOfArity ``dite 5 then
     let dep := t.isAppOfArity ``dite 5
     let args := t.getAppArgs

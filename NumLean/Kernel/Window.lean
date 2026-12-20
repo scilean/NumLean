@@ -14,9 +14,9 @@ the periodic neighbour `(i + di - r, j + dj - r)` (`Tensor.Lemmas.getElem_ofWind
 periodic grid). `i` and `j` are passed to `f` for masks. It is `Tensor.ofFnK` of that body, so `compile_ofFn` translates it
 where `ofWindowK` is called and `f` is known.
 
-A neighbour is `Tensor.periodicIdx i d r`, the position `(i + d + (n - r % n)) % n`: one remainder by the length of the
-axis per neighbour, which the bounds analysis bounds by that length (no test of bounds in the launch). The edges are not
-peeled from the interior: every entry computes the remainders.
+A neighbour is `Tensor.periodicIdx i d r`: `i` on the axes where the offset is `0`, else one remainder by the length of
+the axis, which the bounds analysis bounds by that length (no test of bounds in the launch). The edges are not peeled
+from the interior: every entry computes the remainders.
 -/
 
 @[expose] public section
@@ -25,9 +25,13 @@ namespace NumLean.Tensor
 
 open NumLean.KernelLang
 
-/-- **The periodic neighbour `i + d - r`** on an axis of length `n`: `(i + d + (n - r % n)) % n`. -/
+/-- **The periodic neighbour `i + d - r`** on an axis of length `n`: `i` itself when `d = r`, else one remainder,
+`(i + (n - (r - d) % n)) % n` before `i` and `(i + (d - r)) % n` after it. In a window `d` and `r` are literals, so
+`compile_ofFn` decides the cases where it translates the kernel. -/
 @[inline] def periodicIdx {n : Nat} [NeZero n] (i : Fin n) (d r : Nat) : Fin n :=
-  ⟨(i.val + d + (n - r % n)) % n, Nat.mod_lt _ (Nat.pos_of_neZero n)⟩
+  if d = r then i
+  else if d < r then ⟨(i.val + (n - (r - d) % n)) % n, Nat.mod_lt _ (Nat.pos_of_neZero n)⟩
+  else ⟨(i.val + (d - r)) % n, Nat.mod_lt _ (Nat.pos_of_neZero n)⟩
 
 variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] [HasDefaultFlatRepr R Rs]
   [ArrayType Rs R]

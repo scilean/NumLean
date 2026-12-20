@@ -100,6 +100,42 @@ Consequences, accepted:
 * **A `let` of a pair** of scalars or small tensors (or pairs of these) is two locals, one per component
   (`pairLet?`, the same term up to `zeta`, the eta law of `Prod` and its projections): each component is computed once,
   and a small tensor in a pair can be read (`Tests/Kernel/OfFn/PairLet.lean`). A `let` of another type is substituted.
+* **What the caller knows is decided where the kernel is translated**: a closed natural number that reduces to a literal is
+  a literal (`n / 2` at a literal `n`), not a parameter; a branch whose condition is closed (in a number, a scalar or an
+  index) is the branch it takes, which is how `Tensor.periodicIdx` has no remainder on an axis of offset `0`; a `Bool` of the
+  caller is a parameter `0`/`1` compared with `1` (`Lemmas.boolOfNat`). `!`, `&&`, `||` and `decide` of a condition are
+  translated as `¬ ∧ ∨` (`Tests/Kernel/OfFn/FrontEnd.lean`).
+* **A component of a branch of pairs** (`(if c then (a, b) else (a', b')).1`) is the branch of the components (`apply_ite`,
+  `apply_dite`, nested projections too): the form of a function with several outputs.
+* **A kernel over a function argument**: `(c : ∀ u : R^[n], OfFnKernel R (body law u) := by compile_ofFn)` in a definition
+  whose structure argument `law` is known at its call site: `compile_ofFn` introduces the binders of the goal, so the kernel
+  is translated where the caller writes `rhs burgers` and is one kernel for every `u`. A kernel is not specialized at a
+  `law` that only the caller's caller knows (Lanyon's `@[kernel_specialize]`, not done: the auto-parameter is the route).
+* **Complex functions in maps**: `RCOps.cexp` is `exp re · cos im`, `exp re · sin im` (`ComplexPairMapArith.re_cexp`,
+  `im_cexp`, `rfl` at the float scalars), the formula of the Lean code at `Complex64` and `Complex32`, so the kernel has its
+  bits. The other functions of `RCOps` are refused with a message: their formulas need `sinh`, `cosh`, `atan2` or the sign
+  of a zero, which the IR has not (see "Open").
+
+## The forms of a launch: updates, several outputs, windows
+
+* **`Tensor.updateK u f`** (`Kernel/Map.lean`) is `ofFn fun j => f j u[j]` launched by `compile_map`: the read of `u` at
+  the work item is the own element, so the launch stores into the storage of `u` when nothing else holds it
+  (`OfFnKernel.OwnBuf`), else into a fresh tensor; `f` may read `u` at other entries, then the launch is fresh. A read
+  at the work item of a launch with several axes is translated `gid` (not `gaxis 0 · n + gaxis 1`), which
+  `Body.ownLoads` takes as the own element. Measured: the update in place costs what a fresh `ofFnK` costs (a freed buffer
+  of the same size is reused by the allocator); it saves the memory of a second field.
+* **`Tensor.ofFnK₂ f`, `ofFnK₃ f`** (`Kernel/OfFnSplit.lean`): `f : J → R × R` (`× R`) is the kernel of
+  `fun j => vec₂ (f j)`, a small tensor of 2 (3) scalars, launched once by `ElemKernel.runSplit`, which stores each
+  component in a tensor of its own; laws `ofFnK₂_eq`, `ofFnK₃_eq` (the `ofFn`s of the components). Components that are
+  small tensors or complex scalars are not offered.
+* **`Tensor.ofWindowK r us f`** (`Kernel/Window.lean`): a periodic stencil of radius `r` over `Fin nx × Fin ny` of the
+  tensors `us : Fin k → R^[nx, ny]`; `f i j w` reads `w c di dj`, the entry of `us c` at `(i + di - r, j + dj - r)`
+  (`getElem_ofWindowK`, in the arithmetic of `Fin`). It is `ofFnK` of that body; a neighbour is `periodicIdx`, one
+  remainder per shifted axis (none on an axis of offset `0`: its cases are decided where the kernel is translated). The
+  edges are not peeled.
+* Measured (one thread, `Float64`, 1000² and 2000², a scratch executable, load 6–9 of 20 cores): `updateK` 3.4–3.6 ns per entry
+  as a fresh `ofFnK`; `ofFnK₂` 4.6–5.3 against 5.2–6.2 for two launches (12–16 % less); the 5-point `ofWindowK` 14.1–14.2
+  against 13.6–14.2 for `ofFnK` with explicit neighbours (24–30 before the cases of `periodicIdx`).
 
 ## Primitives with preconditions
 
@@ -357,6 +393,10 @@ by `Tests/Kernel/Host/Fallbacks.lean`).
   that is slow for long inputs; a reduction by lanes of a user's function has no operation (`(x.map f).sum` is one, with a
   tensor between the two launches).
 * **The device**: the fused complex matrix-vector product (`docs/performance/device.md`, "Open").
+* **The front end of `ofFnK`**: `RCOps.csin`, `ccos`, `cpow`, `clog`, `csqrt`, `ctan`, `csinh`, `ccosh`, `ctanh` in maps (the
+  primitives `sinh`, `cosh`, `atan2`, `copysign` first); several outputs that are small tensors or complex, and
+  `updateK` of several fields (`runSplitInPlace` exists, no front end); peeling the edges of `ofWindowK`; a `Tensor.ofFn` over
+  a product index is 2.3× the raw loop (over `Fin n` it is at the raw loop: `Benchmarks/FinIndexBench.lean`, D).
 * **`compile_ofFn`**: the rest of the fixed cost (the run-time test whose bounds are known by typing, the zero fill);
   the direct launch for kernels with buffers of integers; small tensors at non-literal indices, ranks above 2,
   small-tensor `let`s inside loop bodies, vector loads; other leaf index types (`Idx`, `FinHTuple`); reverse mode.

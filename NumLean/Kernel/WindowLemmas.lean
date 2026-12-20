@@ -24,10 +24,21 @@ open NumLean.KernelLang
 /-- **The periodic neighbour is `i + d - r` in `Fin n`.** -/
 theorem periodicIdx_eq {n : Nat} [NeZero n] (i : Fin n) (d r : Nat) :
     periodicIdx i d r = i + Fin.ofNat n d - Fin.ofNat n r := by
-  apply Fin.ext
-  simp only [periodicIdx, Fin.sub_def, Fin.add_def, Fin.ofNat, Fin.val_mk]
-  rw [Nat.add_comm (n - r % n), Nat.mod_add_mod]
-  exact Nat.ModEq.add_right _ (Nat.ModEq.add_left _ (Nat.mod_modEq d n).symm)
+  have hadd (a b : Nat) : Fin.ofNat n (a + b) = Fin.ofNat n a + Fin.ofNat n b :=
+    Fin.ext (by simp [Fin.ofNat, Fin.add_def, Nat.add_mod])
+  unfold periodicIdx
+  split_ifs with h₁ h₂
+  · subst h₁; simp
+  · obtain ⟨k, rfl⟩ : ∃ k, r = d + k := ⟨r - d, by omega⟩
+    have e : (⟨(i.val + (n - (d + k - d) % n)) % n, Nat.mod_lt _ (Nat.pos_of_neZero n)⟩ : Fin n) = i - Fin.ofNat n k :=
+      Fin.ext (by simp [Fin.sub_def, Fin.ofNat, Nat.add_comm])
+    rw [e, hadd]
+    abel
+  · obtain ⟨k, rfl⟩ : ∃ k, d = r + k := ⟨d - r, by omega⟩
+    have e : (⟨(i.val + (r + k - r)) % n, Nat.mod_lt _ (Nat.pos_of_neZero n)⟩ : Fin n) = i + Fin.ofNat n k :=
+      Fin.ext (by simp [Fin.add_def, Fin.ofNat])
+    rw [e, hadd]
+    abel
 
 variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] [HasDefaultFlatRepr R Rs]
   [ArrayType Rs R] [KernelOps R]
