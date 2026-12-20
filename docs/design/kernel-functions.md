@@ -123,7 +123,11 @@ procedure `facesK` (both face states), and the flux, the wave speed and the face
 keeps K5's operations by `F[1 + a] := F[1 + a] + p`). The kernels are 59 lines against 153; with the fragments
 and functions they share, 129 against 189. The same bits on the host at `Float64` (1D 5 and 1000 cells, 2D 5 × 6
 and 48 × 40, periodic and outflow), and `eulerShortK_triple`: the value of `eulerShortK` is that of K5's
-`eulerMinmodK` (`eulerCellOf`), by `vcgen`.
+`eulerMinmodK` (`eulerCellOf`), by `vcgen`. The run time (`Benchmarks/EulerStageBenchmark.lean`, 2D Euler and Heun,
+`64²`, `512²`, `1024²`, both boundaries, 1 thread, load 16–20 on 20 cores on 2026-12-20): 400–760 ns per cell for
+both forms, with the order of the two changing from row to row (at `1024²` Euler 568 against 583 ns outflow, 642
+against 632 periodic): the computed component along an axis given as a literal at the call costs nothing that this
+load can show.
 
 ## Open
 

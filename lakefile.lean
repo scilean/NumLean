@@ -199,6 +199,10 @@ lean_exe elemSplitBenchmark where
   root := `Benchmarks.ElemSplitBenchmark
   supportInterpreter := true
 
+lean_exe eulerStageBenchmark where
+  root := `Benchmarks.EulerStageBenchmark
+  supportInterpreter := true
+
 lean_exe gemmBatchConjBenchmark where
   root := `Benchmarks.GemmBatchConjBenchmark
   supportInterpreter := true
