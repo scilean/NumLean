@@ -492,7 +492,8 @@ def expandKernelFn (stx : Syntax) : KM Syntax :=
       argBs := argBs.push (← `(bracketedBinder| ($x : NumLean.KernelLang.Ty.denote $R $ty)))
     -- an argument or a static binder named `R` or `Rt` would shadow the model in the statement (or be shadowed by
     -- it): then no `spec_apply` (`simp only [f.spec]` or `rw` with `rfl` does the same)
-    let isModelName (n : Name) : Bool := n == `R || n == `Rt || n == `Rs
+    -- the names of the model of `spec_apply`: `R`, `Rt`, and `Rs` at `RealModelOps`
+    let isModelName (n : Name) : Bool := n == `R || n == `Rt || (atModel && n == `Rs)
     let staticNamesModel := bs.any fun b =>
       (b.raw.find? fun s => s.isIdent && isModelName s.getId.eraseMacroScopes).isSome
     if args.any (fun (x, _) => isModelName x.getId) || bufArgs.any (fun (u, _) => isModelName u.getId) ||
@@ -581,11 +582,13 @@ partial def Elab.tyList? (ts : Lean.Expr) : MetaM (Option (Array Lean.Expr)) := 
   return none
 
 /-- What `Elab.fnTable` finds: the functions and primitives (`KInfo.fns`), their declarations (`KInfo.fnDecls`)
-and the kernel procedures (`KInfo.procs`). -/
+and the kernel procedures (`KInfo.procs`), and the calls of procedures specified at a model (`KProcM`), which only
+another such procedure may make. -/
 structure Elab.FnTable where
   fns : Array (Name × Bool × Elab.MTy × Term) := #[]
   decls : Array (Name × Name) := #[]
   procs : Array (Name × Nat × Array Elab.MTy × Term) := #[]
+  modelCalls : Array Ident := #[]
 
 open Lean.Elab Lean.Elab.Term Lean.Meta in
 /-- The functions that the kernel notation of `stx` calls and that are Lean values in scope: for `f : Prim args
@@ -600,7 +603,8 @@ def Elab.fnTable (stx : Syntax) : TermElabM Elab.FnTable := do
       if Elab.builtinNames.contains fn then continue
     -- the name as written, then in the library namespace
     let lib : Ident := mkIdentFrom f (`NumLean.KernelLang.KFun ++ f.getId)
-    let look (g : Ident) : TermElabM (Option (Sum (Bool × Elab.MTy) (Nat × Array Elab.MTy) × Option Name)) := do
+    let look (g : Ident) :
+        TermElabM (Option (Sum (Bool × Elab.MTy) (Nat × Array Elab.MTy × Bool) × Option Name)) := do
       try
         -- a lookup only: it must leave no information for the editor (the name as written may be another Lean
         -- function, such as NumLean's `transpose`, and go-to-definition would lead there)
@@ -617,7 +621,7 @@ def Elab.fnTable (stx : Syntax) : TermElabM Elab.FnTable := do
             for r in rets do
               let some k ← Elab.tyKind r | return none
               ks := ks.push k
-            return some (.inr (bufs.size, ks), decl)
+            return some (.inr (bufs.size, ks, !t.getAppFn.isConstOf ``NumLean.KernelLang.KProc), decl)
           let isPrim := t.getAppFn.isConstOf ``NumLean.KernelLang.Prim
           if !(isPrim || t.getAppFn.isConstOf ``NumLean.KernelLang.KFun) then return none
           let some kind ← Elab.tyKind t.getAppArgs[1]! | return none
@@ -630,7 +634,9 @@ def Elab.fnTable (stx : Syntax) : TermElabM Elab.FnTable := do
     if let some ((what, decl?), callee) := r then
       match what with
       | .inl (isPrim, k) => out := { out with fns := out.fns.push (f.getId, isPrim, k, callee) }
-      | .inr (nb, ks) => out := { out with procs := out.procs.push (f.getId, nb, ks, callee) }
+      | .inr (nb, ks, atModel) =>
+        out := { out with procs := out.procs.push (f.getId, nb, ks, callee) }
+        if atModel then out := { out with modelCalls := out.modelCalls.push f }
       if let some decl := decl? then out := { out with decls := out.decls.push (f.getId, decl) }
   return out
 

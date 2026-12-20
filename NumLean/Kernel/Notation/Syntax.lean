@@ -298,7 +298,8 @@ syntax kfnField := ident " := "
 /-- The buffer arguments of a kernel function: `[u, v : real[3]]` (reals unless a type is given). -/
 syntax kfnBufs := "[" kbuf,* "]"
 /-- A static parameter of a kernel function: `{n : Nat}` or an instance `[NeZero n]`; a bracket that reads as a
-list of buffers (`[u]`, `[u, v : int]`) is the buffer arguments. -/
+list of buffers (`[u]`, `[u, v : int]`) is the buffer arguments. So an instance of a class without arguments,
+`[Foo]`, reads as a buffer `Foo`: write it `[_ : Foo]` or `[inst : Foo]`. -/
 syntax kfnStatic := ("{" ident+ " : " term "}") <|> (notFollowedBy(atomic(kfnBufs)) "[" term "]")
 /-- The result type of a kernel function: one type, or a tuple `(real[m], real[m])` of several results. -/
 syntax kfnRet := kty <|> ("(" kty ", " kty,+ ")")
@@ -318,6 +319,13 @@ the body of a kernel with that header. `splice% loads(m, v)` in a sequence of st
 `n` and `u` replaced by the names `m` and `v` (of a local or a parameter, and of a buffer); the locals that the
 fragment declares are in scope after it, under their names. A fragment may splice another. Errors in the spliced
 statements are reported at the `splice%`.
+
+The names are replaced without hygiene, so a name given at the splice may not be a local of the fragment (a name it
+binds that is not in its header): with `kernel_frag addOne (x : real) => let t := 1.0; let r := x + t`,
+`splice% addOne(t)` is refused ("'t' is a local of the fragment 'addOne'"), as the fragment's `t` would take the
+place of the caller's. A header name that the fragment binds is a result: the name given for it names the result.
+The check is of a kernel body (`gid`, the parameters and buffers of the header): a fragment for a `kernel_fn` that
+uses what only a kernel has is accepted here and refused at its splice.
 -/
 
 /-- A fragment of kernel statements (the section on fragments). -/

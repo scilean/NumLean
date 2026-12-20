@@ -99,6 +99,26 @@ kernel_fn normK (a b : real) : real where
   let (b, e) := pairK(u, gid / 2)
   return vec(s, d, a[2] + normK(b[0], e[2]))
 
+-- The calls as the editor prints them: one result `let x := f(…)`, several `let (x, y) := f(…)`.
+/--
+info: NumLean.Tests.KernelLang.NotationProcs.stageK.body_eq :
+  stageK.body =
+    kbody%
+      let x₀ := gid
+      let x₁ := cell3K(b₀, x₀)
+      let x₂ := x₁
+      let x₃ := x₂[0]
+      let x₄ := x₂[1]
+      let (x₅, x₆) := sumDiffK(x₃, x₄)
+      let x₇ := gid / 2
+      let (x₈, x₉) := pairK(b₀, x₇)
+      let x₁₀ := x₈[0]
+      let x₁₁ := x₉[2]
+      let x₁₂ := normK(x₁₀, x₁₁)
+      return vec(x₅, x₆, x₂[2] + x₁₂)
+-/
+#guard_msgs in #check stageK.body_eq
+
 /-- The same kernel written out. -/
 def stageLongK : ElemKernel (.vec 3) := kernel% (n : int) [u] : real[3] =>
   let a := vec(u[3 * gid], u[3 * gid + 1], u[3 * gid + 2])

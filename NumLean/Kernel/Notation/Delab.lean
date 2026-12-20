@@ -299,7 +299,9 @@ partial def varListItems (e : Lean.Expr) : Array Lean.Expr :=
 (declared by the `d` declarations around it): `f`, its arguments and the number of results, when the destinations
 are those locals in order and no argument reads them (then their initial values are never read). -/
 def procInit? (sc' : Scope) (d : Nat) (call : Lean.Expr) : MetaM (Option (TSyntax `kexpr)) := do
-  let (``KProc.impl, #[_, _, _, f, _, _, bs, xs, ds]) := call.getAppFnArgs | return none
+  -- a `KProc` or a `KProcM` (`Kernel/ModelProc.lean`, above this file: by its name); the same arguments
+  let (fnName, #[_, _, _, f, _, _, bs, xs, ds]) := call.getAppFnArgs | return none
+  unless fnName == ``KProc.impl || fnName == `NumLean.KernelLang.KProcM.impl do return none
   let ds := varListItems ds
   unless ds.size == d && (ds.zipIdx.all fun (v, j) => varIdx? v == some (d - 1 - j)) do return none
   let xs := varListItems xs

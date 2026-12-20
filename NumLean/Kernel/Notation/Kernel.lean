@@ -40,6 +40,12 @@ open Lean.Elab Lean.Elab.Command in
   -- the functions are looked up under the static parameters: one may be a function argument, `{p : KFun …}`
   let bs ← liftMacroM (Elab.staticBinders stx[3].getArgs)
   let tbl ← runTermElabM fun _ => Term.elabBinders bs fun _ => Elab.fnTable stx
+  -- a procedure specified at a model is called only by another one: the `correct` of a `KFun` or a `KProc` holds
+  -- at every `ROps`, where the callee says nothing
+  if stx[8].isNone then
+    if let some (f : Ident) := tbl.modelCalls[0]? then
+      throwErrorAt f m!"'{f.getId}' is specified at 'RealModelOps': only a kernel or a 'kernel_fn … at \
+        RealModelOps' may call it"
   let (cmd, info) ← liftMacroM ((expandKernelFn stx).run { fns := tbl.fns, fnDecls := tbl.decls, procs := tbl.procs })
   elabCommand cmd
   -- the names of functions and core operations in the implementation refer to their definitions (the variables

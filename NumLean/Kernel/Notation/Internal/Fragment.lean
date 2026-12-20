@@ -51,6 +51,30 @@ partial def substIdents (m : NameMap Syntax) (ref : Syntax) : Syntax → Syntax
   | .node _ k args => .node .none k (args.map (substIdents m ref))
   | .missing => .missing
 
+/-- The atoms that open a form binding names: the statements `let`, `let mut`, `let (…)` and the loops, and the
+expressions `sum%`, `vec%`, `mat%`. -/
+def binderHeads : List String := ["let", "for", "for%", "sum%", "vec%", "mat%"]
+
+/-- The names that `s` binds: the identifiers among the children of a form of `binderHeads` (also in a list of
+names, `(i, j)`), except the one after `in`, which is the array a loop runs over (`for (i, x) in A[e]`). -/
+partial def boundNames (s : Syntax) : Array Name := Id.run do
+  let mut out : Array Name := #[]
+  if let .node _ _ args := s then
+    if let some (Syntax.atom _ v) := args[0]? then
+      if binderHeads.contains v then
+        let mut afterIn := false
+        for a in args do
+          match a with
+          | .ident _ _ n _ => unless afterIn do out := out.push n
+          | .node _ k xs =>
+            if k == nullKind then
+              for x in xs do
+                if let .ident _ _ n _ := x then out := out.push n
+          | _ => pure ()
+          afterIn := match a with | .atom _ "in" => true | _ => false
+    for a in args do out := out ++ boundNames a
+  return out
+
 /-- `stx` with every `splice% f(a, …)` in a sequence of statements replaced by the statements of the fragment `f`
 (module documentation), also in the spliced statements. -/
 partial def spliceAll (stx : Syntax) : Term.TermElabM Syntax := do
@@ -67,6 +91,12 @@ partial def spliceAll (stx : Syntax) : Term.TermElabM Syntax := do
         unless as.size == frag.names.size do
           throwErrorAt it m!"the fragment '{f.getId}' takes {frag.names.size} name(s) ({frag.names.toList}), \
             this gives {as.size}"
+        -- a name given for the header must not be a local of the fragment: the fragment's own `let t` would take
+        -- the place of the caller's `t` (the names are replaced without hygiene)
+        let locals := (boundNames (← spliceAll frag.body)).filter (!frag.names.contains ·)
+        for a in as do
+          if locals.contains a.getId then
+            throwErrorAt a m!"'{a.getId}' is a local of the fragment '{f.getId}': give it another name"
         let sub : NameMap Syntax := (frag.names.zip as).foldl (fun m (x, a) => m.insert x a.raw) {}
         let body ← spliceAll (substIdents sub it frag.body)
         out := out ++ seqItems ⟨body⟩

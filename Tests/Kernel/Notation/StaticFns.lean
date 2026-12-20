@@ -19,7 +19,8 @@ public meta import Tests.Kernel.Util
   `speedOfK` is a family of kernel functions, proved once for every `p` (from `p.correct`); `speedPK` is its
   instance at `pressK`, a Lean application; `speedK` a kernel that calls it.
 * A kernel built under a binder `(p : KFun …)` calls `p` directly (`speedKOf`); `speedKOf pressK` is a kernel.
-* `run` (the group `KernelLang.NotationStaticFns.run`): on the host at `Float64`, `momK` at the axes 0 and 1 against
+* `run` (the group `KernelLang.NotationStaticFns.run`): on the host at `Float64`, `momAtK` at axes in and out of
+  range (given at the launch) against the component or zero, and `momK` at the axes 0 and 1 against
   the components written out, and `speedK`, `speedKOf pressK` against the kernel written out, 1000 cells.
 -/
 
@@ -88,6 +89,22 @@ def momsK : ElemKernel (.vec 2) := kernel% [u] : real[2] =>
 def momsLongK : ElemKernel (.vec 2) := kernel% [u] : real[2] =>
   return vec(u[4 * gid + 1], u[4 * gid + 2])
 
+/-- The momentum along an axis given at the launch (not a literal in the C): `U[1 + a]` for every `a`, zero
+outside `[0, 4)`. -/
+def momAtK : ElemKernel .real := kernel% (a : int) [u] =>
+  let U := vec(u[4 * gid], u[4 * gid + 1], u[4 * gid + 2], u[4 * gid + 3])
+  return momK(U, a)
+
+/-- `momAtK` at the axis `a` on the host at `Float64`, against `vcomp`: the component `1 + a`, or `0.0` outside
+`[0, 4)` (the entries that differ). -/
+def mismatchesAt (n : Nat) (a : Int) : Nat :=
+  let xs : Array Float64 := Array.ofFn fun i : Fin (4 * n) => 1.0 + Util.g64 17 i.val
+  let ins : Ins Float64 [Ty.real] := (v64 xs, ())
+  let got := (momAtK.runFlat (a, ()) ins [n]).data.toArray
+  let want : Array Float64 := Array.ofFn fun i : Fin n =>
+    if 0 ≤ 1 + a ∧ 1 + a < 4 then xs[4 * i.val + (1 + a).toNat]! else 0.0
+  mism64 got want
+
 /-- **The value of `speedK` in every model**, by `vcgen`: through `speedPK`, the instance, to `pressK`. -/
 @[kernel_body] def speedK' : ElemKernel .real := kernel% [u] =>
   let U := vec(u[3 * gid], u[3 * gid + 1], u[3 * gid + 2])
@@ -120,6 +137,10 @@ def run : IO Unit := do
   for n in [1, 7, 1000] do
     let m := mismatches n
     check (m == 0) s!"NotationStaticFns: n = {n}: {m} entries differ from the kernels written out"
+  -- the axis in range and out of it on both sides (the data are in `[1, 4001]`: a zero is the out-of-range value)
+  for a in [-3, -2, -1, 0, 1, 2, 3, 5, 100] do
+    let m := mismatchesAt 7 a
+    check (m == 0) s!"NotationStaticFns: momAtK at the axis {a}: {m} entries differ from the component or 0"
 
 #eval run
 

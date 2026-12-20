@@ -89,6 +89,51 @@ example : ElemKernel .real := kernel% [u] =>
   splice% nope(u)
   return 0.0
 
+/-- Adds one through a local `t` of its own. -/
+kernel_frag addOne (x : real) =>
+  let t := 1.0
+  let r := x + t
+
+/-- A loop variable and a summation index are locals of a fragment too. -/
+kernel_frag sumTo (x : real) [v] =>
+  let mut acc := x
+  for i in [0:3] do
+    acc := acc + v[i]
+  let s := sum% k in [0:3], v[k]
+
+-- the caller's `t` would be the fragment's: refused (it computed `1.0 + 1.0`)
+/-- error: 't' is a local of the fragment 'addOne': give it another name -/
+#guard_msgs in
+example : ElemKernel .real := kernel% [u] =>
+  let t := u[gid]
+  splice% addOne(t)
+  return r
+
+/-- error: 'i' is a local of the fragment 'sumTo': give it another name -/
+#guard_msgs in
+example : ElemKernel .real := kernel% [u] =>
+  let i := u[gid]
+  splice% sumTo(i, u)
+  return acc + s
+
+/-- error: 'k' is a local of the fragment 'sumTo': give it another name -/
+#guard_msgs in
+example : ElemKernel .real := kernel% [u] =>
+  let k := u[gid]
+  splice% sumTo(k, u)
+  return acc + s
+
+/-- With another name it is the intended kernel. -/
+example : (kernel% [u] =>
+      let w := u[gid]
+      splice% addOne(w)
+      return r : ElemKernel .real).body =
+    (kernel% [u] =>
+      let w := u[gid]
+      let t := 1.0
+      let r := w + t
+      return r : ElemKernel .real).body := rfl
+
 /-- error: the fragment 'cellAt3' takes 2 name(s) ([j, u]), this gives 1 -/
 #guard_msgs in
 example : ElemKernel .real := kernel% [u] =>

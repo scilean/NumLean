@@ -66,7 +66,15 @@ expression), and the replacement is of every occurrence of a header name, so a h
 names a result at the splice: `kernel_frag nbrs5 (n per q qm2 qm1 q0 qp1 qp2 : int) => let qm2 := …` gives
 `splice% nbrs5(nx, per, i, xm2, xm1, x0, xp1, xp2)`. A fragment may splice another. The fragment is kept as syntax
 in an environment extension under a marker constant (found as a constant, through namespaces and `open`); the
-spliced code is reported at the splice, a substituted name at its own place. Rejected: a kernel function with several results for the same purpose (the
+spliced code is reported at the splice, a substituted name at its own place.
+
+The replacement has no hygiene, so a name given at the splice may not be a local of the fragment (a name it binds
+in a `let`, `let mut`, `let (…)`, a loop or a `sum%`/`vec%`/`mat%`, and that is not in its header): with
+`kernel_frag addOne (x : real) => let t := 1.0; let r := x + t`, `let t := u[gid]; splice% addOne(t)` would compute
+`1.0 + 1.0`, the fragment's `t` taking the place of the caller's, and is refused ("'t' is a local of the fragment
+'addOne': give it another name"). Rejected: renaming the fragment's locals hygienically, as its locals are in scope
+after it under their names. A fragment is checked as a kernel body: one meant for a `kernel_fn` that uses what only
+a kernel has (`gid`) is accepted at `kernel_frag` and refused at its splice, where the error is reported. Rejected: a kernel function with several results for the same purpose (the
 loads are calls then, and a proof sees a specification per fragment, which is the point of `KProc`; a fragment is
 for sharing text, not for abstraction).
 
@@ -89,7 +97,9 @@ parameter of `KProc` (the instances of a rule would be projections of a metavari
 does not solve) and an instance `SmallTensorOps` from `RealModelOps` alone (the model already has one, and the
 specification would still need the model). `kernel_fn f … at RealModelOps where` declares one (always a
 `KProcM`, its results a tuple as for a `KProc`); a kernel and another `KProcM` call it as a `KProc`, a `KFun` or a
-`KProc` cannot (their proofs hold at every `ROps`). At a model the numerals of a function over the model are casts
+`KProc` cannot (their proofs hold at every `ROps`): such a call is refused at the call (`'f' is specified at
+'RealModelOps': only a kernel or a 'kernel_fn … at RealModelOps' may call it`), not left to an unprovable
+`correct`. Its calls print as those of a `KProc`, `let x := f(…)`. At a model the numerals of a function over the model are casts
 (`((1 : ℕ) : R)`), so a proof of `correct` uses the model's laws `RealModelOps.natCast_one`, `natCast_zero`
 (`Tests/Kernel/Notation/ModelSpecs.lean`: a copy of Lanyon's `pressure` and `soundSpeed` as specifications, the
 value of a kernel by `vcgen` at every model). The names of the expansion are `mkCIdent`s, as `KProcM` and

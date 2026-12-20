@@ -73,6 +73,30 @@ kernel_fn soundSpeedMK (γ : real) (U : real[3]) : real at RealModelOps where
   let U := vec(u[3 * gid], u[3 * gid + 1], u[3 * gid + 2])
   return soundSpeedMK(γ, U)
 
+-- A call of a procedure at a model, as the editor prints it.
+/--
+info: NumLean.Tests.KernelLang.NotationModelSpecs.speedK.body_eq :
+  speedK.body =
+    kbody%
+      let x₀ := vec(b₀[3 * gid], b₀[3 * gid + 1], b₀[3 * gid + 2])
+      let x₁ := p₀
+      let x₂ := x₀
+      let x₃ := soundSpeedMK(x₁, x₂)
+      return x₃
+-/
+#guard_msgs in #check speedK.body_eq
+
+-- a `KFun` cannot call a procedure at a model (its `correct` holds at every `ROps`, where `soundSpeedMK` says
+-- nothing): refused at the call
+/-- error: 'soundSpeedMK' is specified at 'RealModelOps': only a kernel or a 'kernel_fn … at RealModelOps' may call it -/
+#guard_msgs in
+kernel_fn speedNotModelK (γ : real) (U : real[3]) : real where
+  spec := γ
+  impl := return soundSpeedMK(γ, U)
+  correct := by
+    intro R _ Rt _ S Γ c ρ xs d
+    sorry
+
 /-- The same, written out. -/
 def speedLongK : ElemKernel .real := kernel% (γ : real) [u] =>
   let U := vec(u[3 * gid], u[3 * gid + 1], u[3 * gid + 2])
