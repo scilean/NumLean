@@ -135,11 +135,10 @@ otherwise (`|x| ≥ 2⁶³`, `±∞`, NaN) the model. -/
 Trusted run-time code: the compiled code is `floorIntNative`, which for `|x| < 2⁶³` is C `floor` (exact) and the
 conversion of an integral value of magnitude at most `2⁶³` to a 64-bit integer (exact: `-2⁶³` and every integral float
 above it and below `2⁶³` is an `int64_t`), so it is the model's `⌊x⌋`; the other inputs run the model
-(`floorIntModel`, the same body). `Tests/Scalar/ExactFloor.lean` compares the two on the boundaries and on random
+(`floorIntModel`, which `floorInt` is by definition). `Tests/Scalar/ExactFloor.lean` compares the two on the boundaries and on random
 values. -/
 @[implemented_by floorIntNative]
-def floorInt (x : _root_.Float32) : Int :=
-  IEEEBinary.ofUnpacked₁ unpack id Float.Model.UnpackedFloat.floorInt x
+def floorInt (x : _root_.Float32) : Int := floorIntModel x
 
 end NumLean.Float32
 
