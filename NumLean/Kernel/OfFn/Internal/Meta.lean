@@ -240,7 +240,7 @@ def unsupported {α : Type} (what : String) (e : Lean.Expr) : CM α :=
     `if`/`dite`, `+ - * /`, unary `-`, `x ^ n` (a literal `n : Nat`), \
     `ROps.exp`/`log`/`sqrt`/`sin`/`cos`/`tanh`/`abs`/`min`/`max`, `RCOps.cexp`, numeric literals, \
     reads `x[t]` of captured tensors of scalars, and on indices `Fin.val`, `Fin.succ`, `Fin.castSucc`, \
-    `Fin.mk`, pairs and their projections, natural numbers with `+ - * / %`, comparisons, `¬ ∧ ∨`, \
+    `Fin.mk`, pairs and their projections (of a branch of pairs too), natural numbers with `+ - * / %`, comparisons, `¬ ∧ ∨`, \
     folds `Fin.foldl`, small tensors of literal shapes; closed subterms are computed by the caller. Other \
     definitions are unfolded."
 
@@ -432,6 +432,30 @@ partial def reduceProjMk (e : Lean.Expr) : Lean.Expr :=
       reduceProjMk (if e.isAppOfArity ``Prod.fst 3 then p.appFn!.appArg! else p.appArg!)
     else e
   else e
+
+/-- A component of a branch of pairs, `(if c then a else b).1`: the branch of the components, `if c then a.1 else b.1`, with
+the equality (`apply_ite`, `apply_dite`). -/
+partial def projIte? (e : Lean.Expr) : MetaM (Option (Lean.Expr × Lean.Expr)) := do
+  let some (fn, p) := (match e.consumeMData with
+    | .proj ``Prod 0 a => some (``Prod.fst, a)
+    | .proj ``Prod 1 a => some (``Prod.snd, a)
+    | e => if e.isAppOfArity ``Prod.fst 3 then some (``Prod.fst, e.appArg!)
+      else if e.isAppOfArity ``Prod.snd 3 then some (``Prod.snd, e.appArg!) else none) | return none
+  let p := p.consumeMData
+  let isIte := p.isAppOfArity ``ite 5
+  unless isIte || p.isAppOfArity ``dite 5 do
+    -- a component of a component, `(if c then a else b).2.1`: the inner one first
+    let some (p', hp) ← projIte? p | return none
+    let e₁ ← mkAppM fn #[p']
+    let h₁ ← mkCongrArg (← withLocalDeclD `p (← inferType p) fun x => do mkLambdaFVars #[x] (← mkAppM fn #[x])) hp
+    let some (e₂, h₂) ← projIte? e₁ | return none
+    return some (e₂, ← mkEqTrans h₁ h₂)
+  let args := p.getAppArgs
+  let f ← withLocalDeclD `p args[0]! fun x => do mkLambdaFVars #[x] (← mkAppM fn #[x])
+  let h ← mkAppOptM (if isIte then ``apply_ite else ``apply_dite)
+    #[none, none, some f, some args[1]!, some args[2]!, some args[3]!, some args[4]!]
+  let some (_, _, rhs) := (← inferType h).eq? | return none
+  return some (← Core.betaReduce rhs, h)
 
 mutual
 
@@ -989,6 +1013,12 @@ partial def compileReal (e : Lean.Expr) : CM Emit := do
       return (ir, ← rflEval ec sc.ρ ir e)
   -- a closed scalar is a parameter
   if ← isClosed e then return ← addParam e tyReal
+  -- a component of a branch of pairs is the branch of the components
+  if let some (e', h) ← projIte? e then
+    let ee ← compileReal e'
+    return fun ec => do
+      let (ir, pf) ← ee ec
+      return (ir, ← mkEqTrans pf (← mkEqSymm h))
   let bin (lem op : Name) : CM Emit := do
     node lem (irRBin op) [← compileReal e.appFn!.appArg!, ← compileReal e.appArg!]
   let un (lem op : Name) : CM Emit := do node lem (irRUn op) [← compileReal e.appArg!]

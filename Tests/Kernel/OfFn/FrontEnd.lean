@@ -106,6 +106,26 @@ example {nx ny : Nat} [NeZero ny] (a : R) (ez bx : R^[nx, ny]) (i : Fin nx × Fi
     (yeeBx a ez bx)[i] = bx[i] - a * (ez[(i.1, nextP i.2)] - ez[i]) := by
   simp [yeeBx]
 
+/-! ### Several outputs -/
+
+/-- Two outputs of one launch (Lanyon K2, `ofFnK₂`): the half steps of `Ey` and `Hz` on a periodic row. -/
+def yeePair {n : Nat} [NeZero n] (a : R) (e h : R^[n]) : R^[n] × R^[n] :=
+  Tensor.ofFnK₂ fun i => (e[i] - a * (h[i] - h[nextP i]), h[i] + a * e[i])
+
+/-- Three outputs (`ofFnK₃`), with a branch shared by them. -/
+def tripleOut {n : Nat} (x : R^[n]) : R^[n] × R^[n] × R^[n] :=
+  Tensor.ofFnK₃ fun i => let v := x[i]; if v < 0 then (-v, v * v, 1) else (v, v + v, 0)
+
+/-! ### A periodic stencil -/
+
+/-- The five-point Laplacian of a periodic grid (`ofWindowK`, Lanyon K3), of radius 1. -/
+def lap5 {nx ny : Nat} [NeZero nx] [NeZero ny] (u : R^[nx, ny]) : R^[nx, ny] :=
+  Tensor.ofWindowK 1 (fun _ : Fin 1 => u) fun _ _ w =>
+    w 0 0 1 + w 0 2 1 + w 0 1 0 + w 0 1 2 - 4 * w 0 1 1
+
+/-- The previous periodic position. -/
+def prevP {n : Nat} [NeZero n] (j : Fin n) : Fin n := ⟨(j.val + n - 1) % n, Nat.mod_lt _ (Nat.pos_of_neZero n)⟩
+
 /-! ### The values, at `Float64` and `Float32` -/
 
 def xs64 (n : Nat) : Float^[n] := Tensor.ofFn fun i =>
@@ -134,6 +154,12 @@ def cases {R Rs : Type} [RealModelOps R Rs] (same : {n : Nat} → R^[n] → R^[n
    ("bParam false", same (bParam false x) x),
    ("cMul", same (cMul x) (Tensor.ofFn fun i => if i.val < 12 then x[i] else 0)),
    ("cConst", same (cConst x) (Tensor.ofFn fun i => if i.val < 3 then x[i] else 0)),
+   ("yeePair", let p := yeePair 0.5 x y
+      same p.1 (Tensor.ofFn fun i => x[i] - 0.5 * (y[i] - y[nextP i])) && same p.2 (Tensor.ofFn fun i => y[i] + 0.5 * x[i])),
+   ("tripleOut", let p := tripleOut x
+      same p.1 (Tensor.ofFn fun i => if x[i] < 0 then -x[i] else x[i]) &&
+      same p.2.1 (Tensor.ofFn fun i => if x[i] < 0 then x[i] * x[i] else x[i] + x[i]) &&
+      same p.2.2 (Tensor.ofFn fun i => if x[i] < 0 then 1 else 0)),
    ("smoothU", same (smoothU x) (Tensor.ofFn fun i => x[i] + x[nextP i])),
    ("rhsBurgers", same (rhsBurgers x) (Tensor.ofFn (rhsBody burgers x))),
    ("rhsLinear", same (rhsLinear (ROps.sqrt 2) x) (Tensor.ofFn (rhsBody ⟨fun v => ROps.sqrt 2 * v⟩ x)))]
@@ -183,7 +209,7 @@ def vec64 (n s : Nat) : Float^[n] := Tensor.ofFn fun i => (i.val + s).toFloat
   ptrAddrUnsafe (f x).data == a
 
 /-- One size of `runInPlace`. -/
-unsafe def inPlaceAt (m n : Nat) [NeZero n] : IO Unit := do
+unsafe def inPlaceAt (m n : Nat) [NeZero m] [NeZero n] : IO Unit := do
   let ez := mat64 m n 3
   -- data of its own for each launch: the compiler shares equal expressions, and a shared tensor is held
   unless keepsStorage (yee64 ez) (mat64 m n 11) do
@@ -193,18 +219,23 @@ unsafe def inPlaceAt (m n : Nat) [NeZero n] : IO Unit := do
   let bx := mat64 m n 5
   let ref : Float^[m, n] := Tensor.ofFn fun ij => bx[ij] - 0.25 * (ez[(ij.1, nextP ij.2)] - ez[ij])
   let out := yee64 ez bx
+  let lap := lap5 ez
+  let lapRef : Float^[m, n] := Tensor.ofFn fun ij =>
+    ez[(prevP ij.1, ij.2)] + ez[(nextP ij.1, ij.2)] + ez[(ij.1, prevP ij.2)] + ez[(ij.1, nextP ij.2)] - 4 * ez[ij]
+  unless (List.finRange m).all (fun i => (List.finRange n).all fun j => lap[(i, j)].toBits == lapRef[(i, j)].toBits) do
+    throw (IO.userError s!"ofFn front end: the values of the periodic stencil at {m} x {n}")
   unless (List.finRange m).all (fun i => (List.finRange n).all fun j => out[(i, j)].toBits == ref[(i, j)].toBits) do
     throw (IO.userError s!"ofFn front end: the values of updateK at {m} x {n}")
 
 /-- **In place**: `yeeBx` (and a 1D update) keeps the storage of `bx` that nothing else holds, at sizes below and above the floor of the maps;
 its values are those of `Tensor.ofFn`. -/
 public unsafe def runInPlace : IO Unit := do
-  for (m, n) in [(3, 4), (64, 63), (400, 399)] do
+  for (m, n) in [(2, 4), (63, 63), (399, 399)] do
     -- sizes that the compiler does not know: a tensor of constants is held by the program
     let m := m + (← IO.rand 0 0)
     let n := n + (← IO.rand 0 0)
-    inPlaceAt m (n + 1)
-  IO.println "ofFn front end: updateK keeps the storage, with the bits of Tensor.ofFn"
+    inPlaceAt (m + 1) (n + 1)
+  IO.println "ofFn front end: updateK keeps the storage; updateK and ofWindowK have the bits of Tensor.ofFn"
 
 /-- **The group**: every case, bit for bit. -/
 def run : IO Unit := do

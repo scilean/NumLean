@@ -202,7 +202,7 @@ error: could not synthesize default value for parameter 'c' using tactics
 ---
 error: compile_ofFn: unsupported scalar term
   g x[i]
-The body of the function may use: `let`, `if`/`dite`, `+ - * /`, unary `-`, `x ^ n` (a literal `n : Nat`), `ROps.exp`/`log`/`sqrt`/`sin`/`cos`/`tanh`/`abs`/`min`/`max`, `RCOps.cexp`, numeric literals, reads `x[t]` of captured tensors of scalars, and on indices `Fin.val`, `Fin.succ`, `Fin.castSucc`, `Fin.mk`, pairs and their projections, natural numbers with `+ - * / %`, comparisons, `¬ ∧ ∨`, folds `Fin.foldl`, small tensors of literal shapes; closed subterms are computed by the caller. Other definitions are unfolded.
+The body of the function may use: `let`, `if`/`dite`, `+ - * /`, unary `-`, `x ^ n` (a literal `n : Nat`), `ROps.exp`/`log`/`sqrt`/`sin`/`cos`/`tanh`/`abs`/`min`/`max`, `RCOps.cexp`, numeric literals, reads `x[t]` of captured tensors of scalars, and on indices `Fin.val`, `Fin.succ`, `Fin.castSucc`, `Fin.mk`, pairs and their projections (of a branch of pairs too), natural numbers with `+ - * / %`, comparisons, `¬ ∧ ∨`, folds `Fin.foldl`, small tensors of literal shapes; closed subterms are computed by the caller. Other definitions are unfolded.
 -/
 #guard_msgs (error) in
 example {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]

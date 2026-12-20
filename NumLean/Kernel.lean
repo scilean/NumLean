@@ -25,6 +25,8 @@ public import NumLean.Kernel.OfFn.Internal.Lookup
 public import NumLean.Kernel.OfFn.Internal.Meta
 public import NumLean.Kernel.OfFn.Internal.Rules
 public import NumLean.Kernel.OfFnLemmas
+public import NumLean.Kernel.OfFnSplit
+public import NumLean.Kernel.OfFnSplitLemmas
 public import NumLean.Kernel.Ops
 public import NumLean.Kernel.Relation
 public import NumLean.Kernel.Ring
@@ -32,6 +34,8 @@ public import NumLean.Kernel.Run
 public import NumLean.Kernel.Softmax
 public import NumLean.Kernel.SoftmaxLemmas
 public import NumLean.Kernel.TuningFiles
+public import NumLean.Kernel.Window
+public import NumLean.Kernel.WindowLemmas
 
 /-!
 # Kernel: expressions and programs that a backend runs as one kernel
