@@ -40,6 +40,7 @@ iteration).
   `Fin` loops, `Idx64` loops, raw.
 * D, `Tensor.ofFn` over the product index `Fin m × Fin n` (the decode `fromFin k = (k / n, k % n)`
   in `Nat`), `2 · A[i, j]`: against a raw push loop.
+* D1, `Tensor.ofFn` over `Fin n`, `2 · x[i]`: against the same raw push loop.
 * E, 2D write `B[i, j] := 2 · A[i, j]` by `setElem` in `Fin` loops and `Idx64` loops, against a raw
   `uset` loop.
 
@@ -225,6 +226,10 @@ def C_raw (N K d : Nat) (p c : FloatArray) : Float :=
 def D_ofFn (m n : Nat) (A : Float64^[m, n]) : Float64^[m, n] :=
   Tensor.ofFn fun ij : Fin m × Fin n => A[ij.1, ij.2] * 2
 
+/-- `Tensor.ofFn` over `Fin n` (SciLeanAMR gap 10): the entry `2 · x[i]`, against the same raw push loop. -/
+def D_ofFn1 (n : Nat) (x : Float64^[n]) : Float64^[n] :=
+  Tensor.ofFn fun i : Fin n => x[i] * 2
+
 def D_raw (len : Nat) (a : FloatArray) : FloatArray :=
   ufold len.toUSize (fun k out => out.push (ugetD a k * 2)) 0 (FloatArray.emptyWithCapacity len)
 
@@ -317,6 +322,12 @@ def main (args : List String) : IO Unit := do
   let rr := A_raw (m * k) ar
   IO.println (row "D `ofFn` over `Fin m × Fin n`, raw push" (m * k) tr tr rr rr)
   IO.println (row "D `ofFn` over `Fin m × Fin n`" (m * k) t1 tr (sumMat a1) rr)
+  let x1 := vecOf (m * k)
+  let (t2, a2) ← timeIt reps fun _ => D_ofFn1 (m * k) x1
+  let (tr1, ar1) ← timeIt reps fun _ => D_raw (m * k) Ar
+  let rr1 := A_raw (m * k) ar1
+  IO.println (row "D `ofFn` over `Fin n`, raw push" (m * k) tr1 tr1 rr1 rr1)
+  IO.println (row "D `ofFn` over `Fin n`" (m * k) t2 tr1 (A_fin (m * k) a2) rr1)
   -- E
   let B0 := matOf m k 3
   let Br := rawOf (m * k) 3
