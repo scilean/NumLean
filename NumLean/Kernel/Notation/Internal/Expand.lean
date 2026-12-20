@@ -694,6 +694,17 @@ def Elab.wname (n : Name) : Ident := mkIdent (`KernelLang ++ n)
 /-- Whether a statement list has a `syncgroup`, at any depth. -/
 def Elab.hasSync (stx : Syntax) : Bool := (stx.find? (·.isOfKind ``ksync)).isSome
 
+/-- Whether the statement `s` of a work-group program ends a step: a `syncgroup`, or a loop of the group or an `if%`
+that holds one (these end the step before them, and their body is steps of its own). `Elab.elabW` and
+`Elab.copyShared` find the steps by it. -/
+def Elab.endsStep (s : TSyntax `kstmt) : Bool :=
+  match s with
+  | `(kstmt| syncgroup) => true
+  | `(kstmt| for $_:ident in [$_ : $_] do $body) => Elab.hasSync body
+  | `(kstmt| for% $_:ident in [$_:num : $_] do $body) => Elab.hasSync body
+  | `(kstmt| if% $_ then $t $[else $e?]?) => Elab.hasSync t || (e?.map (Elab.hasSync ·)).getD false
+  | _ => false
+
 /-! ### Steps that read a shared array they store to
 
 In a step every work item reads the shared arrays as they were when the step began (`Prog.step`); the generated
@@ -776,13 +787,7 @@ and the loads of the step reading the copy. The steps are found as `Elab.elabW` 
 copied are added to the state. -/
 partial def Elab.copyShared (shared : Array (Name × Term)) (ss : List (TSyntax `kstmt)) :
     StateT (Array Name) MacroM (List (TSyntax `kstmt)) := do
-  let isEnd (s : TSyntax `kstmt) : Bool :=
-    match s with
-    | `(kstmt| syncgroup) => true
-    | `(kstmt| for $_:ident in [$_ : $_] do $body) => Elab.hasSync body
-    | `(kstmt| for% $_:ident in [$_:num : $_] do $body) => Elab.hasSync body
-    | `(kstmt| if% $_ then $t $[else $e?]?) => Elab.hasSync t || (e?.map (Elab.hasSync ·)).getD false
-    | _ => false
+  let isEnd := Elab.endsStep
   let inner (b : TSyntax ``kseq) : StateT (Array Name) MacroM (TSyntax ``kseq) := do
     let ss' := (← Elab.copyShared shared (Elab.seqItems b).toList).toArray
     `(kseq| $[$ss']*)
@@ -869,13 +874,7 @@ where
   /-- One step: the statements up to the next `syncgroup` or loop of the group. Its declarations become private
   variables, declared before the step (so that they live on after it) and assigned where they are written. -/
   step (sc usc : Scope) (ss : List (TSyntax `kstmt)) : KM Term := do
-    let isEnd (s : TSyntax `kstmt) : Bool :=
-      match s with
-      | `(kstmt| syncgroup) => true
-      | `(kstmt| for $_:ident in [$_ : $_] do $body) => hasSync body
-      | `(kstmt| for% $_:ident in [$_:num : $_] do $body) => hasSync body
-      | `(kstmt| if% $_ then $t $[else $e?]?) => hasSync t || (e?.map (hasSync ·)).getD false
-      | _ => false
+    let isEnd := Elab.endsStep
     let seg := ss.takeWhile (!isEnd ·)
     let rest := ss.dropWhile (!isEnd ·)
     let letOf (s : TSyntax `kstmt) : Option (Ident × Option (TSyntax `kty) × TSyntax `kexpr × Bool) :=
