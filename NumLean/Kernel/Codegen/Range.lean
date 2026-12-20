@@ -69,9 +69,11 @@ once for all of them, also when it is short; the part of the range before `hk_F`
 each, or the whole range when no block lies in it) runs in the clamped loops (`Codegen.rangeNestClamped`), one copy of
 them for both parts. `hk_F` is `lo / hk_B` rounded up (`0` without a division when `lo = 0`), `hk_L` is `hi / hk_B`
 rounded down (`gd0` without a division when `hi` is the number of groups, as for a launch on one thread); the divisor
-is not `0`, because the whole runs only for `lo < hi`. Every group of the range runs once, in the order of the grid:
-the part `lo, …, hk_F hk_B - 1` (`hk_p = 0`), then the blocks, then `hk_L hk_B, …, hi - 1` (`hk_p = 1`) when
-`hk_F < hk_L`; the range itself otherwise (the part `hk_p = 0`, and an empty one). -/
+is not `0`, because the whole runs only for `lo < hi`. Every group of the range runs once: the parts
+`lo, …, hk_F hk_B - 1` (`hk_p = 0`) and `hk_L hk_B, …, hi - 1` (`hk_p = 1`), then the blocks, when `hk_F < hk_L`; the
+range itself otherwise (the part `hk_p = 0`, an empty one, and no block). Not in the order of the grid: the groups of a
+launch may run in any order (`Host.Jit.launchWith`), and the blocks after both ends were the faster in the quiet
+rounds on `stage3` (`docs/design/kernels.md`). -/
 def Codegen.rangeNest (r : Nat) (lo hi : C.Expr) (group : C.Stmt) : C.Stmt :=
   let v (n : String) : C.Expr := .var n .int
   let const (n : String) (e : C.Expr) : C.Stmt := .decl true .priv .int n [] (.expr e)
@@ -83,15 +85,13 @@ def Codegen.rangeNest (r : Nat) (lo hi : C.Expr) (group : C.Stmt) : C.Stmt :=
   let inner := (List.range (r - 1)).foldr
     (fun a body => .loop .int s!"g{a + 1}" (C.Expr.int 0) (gdim (a + 1)) 1 body) (.seq gidDecl group)
   let plain := C.Stmt.loop .int "g0" (v "hk_F") (v "hk_L") 1 inner
-  -- the two ends: `hk_p = 0` the part before the blocks, `hk_p = 1` the one after them
   let p := v "hk_p"
-  -- the part before the blocks (`hk_p = 0`), the blocks, the part after them (`hk_p = 1`)
+  -- the two ends: `hk_p = 0` the part before the blocks, `hk_p = 1` the one after them
   let ends := C.Stmt.loop .int "hk_p" (C.Expr.int 0) (C.Expr.int 2) 1
     (.block (C.Stmt.seqOf
       [const "hk_rl" (.cond (.bin .eq p (C.Expr.int 0)) lo (v "hk_T")),
        const "hk_rh" (.cond (.bin .eq p (C.Expr.int 0)) (v "hk_H") hi),
-       rangeNestClamped r (v "hk_rl") (v "hk_rh") group,
-       .ite (.bin .eq p (C.Expr.int 0)) plain .skip]))
+       rangeNestClamped r (v "hk_rl") (v "hk_rh") group]))
   let zero := C.Expr.int 0
   .ite (.bin .lt lo hi) (C.Stmt.seqOf
     [const "hk_B" s0,
@@ -100,7 +100,7 @@ def Codegen.rangeNest (r : Nat) (lo hi : C.Expr) (group : C.Stmt) : C.Stmt :=
      const "hk_L" (.cond (.bin .eq hi (.bin .mul (gdim 0) (v "hk_B"))) (gdim 0) (.bin .div hi (v "hk_B"))),
      const "hk_H" (.cond full (.bin .mul (v "hk_F") (v "hk_B")) hi),
      const "hk_T" (.cond full (.bin .mul (v "hk_L") (v "hk_B")) hi),
-     ends]) .skip
+     ends, plain]) .skip
 
 /-- **The groups `hk_lo, …, hk_hi - 1` of a launch, as `Kernel.lowerHost` runs them**: the body of a range of a
 launch on the host (`Host.bodyText`). The same code of a

@@ -145,7 +145,8 @@ Consequences, accepted:
   `[lo, hi)`. The blocks `F … L - 1` of the outermost axis that lie inside the range (one block is a product of the
   inner extents) run in plain loops `0 … gd<a>`, with bounds that do not depend on the block; the parts before and after
   (each less than a block, or the whole range when no block lies in it) run in the clamped nest
-  (`rangeNestClamped`), one copy for both ends; the order is the grid's (head, blocks, tail). A whole range, as on one
+  (`rangeNestClamped`), one copy for both ends, then the blocks (not the grid's order: the groups may run in any order; head, blocks,
+  tail measured slower on `stage3` in the one quiet round of the second review, 0.93–1.06 of the base). A whole range, as on one
   thread, computes `F` and `L` without a division. Before, every row recomputed its first and last index of the inner
   axes, which on an inner axis of 3 cost as much as the body. The C of the group appears twice in each copy without
   bounds tests; the copy with them, the slow path, keeps the clamped nest alone.
@@ -178,7 +179,8 @@ Consequences, accepted:
 * Measured (`Benchmarks/OfFnKBench.lean`, one thread, the base `142fc09b` against this, alternated three times on an idle
   P-core pair, load 5–8 of 20, minimum of three). The rows split by whether their C changed (`--text`); the rows whose C is the same are
   the control:
-  * `stage3` (inner axis 3): 0.82–0.84 from 1000 rows on;
+  * `stage3` (inner axis 3): 0.82–0.84 from 1000 rows on (this order: blocks after both ends; a re-measure against
+    head, blocks, tail ran at load 10–22 and could not tell them apart);
   * `gather X[obs.get i, j]` (inner axis 3): 0.80–0.85;
   * `diff14`: 1.01–1.07, the direct stores gain nothing measurable at `R^⟦14⟧`;
   * the other changed rows from 64 elements on: 0.86–1.07;
