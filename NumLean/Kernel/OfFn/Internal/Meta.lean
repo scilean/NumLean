@@ -1170,6 +1170,41 @@ def kindOf? (t : Lean.Expr) : CM (Option Kind) := do
     return some (some (ta[3]!, ta[4]!, dims.foldl (· * ·) 1))
   return none
 
+/-- Whether a value of type `t` is kept as locals of the kernel: a scalar, a small tensor, or a pair of such. -/
+partial def isLocalTy (t : Lean.Expr) : CM Bool := do
+  if (← kindOf? t).isSome then return true
+  let t ← instantiateMVars t
+  if t.isAppOfArity ``Prod 2 then return (← isLocalTy (t.getArg! 0)) && (← isLocalTy (t.getArg! 1))
+  return false
+
+/-- **A `let` of a pair**: `let p : X × Y := v; b` is `let p₁ : X := v.1; let p₂ : Y := v.2; b[p := (p₁, p₂)]` when
+`X` and `Y` are kept as locals (`isLocalTy`), the same term up to `zeta`, the eta law of structures and the
+projections of a pair, which are reduced in `b`. So each component is computed once, as a local of the kernel, and not
+at each use (a pair is no kernel value: without this the `let` is substituted). A value that is a pair `(a, c)` gives
+its components. -/
+def pairLet? (e : Lean.Expr) : CM (Option Lean.Expr) := do
+  let .letE n t v b _ := e | return none
+  let t ← instantiateMVars t
+  unless t.isAppOfArity ``Prod 2 do return none
+  let X := t.getArg! 0
+  let Y := t.getArg! 1
+  unless (← isLocalTy X) && (← isLocalTy Y) do return none
+  let v ← instantiateMVars v
+  let (v₁, v₂) ← if v.isAppOfArity ``Prod.mk 4 then pure (v.getArg! 2, v.getArg! 3)
+    else pure (← mkAppM ``Prod.fst #[v], ← mkAppM ``Prod.snd #[v])
+  let n₁ := n.appendAfter "₁"
+  let n₂ := n.appendAfter "₂"
+  withLocalDeclD n₁ X fun y₁ => withLocalDeclD n₂ Y fun y₂ => do
+    let b' := b.instantiate1 (← mkAppM ``Prod.mk #[y₁, y₂])
+    -- the projections of the new pair are its components
+    let b' ← Meta.transform b' (post := fun s => do
+      if (s.isAppOfArity ``Prod.fst 3 || s.isAppOfArity ``Prod.snd 3) && s.appArg!.isAppOfArity ``Prod.mk 4 then
+        return .done (if s.isAppOfArity ``Prod.fst 3 then s.appArg!.getArg! 2 else s.appArg!.getArg! 3)
+      if let .proj ``Prod i a := s then
+        if a.isAppOfArity ``Prod.mk 4 then return .done (a.getArg! (2 + i))
+      return .continue)
+    return some (mkLet n₁ X v₁ ((mkLet n₂ Y v₂ (b'.abstract #[y₂])).abstract #[y₁]))
+
 /-- A value of a kind: its IR expression and the proof that it evaluates to `x`. -/
 def valueOf (ec : ECtx) (sc : Scope) (kind : Kind) (x : Lean.Expr) : (Emit ⊕ Array Emit) → MetaM (Lean.Expr × Lean.Expr)
   | .inl e => e ec
@@ -1273,6 +1308,7 @@ of a fold of scalars is a loop, and the returned scalar. A fold inside an expres
 same term up to `zeta`). A `Body` node with the value `e`. -/
 partial def compileBody (e : Lean.Expr) : CM Emit := do
   let e := e.consumeMData
+  if let some e' ← pairLet? e then return ← compileBody e'
   if let some (e', h) ← complexStep? e then
     let eb ← compileBody e'
     return fun ec => do
@@ -1388,6 +1424,7 @@ partial def compileFoldLet (sName : Name) (fold b : Lean.Expr) : CM Emit := do
 the value of `e` (with `let`s and folds as in `compileBody`): the proof is `s.eval c ρ = Env.set v e ρ`. -/
 partial def compileStmt (e : Lean.Expr) (k : Nat) (kind : Kind) : CM Emit := do
   let e := e.consumeMData
+  if let some e' ← pairLet? e then return ← compileStmt e' k kind
   if let some (e', h) ← complexStep? e then
     let es ← compileStmt e' k kind
     return fun ec => do

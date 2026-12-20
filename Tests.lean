@@ -103,6 +103,7 @@ public import Tests.Tensor.NestedTensorElaboration
 public import Tests.Scalar.InverseTrig
 public import Tests.Kernel.OfFn.Compile
 public import Tests.Kernel.OfFn.Pow
+public import Tests.Kernel.OfFn.PairLet
 public import Tests.Kernel.OfFn.ScalarCapture
 public import Tests.Kernel.IR.Examples
 public import Tests.Kernel.IR.PublicImports
