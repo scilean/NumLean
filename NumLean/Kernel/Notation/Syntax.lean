@@ -434,6 +434,10 @@ their sizes in brackets (Lean numbers) and elements of type `real` unless a type
 * `b[i] := e` with `b` a shared array or an output is a **store**. A store to a shared array takes effect at the
   next `syncgroup`, for all work items together; until then every work item reads the array as it was.
 * `syncgroup` ends a step. The printer decides whether a barrier is needed there; the author never writes one.
+* **A step that reads a shared array it stores to** (`tile[c] := min(tile[c], u)`, other than every work item at
+  its own entry `[lid]`) reads it as it was when the step began, as every step does. The notation writes it as two
+  steps: the group copies the array into a shared array `_prev_tile` of its own, `syncgroup`, then the step reading
+  the copy (`Elab.copyShared`, `Notation/Internal/Expand.lean`): one store per entry and one barrier more.
 * A `let` or `let mut` at the level of the steps is a **private variable** of the work item: it lives until the end
   of the block it is declared in, across `syncgroup`s.
 * A `for` loop with a `syncgroup` inside is run by the whole group together: its bounds may only mention `group`, the

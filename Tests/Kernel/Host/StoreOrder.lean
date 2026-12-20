@@ -26,6 +26,8 @@ work-group program reads the shared arrays as they were when it began. Compiled 
 * `rotateShared`: a step that loads its neighbour's entry of the shared array it stores to. The code stores at once, so the last
   work item would load what the first has stored: such a kernel has no compiled code (`Kernel.codegenIssues`), and the interpreter
   runs it. `rotatePrivate` is the same function with the load in a step of its own, into a private variable: it is compiled.
+  The notation writes such a step as two (`rotateCopied`, `relaxCopied`): a copy of the shared array made by the group, and the
+  step reading it; these are compiled, and agree with the interpreter (in place, `oneIn`).
 
 `run` (the group `KernelLang.Host.StoreOrder.run`) checks the results, and which kernels have compiled code.
 -/
@@ -46,12 +48,37 @@ def addShared : Kernel := kernel% [x] -> [out] shared [s[4]] items 4 =>
   syncgroup
   out[gid * 4 + lid] := s[lid]
 
-/-- Every work item stores the entry of its neighbour: the array rotated. -/
-def rotateShared : Kernel := kernel% [x] -> [out] shared [s[4]] items 4 =>
+/-- Every work item stores the entry of its neighbour: the array rotated, in one step that reads the shared array it
+stores to. The IR written out (the notation makes two steps of it, `rotateCopied`). -/
+def rotateShared : Kernel :=
+  { sig := { params := [], bufs := [.real], outs := [.real] }, shared := [.real], sharedSizes := [4], groupAxes := [4]
+    body :=
+      .seq (.step (.store .here (.param .here)
+          (.loadN (.there .here) [.ibin .add (.ibin .mul .gid (.litInt 4)) (.param .here)])))
+        (.seq (.step (.store .here (.param .here)
+            (.loadN .here [.ibin .mod (.ibin .add (.param .here) (.litInt 1)) (.litInt 4)])))
+          (.seq (.step (.store (.there .here) (.ibin .add (.ibin .mul .gid (.litInt 4)) (.param .here))
+              (.loadN .here [.param .here])))
+            .skip)) }
+
+/-- `rotateShared` in the notation: the step that reads its neighbour's entry reads a copy of the shared array, made by the
+group in a step before it (`Elab.copyShared`), so it is compiled. -/
+def rotateCopied : Kernel := kernel% [x] -> [out] shared [s[4]] items 4 =>
   s[lid] := x[gid * 4 + lid]
   syncgroup
   s[lid] := s[(lid + 1) % 4]
   syncgroup
+  out[gid * 4 + lid] := s[lid]
+
+/-- A Gauss–Seidel-like step: every work item stores the minimum of its entry and its neighbours', read in one step
+(SciLeanAMR's `NUMLEAN_GAPS.md` 37 (2), a hyperplane update `tile[c] := min(tile[c], U)`); twice, in a loop of the
+group. -/
+def relaxCopied : Kernel := kernel% [x] -> [out] shared [s[4]] items 4 =>
+  s[lid] := x[gid * 4 + lid]
+  syncgroup
+  for _t in [0:2] do
+    s[(lid + 1) % 4] := min(s[(lid + 1) % 4], s[lid] + 1.0)
+    syncgroup
   out[gid * 4 + lid] := s[lid]
 
 /-- The array rotated through a private variable. -/
@@ -65,12 +92,14 @@ def rotatePrivate : Kernel := kernel% [x] -> [out] shared [s[4]] items 4 =>
   syncgroup
   out[gid * 4 + lid] := s[lid]
 
-#guard [swapPairs.toKernel, normPairs.toKernel, rotateTriples.toKernel, swapShared, ownShared, addShared, rotatePrivate].all
-  (·.codegenIssues.isEmpty)
+#guard [swapPairs.toKernel, normPairs.toKernel, rotateTriples.toKernel, swapShared, ownShared, addShared, rotatePrivate,
+  rotateCopied, relaxCopied].all (·.codegenIssues.isEmpty)
 
-/-- Steps whose code would differ from the semantics, or is not recognised: all are refused. -/
-def refused : List Kernel := [
-  rotateShared,
+/-- Steps that read a shared array they store to at another entry than `[lid]`: the notation makes each two steps (the
+copy, then the step reading it), and they are compiled. -/
+def copied : List Kernel := [
+  rotateCopied,
+  relaxCopied,
   -- the own entry and the neighbour's
   kernel% [x] -> [out] shared [s[4]] items 4 =>
     s[lid] := s[lid] + s[(lid + 1) % 4]
@@ -79,21 +108,6 @@ def refused : List Kernel := [
   -- a store to the neighbour's entry
   kernel% [x] -> [out] shared [s[4]] items 4 =>
     s[(lid + 1) % 4] := s[lid]
-    syncgroup
-    out[gid * 4 + lid] := s[lid],
-  -- a load after the store: the semantics loads what was there before the step
-  kernel% [x] -> [out] shared [s[4]] items 4 =>
-    s[lid] := x[gid * 4 + lid]
-    out[gid * 4 + lid] := s[lid],
-  -- a store under a condition, then a load
-  kernel% [x] -> [out] shared [s[4]] items 4 =>
-    if x[gid] < 0.0 then
-      s[lid] := 1.0
-    out[gid * 4 + lid] := s[lid],
-  -- a loop whose next iteration loads what this one has stored
-  kernel% [x] -> [out] shared [s[4]] items 4 =>
-    for i in [0:3] do
-      s[lid] := s[lid] + x[i]
     syncgroup
     out[gid * 4 + lid] := s[lid],
   -- the work items of a row share the entry `ty`
@@ -109,6 +123,30 @@ def refused : List Kernel := [
   kernel% [x] -> [out] shared [s[4]] items 4 =>
     let i := lid
     s[i] := s[i] + 1.0
+    syncgroup
+    out[gid * 4 + lid] := s[lid]]
+
+#guard copied.all (·.codegenIssues.isEmpty)
+-- one more shared array (the copy) and one more step than written
+#guard rotateCopied.shared.length == 2 && rotateShared.shared.length == 1
+
+/-- Steps whose code would differ from the semantics, or is not recognised: all are refused. The steps at `[lid]` only are
+not copied: the check of `Prog.stepsOK` decides them. -/
+def refused : List Kernel := [
+  rotateShared,
+  -- a load after the store: the semantics loads what was there before the step
+  kernel% [x] -> [out] shared [s[4]] items 4 =>
+    s[lid] := x[gid * 4 + lid]
+    out[gid * 4 + lid] := s[lid],
+  -- a store under a condition, then a load
+  kernel% [x] -> [out] shared [s[4]] items 4 =>
+    if x[gid] < 0.0 then
+      s[lid] := 1.0
+    out[gid * 4 + lid] := s[lid],
+  -- a loop whose next iteration loads what this one has stored
+  kernel% [x] -> [out] shared [s[4]] items 4 =>
+    for i in [0:3] do
+      s[lid] := s[lid] + x[i]
     syncgroup
     out[gid * 4 + lid] := s[lid],
   -- a vector load of the array
@@ -311,6 +349,14 @@ def checkAt [HasHostScalar R Rs] (name : String) (jit : Bool) (ofFloat : Float �
   let z : R^[4 * n] := Tensor.replicate 0
   same bits (at_ "a shared array rotated") (rotateShared.run () i4 [n] z (rotateShared_independent _ _ _))
     (rotateShared.evalTensor () i4 [n] z)
+  -- the copies: the interpreter runs the same as for the step written out, and the compiled code (in place) the same
+  same bits (at_ "a shared array rotated, by a copy") (rotateCopied.evalTensor () i4 [n] z) (rotateShared.evalTensor () i4 [n] z)
+  match oneIn rotateCopied () i4 [n] (4 * n) with
+  | some y => same bits (at_ "a shared array rotated, by a copy, compiled") y (rotateShared.evalTensor () i4 [n] z)
+  | none => check (!jit) s!"StoreOrder: rotateCopied has no compiled code"
+  match oneIn relaxCopied () i4 [n] (4 * n) with
+  | some y => same bits (at_ "a relaxation, by a copy, compiled") y (relaxCopied.evalTensor () i4 [n] z)
+  | none => check (!jit) s!"StoreOrder: relaxCopied has no compiled code"
   same bits (at_ "a shared array rotated through a private variable")
     (rotatePrivate.run () i4 [n] z (rotatePrivate_independent _ _ _)) (rotateShared.evalTensor () i4 [n] z)
   same bits (at_ "one added to a shared array") (addShared.run () i4 [n] z (addShared_independent _ _ _))
@@ -337,7 +383,7 @@ def checkCode (name : String) (jit : Bool) : IO Unit := do
   for (what, k, want) in [("swapPairs", swapPairs.toKernel, jit), ("normPairs", normPairs.toKernel, jit),
       ("rotateTriples", rotateTriples.toKernel, jit),
       ("swapShared", swapShared, jit), ("addShared", addShared, jit), ("rotatePrivate", rotatePrivate, jit),
-      ("rotateShared", rotateShared, false)] do
+      ("rotateCopied", rotateCopied, jit), ("relaxCopied", relaxCopied, jit), ("rotateShared", rotateShared, false)] do
     let got ← hasCode (R := R) (Rs := Rs) (Rt := Rt) k
     check (got == want) s!"StoreOrder: compiled code of {what} at {name}: {got}, expected {want}"
 

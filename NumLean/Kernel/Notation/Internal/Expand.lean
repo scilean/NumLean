@@ -694,6 +694,126 @@ def Elab.wname (n : Name) : Ident := mkIdent (`KernelLang ++ n)
 /-- Whether a statement list has a `syncgroup`, at any depth. -/
 def Elab.hasSync (stx : Syntax) : Bool := (stx.find? (·.isOfKind ``ksync)).isSome
 
+/-! ### Steps that read a shared array they store to
+
+In a step every work item reads the shared arrays as they were when the step began (`Prog.step`); the generated
+code stores at once. So a step that reads a shared array `a` it stores to, other than every work item at its own
+entry `a[lid]`, is written as two steps: the group copies `a` into a shared array `_prev_a` of its own
+(`for% p in group [0:n] do _prev_a[p] := a[p]`, then `syncgroup`), and the step reads the copy. The program means
+what the author wrote (what the step reads is the copy, by the semantics of a step), and its steps are ones the code
+generator compiles (`Prog.stepsOK`). The copy costs one store per entry and work-group, and one barrier. -/
+
+/-- The name of the copy of the shared array `a`. -/
+def Elab.prevName (a : Name) : Name := Name.mkSimple s!"_prev_{a}"
+
+/-- The index lists of the loads of the shared array `a` in `stx`, at any depth (`vload(a, …)` counts as an index
+that is not `lid`). -/
+partial def Elab.loadIdxs (a : Name) (stx : Syntax) : Array (Array Syntax) :=
+  let here : Array (Array Syntax) :=
+    match (⟨stx⟩ : TSyntax `kexpr) with
+    | `(kexpr| $x:ident[$idx,*]) => if x.getId == a then #[idx.getElems.map (·.raw)] else #[]
+    | `(kexpr| $f:ident($as,*)) =>
+      if f.getId == `vload then
+        match as.getElems.toList.head? with
+        | some e => match e with
+          | `(kexpr| $x:ident) => if x.getId == a then #[#[Syntax.missing]] else #[]
+          | _ => #[]
+        | none => #[]
+      else #[]
+    | _ => #[]
+  here ++ stx.getArgs.flatMap (Elab.loadIdxs a)
+
+/-- The index lists of the stores to `a` in `stx`, at any depth. -/
+partial def Elab.storeIdxs (a : Name) (stx : Syntax) : Array (Array Syntax) :=
+  let here : Array (Array Syntax) :=
+    match (⟨stx⟩ : TSyntax `kstmt) with
+    | `(kstmt| $x:ident[$k] := $_) => if x.getId == a then #[#[k.raw]] else #[]
+    | `(kstmt| $x:ident[$i, $j] := $_) => if x.getId == a then #[#[i.raw, j.raw]] else #[]
+    | _ => #[]
+  here ++ stx.getArgs.flatMap (Elab.storeIdxs a)
+
+/-- The index list is `[lid]`. -/
+def Elab.isLidIdx (idx : Array Syntax) : Bool :=
+  match idx with
+  | #[i] => match (⟨i⟩ : TSyntax `kexpr) with
+    | `(kexpr| $x:ident) => x.getId == `lid
+    | _ => false
+  | _ => false
+
+/-- `stx` with every load of `a` reading `b` instead; the stores to `a` stay. -/
+partial def Elab.renameLoads (a b : Name) (stx : Syntax) : Syntax :=
+  match stx with
+  | .node info kind args =>
+    let stx' := Syntax.node info kind (args.map (Elab.renameLoads a b))
+    match (⟨stx'⟩ : TSyntax `kexpr) with
+    | `(kexpr| $x:ident[$idx,*]) =>
+      if x.getId == a then (Unhygienic.run `(kexpr| $(mkIdentFrom x b):ident[$idx,*])).raw else stx'
+    | `(kexpr| $f:ident($as,*)) =>
+      if f.getId == `vload then
+        match as.getElems.toList with
+        | e :: rest => match e with
+          | `(kexpr| $x:ident) =>
+            if x.getId == a then
+              let e' : TSyntax `kexpr := Unhygienic.run `(kexpr| $(mkIdentFrom x b):ident)
+              (Unhygienic.run `(kexpr| $f:ident($(⟨#[e'] ++ rest.toArray⟩),*))).raw
+            else stx'
+          | _ => stx'
+        | [] => stx'
+      else stx'
+    | _ => stx'
+  | s => s
+
+/-- Whether the step `seg` needs a copy of the shared array `a`: it reads `a` and stores to it, and not every load
+and store is at `[lid]`. -/
+def Elab.needsCopy (a : Name) (seg : Array (TSyntax `kstmt)) : Bool :=
+  let ls := seg.flatMap (Elab.loadIdxs a ·.raw)
+  let ss := seg.flatMap (Elab.storeIdxs a ·.raw)
+  !ls.isEmpty && !ss.isEmpty && !(ls.all Elab.isLidIdx && ss.all Elab.isLidIdx)
+
+/-- **The copies of the shared arrays**: the statements of a work-group program with, before every step that reads a
+shared array (of `shared`, with its size) it stores to (`Elab.needsCopy`), the copy of that array and a `syncgroup`,
+and the loads of the step reading the copy. The steps are found as `Elab.elabW` finds them. The names of the arrays
+copied are added to the state. -/
+partial def Elab.copyShared (shared : Array (Name × Term)) (ss : List (TSyntax `kstmt)) :
+    StateT (Array Name) MacroM (List (TSyntax `kstmt)) := do
+  let isEnd (s : TSyntax `kstmt) : Bool :=
+    match s with
+    | `(kstmt| syncgroup) => true
+    | `(kstmt| for $_:ident in [$_ : $_] do $body) => Elab.hasSync body
+    | `(kstmt| for% $_:ident in [$_:num : $_] do $body) => Elab.hasSync body
+    | `(kstmt| if% $_ then $t $[else $e?]?) => Elab.hasSync t || (e?.map (Elab.hasSync ·)).getD false
+    | _ => false
+  let inner (b : TSyntax ``kseq) : StateT (Array Name) MacroM (TSyntax ``kseq) := do
+    let ss' := (← Elab.copyShared shared (Elab.seqItems b).toList).toArray
+    `(kseq| $[$ss']*)
+  match ss with
+  | [] => return []
+  | s :: rest =>
+    if isEnd s then
+      let s' ← match s with
+        | `(kstmt| for $i:ident in [$lo : $hi] do $body) => do `(kstmt| for $i:ident in [$lo : $hi] do $(← inner body))
+        | `(kstmt| for% $a:ident in [$z:num : $n] do $body) => do `(kstmt| for% $a:ident in [$z:num : $n] do $(← inner body))
+        | `(kstmt| if% $c then $t $[else $e?]?) => do
+          match e? with
+          | some e => `(kstmt| if% $c then $(← inner t) else $(← inner e))
+          | none => `(kstmt| if% $c then $(← inner t))
+        | s => pure s
+      return s' :: (← Elab.copyShared shared rest)
+    let seg := (s :: rest).takeWhile (!isEnd ·)
+    let after := (s :: rest).dropWhile (!isEnd ·)
+    let mut pre : Array (TSyntax `kstmt) := #[]
+    let mut seg' : Array (TSyntax `kstmt) := seg.toArray
+    for (a, n) in shared do
+      if Elab.needsCopy a seg.toArray then
+        let a' := mkIdent a
+        let b := mkIdent (Elab.prevName a)
+        let p := mkIdent `_prev_p
+        pre := pre.push (← `(kstmt| for% $p:ident in group [0 : $n] do $b:ident[$p:ident] := $a':ident[$p:ident]))
+        seg' := seg'.map fun t => ⟨Elab.renameLoads a (Elab.prevName a) t.raw⟩
+        unless (← get).contains a do modify (·.push a)
+    if !pre.isEmpty then pre := pre.push (← `(kstmt| syncgroup))
+    return pre.toList ++ seg'.toList ++ (← Elab.copyShared shared after)
+
 open Elab in
 /-- The synchronised statements of a work-group program. `sc` is the scope of the code of a work item (its locals
 are the private variables), `usc` the scope of a uniform expression. -/
@@ -867,6 +987,20 @@ def expandWorkgroupCore (l : Syntax) (ps : Array (TSyntax ``kparam)) (bs : Array
     let id ← newBinder o o.getId .real true
     modify fun s => { s with iface := s.iface.push id }
     outIds := outIds.push id
+  -- a step that reads a shared array it stores to reads a copy (`Elab.copyShared`): the copies are shared arrays too
+  let shNames : Array (Name × Term) ← shs.filterMapM fun sh => match sh with
+    | `(kshared| $x:ident[$n] $[: $_]?) => pure (some (x.getId, n))
+    | _ => pure none
+  let (bodyL, copied) ← liftM (m := KM) ((Elab.copyShared shNames (seqItems body).toList).run #[])
+  let bodyA := bodyL.toArray
+  let body : TSyntax ``kseq ← `(kseq| $[$bodyA]*)
+  let mut shs := shs
+  for a in copied do
+    for sh in shs do
+      if let `(kshared| $x:ident[$n] $[: $ty?]?) := sh then
+        if x.getId == a then
+          shs := shs.push (← `(kshared| $(mkIdentFrom x (Elab.prevName a)):ident[$n] $[: $ty?]?))
+          break
   let mut shared : Array (Name × MTy) := #[]
   let mut sharedIds : Array Nat := #[]
   let mut sizes : Array Term := #[]
