@@ -181,6 +181,12 @@ theorem Lemmas.boolAnd {a b : Expr S Γ .bool} {x y : Bool} (ha : a.eval c ρ = 
 theorem Lemmas.boolNot {a : Expr S Γ .bool} {x : Bool} (ha : a.eval c ρ = x) :
     (Expr.not a).eval c ρ = (!x) := by subst ha; rfl
 
+/-- A boolean that the caller computes, a parameter: its `toNat`, compared with `1`. -/
+theorem Lemmas.boolOfNat {a b : Expr S Γ .int} {x : Bool} (ha : a.eval c ρ = ((x.toNat : Nat) : Int))
+    (hb : b.eval c ρ = ((1 : Nat) : Int)) : (Expr.icmp .eq a b).eval c ρ = x := by
+  show (a.eval c ρ == b.eval c ρ) = _
+  rw [ha, hb]; cases x <;> rfl
+
 /-- The condition `b = true` of a boolean `b`. -/
 theorem Lemmas.boolEqTrue {a : Expr S Γ .bool} {x : Bool} [inst : Decidable (x = true)] (ha : a.eval c ρ = x) :
     a.eval c ρ = @decide (x = true) inst := by

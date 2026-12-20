@@ -374,6 +374,23 @@ def smallDims? (ty : Lean.Expr) : MetaM (Option (List Nat)) := do
 def natVal? (e : Lean.Expr) : MetaM (Option Nat) := do
   return (← whnf e).rawNatLit?
 
+/-- **An `if` whose condition is closed and decided by reduction** (`4 * 3 < 13`, `(⟨1, _⟩ : Fin 3).val = 0`): the branch
+it takes, the same term up to the reduction of `ite`/`dite` and of the instance of the condition, which the proofs of the
+translation leave to the kernel of Lean. `none` for every other term. -/
+def decideIte? (e : Lean.Expr) : CM (Option Lean.Expr) := do
+  unless e.isAppOfArity ``ite 5 || e.isAppOfArity ``dite 5 do return none
+  let args := e.getAppArgs
+  let p := args[1]!; let inst := args[2]!
+  unless ← isClosed p do return none
+  let d ← whnfD (mkApp2 (mkConst ``Decidable.decide) p inst)
+  let b ← if d.isConstOf ``Bool.true then pure true else if d.isConstOf ``Bool.false then pure false else return none
+  let br := if b then args[3]! else args[4]!
+  if e.isAppOfArity ``ite 5 then return some br
+  let lit := mkConst (if b then ``Bool.true else ``Bool.false)
+  let h := mkApp3 (mkConst (if b then ``of_decide_eq_true else ``of_decide_eq_false)) p inst
+    (mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) lit)
+  return some (mkApp br h).headBeta
+
 /-- The proof of `k < n` by `decide`, built directly (the kernel of Lean checks it). -/
 def ltProof (k : Nat) (n : Lean.Expr) : Lean.Expr :=
   let lt := mkApp4 (mkConst ``LT.lt [0]) (mkConst ``Nat) (mkConst ``instLTNat) (mkNatLit k) n
@@ -422,7 +439,21 @@ mutual
 partial def compileNat (e : Lean.Expr) : CM Emit := do
   let e := reduceProjMk e
   if let some n := NumLit.natLit? e then return ← natLit n
-  if ← isClosed e then return ← addParam (natEnc e) tyInt
+  if ← isClosed e then
+    -- a closed number that reduces to a literal (`4 * 3`, `(toFin1 t).val`, a constant) is that literal
+    if let some n ← natVal? e then
+      let lit ← natLit n
+      let sc ← scope
+      return fun ec => do
+        let (ir, pf) ← lit ec
+        return (ir, hint pf (← evalEq ec sc.ρ ir (natEnc e)))
+    return ← addParam (natEnc e) tyInt
+  if let some e' ← decideIte? e then
+    let em ← compileNat e'
+    let sc ← scope
+    return fun ec => do
+      let (ir, pf) ← em ec
+      return (ir, hint pf (← evalEq ec sc.ρ ir (natEnc e)))
   let bin (lem op : Name) : CM Emit := do
     let a ← compileNat e.appFn!.appArg!
     let b ← compileNat e.appArg!
@@ -689,6 +720,10 @@ partial def compileBool (b : Lean.Expr) : CM Emit := do
     let Γ := (← inferType xs[0]!).getAppArgs[1]!
     return mkApp4 (mkConst ctor) ec.S Γ xs[0]! xs[1]!) [x, y]
   let test (lem prim : Name) : CM Emit := do node lem (irPrim prim (mkConst ``Ty.bool)) [← compileReal b.appArg!]
+  -- a boolean that the caller computes: the parameter `b.toNat`, compared with `1`
+  if ← isClosed b then
+    let pv ← addParam (natEnc (mkApp (mkConst ``Bool.toNat) b)) tyInt
+    return ← node ``Lemmas.boolOfNat (irCmp ``Expr.icmp ``Cmp.eq) [pv, ← natLit 1]
   match b.getAppFn.constName?, b.getAppNumArgs with
   | some ``ROps.isNaN, 3 => test ``Lemmas.boolIsNaN ``CMap.isNaNPrim
   | some ``ROps.isInf, 3 => test ``Lemmas.boolIsInf ``CMap.isInfPrim
@@ -1055,6 +1090,11 @@ partial def compileReal (e : Lean.Expr) : CM Emit := do
         let pf ← mkAppOptM ``Lemmas.load #[none, none, none, none, ec.S, listTy sc.tys, ec.c, sc.ρ, none, none, none, none,
           none, none, none, none, none, bv, x, hb, none, none, ho]
         return (ir, pf)
+  if let some e' ← decideIte? e then
+    let em ← compileReal e'
+    return fun ec => do
+      let (ir, pf) ← em ec
+      return (ir, hint pf (← evalEq ec sc.ρ ir e))
   if e.isAppOfArity ``ite 5 || e.isAppOfArity ``dite 5 then
     let dep := e.isAppOfArity ``dite 5
     let args := e.getAppArgs
@@ -1114,7 +1154,7 @@ def primHeads : List Name :=
    ``GetElem.getElem, ``OfNat.ofNat, ``OfScientific.ofScientific, ``ite, ``dite, ``Fin.foldl, ``Fin.val,
    ``Fin.succ, ``Fin.castSucc, ``SmallTensor.ofFn1, ``SmallTensor.ofFn2, ``SmallTensor.const,
    ``SmallTensor.dot, ``LT.lt, ``LE.le, ``Eq, ``Not, ``And, ``Or, ``Nat.min, ``Nat.max,
-   ``Tensor.LookupMap.get, ``Cx.toPair, ``Cx.ofPair]
+   ``Tensor.LookupMap.get, ``Cx.toPair, ``Cx.ofPair, ``Bool.not, ``Bool.and, ``Bool.or, ``Decidable.decide]
 
 /-- A definition that `prepare` unfolds: a plain definition that is not a known head, an instance, a
 projection or a `match`. -/

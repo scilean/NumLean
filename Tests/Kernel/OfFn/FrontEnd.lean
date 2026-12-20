@@ -1,0 +1,121 @@
+/-
+Copyright (c) 2026 NumLean contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import NumLean
+
+/-!
+# The front end of the kernel language: the downstream cases
+
+Cases of Lanyon, SciLeanAMR and SciLeanManual, reduced, each a definition generic in the model that elaborates only if
+`compile_ofFn` or `compile_map` translates it:
+
+* **`Bool` conditions** (Lanyon K1): `!`, `&&`, `||` of `ROps.isNaN`, `decide`, SciLean's `req` (`!(decide (a < b) || decide
+  (b < a))`), and a `Bool` of the caller (a launch parameter);
+* **closed natural numbers as literals** (Lanyon K3): `4 * 3`, a constant, `if` on them decided when translating (`#guard`
+  on the parameters of the kernels);
+* **a kernel over a function argument** (Lanyon K1): a generic `rhs` over a conservation law takes its kernel as an
+  auto-parameter, translated where the law is known;
+
+`run` (the group `OfFnFrontEnd.run`) runs each at `Float64` and `Float32` against `Tensor.ofFn` of its body, bit for bit.
+-/
+
+@[expose] public section
+
+open NumLean NumLean.KernelLang NumLean.Tensor
+
+namespace NumLean.Tests.KernelLang.OfFnFrontEnd
+
+variable {R Rs : Type} [RealModelOps R Rs]
+
+/-! ### `Bool` conditions -/
+
+def bNot {n : Nat} (u : R^[n]) : R^[n] := Tensor.ofFnK fun i => if !ROps.isNaN u[i] then u[i] else 0
+def bAnd {n : Nat} (u : R^[n]) : R^[n] :=
+  Tensor.ofFnK fun i => if !ROps.isNaN u[i] && decide (0 < u[i]) then u[i] else 0
+def bOr {n : Nat} (u : R^[n]) : R^[n] := Tensor.ofFnK fun i => if ROps.isNaN u[i] || decide (u[i] < 0) then 0 else u[i]
+/-- SciLean's `Impl.LinearAlgebra.req`. -/
+def req (a b : R) : Bool := !(decide (a < b) || decide (b < a))
+def bReq {n : Nat} (u v : R^[n]) : R^[n] := Tensor.ofFnK fun i => if req u[i] v[i] then 0 else u[i] - v[i]
+def bParam {n : Nat} (wall : Bool) (u : R^[n]) : R^[n] := Tensor.ofFnK fun i => if wall then 0 else u[i]
+
+/-! ### Closed natural numbers -/
+
+def three : Nat := 3
+def cMul {n : Nat} (u : R^[n]) : R^[n] := Tensor.ofFnK fun i => if i.val < 4 * 3 then u[i] else 0
+def cConst {n : Nat} (u : R^[n]) : R^[n] := Tensor.ofFnK fun i => if i.val < three then u[i] else 0
+/-- Lanyon's `packFaces`: components selected by a test on a closed number, decided when translating. -/
+def cPack {n : Nat} (u : R^[n]) : (R^⟦4⟧)^[n] :=
+  Tensor.ofFnK fun i => SmallTensor.ofFn1 fun k => if k.val < three then u[i] * u[i] else u[i]
+
+-- one parameter less than before: the bound is a literal
+#guard cMul.ofFnK_1.sig.params.length == 0
+#guard cConst.ofFnK_1.sig.params.length == 0
+-- the `Bool` of the caller is the one parameter
+#guard bParam.ofFnK_1.sig.params.length == 1
+
+/-! ### A kernel over a function argument -/
+
+/-- A scalar conservation law (Lanyon's `ConservationLaw`, reduced). -/
+structure Law (R : Type) where
+  /-- The flux. -/
+  flux : R → R
+
+/-- The body of the right side: a difference of fluxes at the periodic left neighbour. -/
+def rhsBody {n : Nat} [NeZero n] (law : Law R) (u : R^[n]) (i : Fin n) : R :=
+  law.flux u[i] - law.flux u[(⟨(i.val + n - 1) % n, Nat.mod_lt _ (Nat.pos_of_neZero n)⟩ : Fin n)]
+
+/-- **The right side for every law**: the kernel is an argument, translated where `law` is known. -/
+def rhs {n : Nat} [NeZero n] (law : Law R) (u : R^[n])
+    (c : ∀ u : R^[n], OfFnKernel R (rhsBody law u) := by compile_ofFn) : R^[n] :=
+  Tensor.ofFnK _ (c u)
+
+def burgers : Law R := ⟨fun v => v * v / 2⟩
+
+def rhsBurgers {n : Nat} [NeZero n] (u : R^[n]) : R^[n] := rhs burgers u
+def rhsLinear {n : Nat} [NeZero n] (a : R) (u : R^[n]) : R^[n] := rhs ⟨fun v => a * v⟩ u
+
+/-! ### The values, at `Float64` and `Float32` -/
+
+def xs64 (n : Nat) : Float^[n] := Tensor.ofFn fun i =>
+  if i.val % 7 == 3 then Float.ofBits 0x7FF8000000000123 else (i.val.toFloat - 17) / 7
+def xs32 (n : Nat) : Float32^[n] := Tensor.ofFn fun i =>
+  if i.val % 7 == 3 then Float32.ofBits 0x7FC00123 else (i.val.toFloat32 - 17) / 7
+def ys64 (n : Nat) : Float^[n] := Tensor.ofFn fun i => if i.val % 3 == 0 then (xs64 n)[i] else (i.val.toFloat - 9) / 5
+def ys32 (n : Nat) : Float32^[n] := Tensor.ofFn fun i => if i.val % 3 == 0 then (xs32 n)[i] else (i.val.toFloat32 - 9) / 5
+
+/-- Equal bits. -/
+def same64 {n : Nat} (u v : Float^[n]) : Bool := (List.finRange n).all fun i => u[i].toBits == v[i].toBits
+def same32 {n : Nat} (u v : Float32^[n]) : Bool := (List.finRange n).all fun i => u[i].toBits == v[i].toBits
+
+/-- The cases at one scalar: each launch against `Tensor.ofFn` of its body. -/
+def cases {R Rs : Type} [RealModelOps R Rs] (same : {n : Nat} → R^[n] → R^[n] → Bool) (x y : R^[5000]) :
+    List (String × Bool) :=
+  [("bNot", same (bNot x) (Tensor.ofFn fun i => if !ROps.isNaN x[i] then x[i] else 0)),
+   ("bAnd", same (bAnd x) (Tensor.ofFn fun i => if !ROps.isNaN x[i] && decide (0 < x[i]) then x[i] else 0)),
+   ("bOr", same (bOr x) (Tensor.ofFn fun i => if ROps.isNaN x[i] || decide (x[i] < 0) then 0 else x[i])),
+   ("bReq", same (bReq x y) (Tensor.ofFn fun i => if req x[i] y[i] then 0 else x[i] - y[i])),
+   ("bParam true", same (bParam true x) (Tensor.ofFn fun _ => 0)),
+   ("bParam false", same (bParam false x) x),
+   ("cMul", same (cMul x) (Tensor.ofFn fun i => if i.val < 12 then x[i] else 0)),
+   ("cConst", same (cConst x) (Tensor.ofFn fun i => if i.val < 3 then x[i] else 0)),
+   ("rhsBurgers", same (rhsBurgers x) (Tensor.ofFn (rhsBody burgers x))),
+   ("rhsLinear", same (rhsLinear (ROps.sqrt 2) x) (Tensor.ofFn (rhsBody ⟨fun v => ROps.sqrt 2 * v⟩ x)))]
+
+-- not a closed term: the program would launch these kernels when it starts, in every test group
+set_option compiler.extract_closed false in
+/-- Every case at both floats. -/
+def agree (_ : Unit) : List (String × Bool) :=
+  (cases same64 (xs64 5000) (ys64 5000)).map (fun (n, b) => (n ++ " 64", b)) ++
+    (cases same32 (xs32 5000) (ys32 5000)).map (fun (n, b) => (n ++ " 32", b))
+
+/-- **The group**: every case, bit for bit. -/
+def run : IO Unit := do
+  let rs := agree ()
+  for (name, ok) in rs do
+    unless ok do throw <| IO.userError s!"ofFn front end: {name} differs from Tensor.ofFn"
+  IO.println s!"ofFn front end: {rs.length} cases, the bits of Tensor.ofFn"
+
+end NumLean.Tests.KernelLang.OfFnFrontEnd
