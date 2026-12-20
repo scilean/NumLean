@@ -86,15 +86,15 @@ def twice (x : Float^[13]) : Host.Verdict := Tensor.ofFnKVerdict fun i : Fin 13 
 def next (x : Float^[13]) : Host.Verdict :=
   Tensor.ofFnKVerdict fun i : Fin 13 => x[(⟨if i.val + 1 < 13 then i.val + 1 else 0, by split <;> omega⟩ : Fin 13)]
 
-/-- The same at a size known at run time, as Lanyon's Maxwell: the analysis bounds the selected index by the hull of its
-branches, `i + 1 ≤ n`, so the launch runs with bounds tests (the guard of the selection is not used: open,
-`docs/design/kernels.md`). When this changes to `.i64In`, the gap is closed. -/
+/-- The same at a size known at run time, as Lanyon's Maxwell: the selected index is at most `n - 1` when `n ≥ 1` (a
+bound of one branch under the condition that it is at least the literal of the other, `upperIf`), so the launch runs
+without bounds tests. The guard of the selection itself is still not used. -/
 def nextN {n : Nat} (x : Float^[n]) : Host.Verdict :=
   Tensor.ofFnKVerdict fun i : Fin n => x[(⟨if i.val + 1 < n then i.val + 1 else 0, by split <;> omega⟩ : Fin n)]
 
 #guard twice input == .i64In
 #guard next input == .i64In
-#guard nextN input == .i64
+#guard nextN input == .i64In
 
 /-! ### The kernels of this module (`kernels_of%`) -/
 

@@ -416,8 +416,10 @@ by `Tests/Kernel/Host/Fallbacks.lean`).
 
 ## Open
 
-* **Fall-backs**: the guard of a selection is not used by the bounds analysis (`select(i + 1 < n, i + 1, 0)` is bounded
-  by the hull of its branches, Lanyon's Maxwell); one attribute for every map of a namespace (SciLeanAMR 129).
+* **Fall-backs**: the guard of a selection is not used by the bounds analysis. `select(i + 1 < n, i + 1, 0)` is
+  bounded under a launch condition (`upperIf`, "The loops of a host launch"), but an index that only its guard
+  bounds is not: `x[select(j + 1 < n, j + 1, 0)]` over more than `n` work items, with `x` of `n`, keeps its bounds tests. Also open: one attribute for every
+  map of a namespace (SciLeanAMR 129).
 * **NumLeanOpenCL and preconditions**: its `launch`/`launchNew` must refuse a kernel with `hasPre` (semantics with a
   message) and override `launchPre`/`launchNewPre` with its compiled text, before SciLeanAMR runs a `floorIn` kernel
   on a device. Also open: a launch that takes the caller's
