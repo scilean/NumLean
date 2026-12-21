@@ -35,7 +35,9 @@ In the namespace `Prog.Lemmas`:
 The lemmas about the state of a group are proved in `Run/Internal/GroupState.lean`.
 
 * `independent_of`, `independent_out`: `Kernel.Independent` (independence for the one output `0`) from and to
-  the race-freedom and the independence of the stores to the output `0`; `independentAll_cons`.
+  the race-freedom and the independence of the stores to the output `0`; `independentAll_cons`;
+* `independent_of_groups`: `Kernel.Independent` from each group on its own and a destination that determines its
+  group (for groups that store where tables say: disjoint ranges of the tables).
 
 `Stores.Lemmas.independent_flatMap`: lists of stores indexed by a list (the groups, the work items) are independent
 together when each is and a destination determines the index.
@@ -326,6 +328,27 @@ theorem Kernel.Lemmas.independentAll_cons (k : Kernel) (params : Env R k.sig.par
       k.body.RaceFree k.groupSize gdims params bufs g () k.initState)
     (h : ∀ (j : Nat) (hj : j < (m :: ms).length), Stores.Independent (m :: ms)[j] (k.outStores params bufs gdims j)) :
     k.IndependentAll params bufs gdims (m :: ms) := ⟨hrace, h⟩
+
+omit [HasDefaultFlatRepr R Rs] [ArrayType Rs R] in
+/-- **A launch whose groups store to their own places is independent** (one output): in every group the stores to
+shared arrays are race-free (`hrace`) and the stores to the output go to different places (`hgroup`), and a
+destination inside the output determines the group that stores to it (`hsep`). For a kernel whose groups store
+where tables say (`out[off[blk[gid]] + lid]`), `hsep` is a fact about the tables: their ranges are disjoint. -/
+theorem Kernel.Lemmas.independent_of_groups {k : Kernel} {params : Env R k.sig.params} {bufs : Bufs R k.sig.bufs}
+    {gdims : List Nat} {m : Nat}
+    (hrace : ∀ g, g < axesSize gdims → k.body.RaceFree k.groupSize gdims params bufs g () k.initState)
+    (hgroup : ∀ g, g < axesSize gdims →
+      Stores.Independent m ((k.evalGroup params bufs gdims g).flatMap (Write.scalarsAt 0)))
+    (hsep : ∀ g g', g < axesSize gdims → g' < axesSize gdims →
+      ∀ a ∈ (k.evalGroup params bufs gdims g).flatMap (Write.scalarsAt 0),
+      ∀ b ∈ (k.evalGroup params bufs gdims g').flatMap (Write.scalarsAt 0),
+        Stores.InB m a.1 → a.1 = b.1 → g = g') :
+    k.Independent params bufs gdims m := by
+  refine Kernel.Lemmas.independent_of hrace ?_
+  unfold Kernel.outStores Kernel.stores
+  rw [List.flatMap_assoc]
+  refine Stores.Lemmas.independent_flatMap _ _ List.nodup_range (fun g hg => hgroup g (List.mem_range.mp hg))
+    (fun g hg g' hg' a ha b hb hin hab => hsep g g' (List.mem_range.mp hg) (List.mem_range.mp hg') a ha b hb hin hab)
 
 end AllOutputs
 
