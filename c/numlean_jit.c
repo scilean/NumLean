@@ -517,9 +517,9 @@ LEAN_EXPORT lean_obj_res numlean_jit_prepare(size_t entry, size_t words, b_lean_
 }
 
 /* **The storage of an output of a launch**: `n` bytes without contents, a `ByteArray` as `lean_alloc_sarray(1, n, n)`
-   makes it. From `JIT_STAGGER_MIN` bytes on, where mimalloc places the block on transparent huge pages, the data
+   makes it. From `JIT_STAGGER_MIN` bytes on (mimalloc's arena is on transparent huge pages), the data
    start at an offset modulo 64 KB that cycles over 32 values, 2048 + 256 j bytes. So two such outputs made one after
-   the other never share their offset modulo 64 KB, nor (hence) modulo 2 MB, and neither does one share it with a large
+   the other (fewer than 32 of these allocations apart) never share their offset modulo 64 KB, nor (hence) modulo 2 MB, and neither does one share it with a large
    block that mimalloc places as it comes, whose data start 24 bytes after a multiple of 64 KB. A stencil whose input
    and output share that offset loads, on huge pages, about 3x slower (Lanyon's Burgers, `docs/design/kernels.md`,
    "Outputs on huge pages"); 64 bytes of difference remove the effect. mimalloc (3.4) takes an offset with an alignment
@@ -530,7 +530,7 @@ LEAN_EXPORT lean_obj_res numlean_jit_prepare(size_t entry, size_t words, b_lean_
    Trusted: that Lean's runtime frees it as it frees a large scalar array, by `mi_free` (`lean_free_object`), which
    frees a block of `mi_malloc_aligned_at` from the pointer it returned (mimalloc's contract). Without mimalloc, or
    when mimalloc refuses, it is `lean_alloc_sarray`. */
-#define JIT_STAGGER_MIN ((size_t)16 << 20)
+#define JIT_STAGGER_MIN ((size_t)1 << 20)
 #define JIT_STAGGER_ALIGN ((size_t)64 << 10)
 static atomic_size_t g_stagger;
 
