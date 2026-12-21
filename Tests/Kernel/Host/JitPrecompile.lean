@@ -130,6 +130,15 @@ def loops (conv : Float → R) (bits : {n : Nat} → R^[n] → Array UInt64) : L
     ("optional, 1", bits (optional 1 a x), bits (sc 22 (sc 21 x))),
     ("optional, 2", bits (optional 2 a x), bits (sc 23 x)),
     ("pairNested", bits (pairNested 1 a x), bits (sc 25 (Tensor.zipWith (fun u v => u + v) (sc 21 x) (sc 22 (sc 21 x))))),
+    ("plainHelper", bits (plainHelper 21 a x), bits (sc 22 (sc 21 x))),
+    ("plainHelperValue", bits (plainHelperValue 21 a x), bits (sc 22 (sc 21 x))),
+    ("swapped", bits (swapped 22 a x), bits (sc 22 (sc 21 x))),
+    ("composedSteps", bits (composedSteps 21 a x), bits (sc 23 (sc 22 (sc 21 x)))),
+    ("composedLets", bits (composedLets 21 a x), bits (sc 23 (sc 22 (sc 21 x)))),
+    ("levelIf, 21", bits (levelIf 21 a x), bits (sc 22 (sc 21 x))),
+    ("levelIf, 22", bits (levelIf 22 a x), bits (sc 23 (sc 22 x))),
+    ("levelBif, 21", bits (levelBif 21 a x), bits (sc 22 (sc 21 x))),
+    ("levelBif, 22", bits (levelBif 22 a x), bits (sc 23 (sc 22 x))),
     ("ifValue", bits (ifValue 2 a x), bits (sc 22 x)),
     ("twoOutputs, 1", bits u, bits (ref (fun t => t * conv 2) (Tensor.replicate 0))),
     ("twoOutputs, 2", bits v, bits (ref (fun t => t + conv 1) (Tensor.replicate 0))),
@@ -265,7 +274,11 @@ run_meta do
       (``matchSucc, some 2, [21, 25]), (``matchTwice, none, [0, 0, 21, 22]),
       (``pairValue, some 1, [21, 22]), (``pairValue, some 2, [21, 23]), (``pairNumber, some 21, [21, 22]),
       (``levels, some 21, [21, 22, 23]), (``optional, some 1, [21, 22]), (``optional, some 2, [23]),
-      (``pairNested, some 1, [0, 21, 22, 25]), (``pairNested, some 0, [21, 22, 23]), (``ifValue, some 1, [21]), (``ifValue, some 2, [22])] do
+      (``pairNested, some 1, [0, 21, 22, 25]), (``pairNested, some 0, [21, 22, 23]), (``ifValue, some 1, [21]), (``ifValue, some 2, [22]),
+      (``plainHelper, some 21, [21, 22]), (``plainHelperValue, some 21, [21, 22]), (``plainHelperValue, some 5, [21, 23]),
+      (``swapped, some 22, [21, 22]), (``composedSteps, some 21, [21, 22, 23]), (``composedLets, some 21, [21, 22, 23]),
+      (``levelIf, some 21, [21, 22]), (``levelIf, some 22, [22, 23]), (``levelBif, some 21, [21, 22]), (``levelBif, some 22, [22, 23]),
+      (``levelBif, some 23, [23, 24])] do
     let got ← multiples n d
     unless (got.toArray.qsort (· < ·)).toList == want && got.length == want.length do throwError "{n} at {d}: {got}, expected {want}"
 

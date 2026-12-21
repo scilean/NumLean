@@ -24,7 +24,8 @@ The shapes of the kernels of downstream projects, each launched by a declaration
   with the number written with a parameter of the declaration;
 * `twoOutputs`, `twoOutputsFrom`: a kernel with two outputs, whose tensors a `match` takes apart (`let (u, v, ()) := …`);
 * `matchValue`, `matchSucc`: a `match` on a listed value and a launch, decided by the value; `pairValue`, `pairNumber`, `levels`, `optional`,
-  `pairNested`: the value in one term with a launch; `ifValue`: an `if`; `matchTwice`: launches used several times;
+  `pairNested`: the value in one term with a launch; `plainHelper`, `plainHelperValue`, `swapped`, `composedSteps`, `composedLets`,
+  `levelIf`, `levelBif`: a level behind a function, several steps, or in a condition; `ifValue`: an `if`; `matchTwice`: launches used several times;
 * `scaleAdd`: a family of kernels with the attribute on the family; `scaleAddTwice` two launches of it, one the operand of
   the other, through a helper with `@[jit_unfold]`.
 
@@ -313,5 +314,55 @@ def pairNested (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
 /-- `21` at `d = 1`, `22` at any other: a plain `if`. -/
 @[jit_precompile Float32, Float64 (d := 1, 2)]
 def ifValue (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] := if d = 1 then launchScale 21 s x else launchScale 22 s x
+
+/-! ### A level that is known, after functions and steps -/
+
+/-- The next level: it launches nothing, so it has no attribute. -/
+def nextLevel {n : Nat} (p : Nat × R^[n]) : Nat × R^[n] := (p.1 + 1, p.2)
+
+/-- At `d = 21` the kernels `21`, `22`. -/
+@[jit_precompile Float32, Float64 (d := 21)]
+def plainHelper (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match nextLevel (d, launchScale 21 s x) with
+  | (k, y) => launchScale k s y
+
+/-- At `d = 21` the kernels `21`, `22`: a number behind the function decides the `match`. -/
+@[jit_precompile Float32, Float64 (d := 21)]
+def plainHelperValue (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match nextLevel (d, launchScale 21 s x) with
+  | (22, y) => launchScale 22 s y
+  | (_, y) => launchScale 23 s y
+
+/-- At `d = 22` the kernels `21`, `22`. -/
+@[jit_precompile Float32, Float64 (d := 22)]
+def swapped (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match (d, launchScale 21 s x).swap with
+  | (y, k) => launchScale k s y
+
+/-- At `d = 21` the kernels `21`, `22`, `23`: no `match` between the steps. -/
+@[jit_precompile Float32, Float64 (d := 21)]
+def composedSteps (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match levelStep s (levelStep s (d, x)) with
+  | (k, y) => launchScale k s y
+
+/-- The same with the state in a `let` and its parts by projections. -/
+@[jit_precompile Float32, Float64 (d := 21)]
+def composedLets (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  let p := levelStep s (d, x)
+  let q := levelStep s p
+  launchScale q.1 s q.2
+
+/-- An `if` on the level of a state: at `d = 21` the kernels `21`, `22`, at `d = 22` the kernels `22`, `23`. -/
+@[jit_precompile Float32, Float64 (d := 21, 22)]
+def levelIf (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  let p := levelStep s (d, x)
+  if p.1 = 22 then launchScale 22 s p.2 else launchScale 23 s p.2
+
+/-- `dite` and `bif` on the level: at `d = 21` the kernels `21`, `22`, at `d = 22` the kernels `22`, `23`. -/
+@[jit_precompile Float32, Float64 (d := 21, 22)]
+def levelBif (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match levelStep s (d, x) with
+  | (k, y) =>
+    bif k == 22 then launchScale 22 s y else if _h : k = 23 then launchScale k s y else launchScale 24 s y
 
 end NumLean.Tests.KernelLang.Host.JitPrecompile

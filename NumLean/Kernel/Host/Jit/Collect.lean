@@ -21,7 +21,8 @@ attribute that compile them with a module (`Host/Jit/Precompile.lean`):
    the declaration, the call sites of `compile_ofFn`) down to the fields of `KernelOps`. The arguments of a launch are read
    too, since an input may be the result of another launch, and so is every branch of an `if` or a `match` that the listed
    values do not decide. What is known beside a launch is used (`match (d + 1, k.run …) with`, a step of a method that
-   returns its level and its tensor). A call of another declaration that launches (`JitUnfold.coverage`) is reported, with whether its kernels
+   returns its level and its tensor): a number, a `Bool` or an enumeration that a `match`, an `if` or a kernel needs is
+   computed (`valueOf?`), through any function and through several steps. A call of another declaration that launches (`JitUnfold.coverage`) is reported, with whether its kernels
    are compiled at the scalar of the call;
 3. `closeKernel`: the kernel of a launch must be closed now. What it depends on otherwise is named in the message, or is the one
    number computed at run time whose values are listed (`holes`).
@@ -91,24 +92,79 @@ where
   /-- Both host scalars are in the list. -/
   bothIn (ss : List Name) : Bool := ss.contains ``Float32 && ss.contains ``Float64
 
-/-- The term with a decided `if` or a `match` on constructors at its head reduced. -/
+/-- The numeral that the term `e` of type `Nat` computes to, or the constructor for an enumeration (`Bool`), definitions unfolded; `none` when
+it is not known, and for another type. Only what the value needs is unfolded: the level of a state is found without its tensor. -/
+partial def valueOf? (e : Lean.Expr) : MetaM (Option Lean.Expr) := withTransparency .default do
+  let .const T _ ← whnfR (← inferType e) | return none
+  if T == ``Nat then return (← nat 0 e).map mkNatLit
+  unless ← isEnumType T do return none
+  let v ← whnf e
+  return if v.isConst && (← isConstructorApp v) then some v else none
+where
+  /-- `k + e` as a number. -/
+  nat (k : Nat) (e : Lean.Expr) : MetaM (Option Nat) := do
+    let e ← whnf e
+    if let some n := e.rawNatLit? then return some (k + n)
+    if e.isConstOf ``Nat.zero then return some k
+    if e.isAppOfArity ``Nat.succ 1 then return ← nat (k + 1) e.appArg!
+    if e.isAppOfArity ``OfNat.ofNat 3 then return ← nat k e.appFn!.appArg!
+    return none
+
+/-- `e` with the value of each part that mentions a variable and is known all the same (`valueOf?`): `(d + 1, x).1`. -/
+def withValues (e : Lean.Expr) : MetaM Lean.Expr := do
+  if !e.hasFVar then return e
+  Meta.transform e (pre := fun e => do
+    if !e.hasFVar then return .done e
+    unless e.isApp || e.isProj do return .continue
+    return (← valueOf? e).elim .continue .done)
+
+/-- The value of the condition `e` of type `Bool` when it is known. -/
+def condition? (e : Lean.Expr) : MetaM (Option Bool) := do
+  let e ← withValues e
+  if e.hasFVar || e.hasMVar then return none
+  let v ← withTransparency .default (whnf e)
+  return if v.isConstOf ``Bool.true then some true else if v.isConstOf ``Bool.false then some false else none
+
+/-- The term with a decided `if` or `bif`, or a `match` on constructors, at its head reduced. -/
 def reduceHead? (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
-  if e.isAppOfArity ``ite 5 || e.isAppOfArity ``dite 5 then
-    let args := e.getAppArgs
+  let args := e.getAppArgs
+  if (e.isAppOf ``ite || e.isAppOf ``dite) && args.size ≥ 5 then
     let (p, inst) := (args[1]!, args[2]!)
-    if p.hasFVar || p.hasMVar then return none
-    let dec := mkApp2 (mkConst ``Decidable.decide) p inst
-    let b ← withAtLeastTransparency .default (whnf dec)
-    let (branch, proof) ← if b.isConstOf ``Bool.true then pure (args[3]!, ``of_decide_eq_true)
-      else if b.isConstOf ``Bool.false then pure (args[4]!, ``of_decide_eq_false)
-      else return none
-    if e.isAppOf ``ite then return some branch
-    return some (mkApp branch (mkApp3 (mkConst proof) p inst (← mkEqRefl b))).headBeta
+    let some b ← condition? (mkApp2 (mkConst ``Decidable.decide) p inst) | return none
+    let branch := if b then args[3]! else args[4]!
+    if e.isAppOf ``ite then return some (mkAppN branch (args.drop 5)).headBeta
+    let proof := mkApp3 (mkConst (if b then ``of_decide_eq_true else ``of_decide_eq_false)) p inst (← mkEqRefl (toExpr b))
+    return some (mkAppN branch (#[proof] ++ args.drop 5)).headBeta
+  if e.isAppOf ``cond && args.size ≥ 4 then
+    let some b ← condition? args[1]! | return none
+    return some (mkAppN (if b then args[2]! else args[3]!) (args.drop 4)).headBeta
   if (← isMatcherApp e) then
     match ← reduceMatcher? e with
     | .reduced e' => return some e'
     | _ => return none
   return none
+
+/-- **`e` with the numbers in it that are known** (`valueOf?`): `e` itself, or the fields of the structure that it is, also of one that is not made
+here (`(2, (f p).2)` for the pair `f p`). -/
+partial def withKnownFields (e : Lean.Expr) : MetaM Lean.Expr := do
+  if let some v ← valueOf? e then return v
+  let e' ← whnfR e
+  if let .const n us := e'.getAppFn then
+    if let some (.ctorInfo c) := (← getEnv).find? n then
+      if e'.getAppNumArgs == c.numParams + c.numFields then
+        let args := e'.getAppArgs
+        let fields ← (args.drop c.numParams).mapM fun a => do if ← isProof a then return a else withKnownFields a
+        return mkAppN (mkConst n us) (args.take c.numParams ++ fields)
+  let ty ← whnfR (← inferType e)
+  let .const S us := ty.getAppFn | return e
+  let env ← getEnv
+  unless isStructure env S && !isClass env S && !(← isProp ty) do return e
+  let some (.inductInfo info) := env.find? S | return e
+  if info.isRec || info.numIndices != 0 then return e
+  let c := getStructureCtor env S
+  let projs := Array.ofFn fun i : Fin c.numFields => Lean.Expr.proj S i.val e
+  let fields ← projs.mapM fun a => do if ← isProof a then return a else withKnownFields a
+  return if fields == projs then e else mkAppN (mkConst c.name us) (ty.getAppArgs ++ fields)
 
 /-- The position of the first field among the arguments of `e` when it is a constructor with all its arguments. -/
 def fieldsOfConstructor? (e : Lean.Expr) : MetaM (Option Nat) := do
@@ -181,15 +237,21 @@ where
         return some ((v.instantiateLevelParams ci.levelParams us).beta args)
       return none
     | _ => return none
-  /-- **A `match` with discriminants that launch**, `let (a, b, ()) := k.runAll …; …` or `match d, k.run … with`, reduced where what is
-  known beside the launches decides it. These discriminants are read, and brought to constructors as far as they go
-  (`expose`). What still launches in them is hidden in variables while the `match` is reduced, since the reduction would unfold a
-  launch to a field of `KernelOps` that is no call which is recognised; then it is put back, so no variable is left in the
-  result. `none` for every other `match`, and for one that is not decided, of which all alternatives are read. -/
+  /-- **A `match`**, also one with discriminants that launch, `let (a, b, ()) := k.runAll …; …` or `match d, k.run … with`, reduced where
+  what is known decides it. The discriminants that launch are read, and brought to constructors as far as they go (`expose`). What
+  still launches in them is hidden in variables while the `match` is reduced, since the reduction would unfold a launch to a
+  field of `KernelOps` that is no call which is recognised; then it is put back, so no variable is left in the result. Where
+  that decides nothing, the numbers are computed (`withKnownFields`: `match f (d, k.run …) with | (2, y) => …`). `none` for a `match` that
+  is not decided, of which all alternatives are read. -/
   stepMatch? (e : Lean.Expr) : CollectM (Option Lean.Expr) := do
     let some m ← matchMatcherApp? e | return none
-    unless ← m.discrs.anyM launches do return none
     let discrs ← m.discrs.mapM fun d => do if ← launches d then expose d else return d
+    if let some e' ← reduce m discrs then return some e'
+    let known ← discrs.mapM fun d => withKnownFields d
+    if known == discrs then return none
+    reduce m known
+  /-- The `match` with the discriminants `discrs` reduced, where what launches in them is hidden. -/
+  reduce (m : MatcherApp) (discrs : Array Lean.Expr) : CollectM (Option Lean.Expr) := do
     let hidden := (← discrs.mapM parts).flatten.toList.eraseDups.toArray
     let decls : Array (Name × (Array Lean.Expr → CollectM Lean.Expr)) := hidden.map fun t => (`x, fun _ => inferType t)
     withLocalDeclsD decls fun xs => do
@@ -350,9 +412,10 @@ of `skip` (listed as `(B := _)`). Fails with what it depends on otherwise. -/
 def closeKernel (n : Name) (params : Array Lean.Expr) (skip : List Name) (holes : List Nat) (k : Lean.Expr) :
     MetaM (Array Lean.Expr) := do
   let k₀ ← instantiateMVars k
-  -- what it depends on may go by computing it (`Kernel.built`, `Kernel.memo`, a projection of a pair)
+  -- what it depends on may go by computing it (`Kernel.built`, `Kernel.memo`, a projection of a pair, the level of a state)
   let k ← if k₀.hasFVar then whnfR k₀ else pure k₀
   let k ← if k.hasFVar then Meta.transform k (pre := fun e => do return (← fieldOfMk? e).elim .continue .visit) else pure k
+  let k ← withValues k
   if !k.hasFVar then return #[k]
   let ((), nats, vars) ← (openParts k).run (#[], #[])
   let used := params.filter fun p => (nats ++ vars).any (·.containsFVar p.fvarId!)
