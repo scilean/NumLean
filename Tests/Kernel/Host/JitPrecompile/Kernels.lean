@@ -25,7 +25,8 @@ The shapes of the kernels of downstream projects, each launched by a declaration
 * `twoOutputs`, `twoOutputsFrom`: a kernel with two outputs, whose tensors a `match` takes apart (`let (u, v, ()) := …`);
 * `matchValue`, `matchSucc`: a `match` on a listed value and a launch, decided by the value; `pairValue`, `pairNumber`, `levels`, `optional`,
   `pairNested`: the value in one term with a launch; `plainHelper`, `plainHelperValue`, `swapped`, `composedSteps`, `composedLets`,
-  `levelIf`, `levelBif`: a level behind a function, several steps, or in a condition; `ifValue`: an `if`; `matchTwice`: launches used several times;
+  `levelIf`, `levelBif`: a level behind a function, several steps, or in a condition; `halved`, `coarserTwice`,
+  `coarserIf`, `manySteps`: a level that is divided; `tooDeep`: a number that is not computed; `ifValue`: an `if`; `matchTwice`: launches used several times;
 * `scaleAdd`: a family of kernels with the attribute on the family; `scaleAddTwice` two launches of it, one the operand of
   the other, through a helper with `@[jit_unfold]`.
 
@@ -364,5 +365,50 @@ def levelBif (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
   match levelStep s (d, x) with
   | (k, y) =>
     bif k == 22 then launchScale 22 s y else if _h : k = 23 then launchScale k s y else launchScale 24 s y
+
+/-! ### Numbers that are divided -/
+
+/-- The level halved by a function that is not looked through. -/
+def halfLevel {n : Nat} (p : Nat × R^[n]) : Nat × R^[n] := (p.1 / 2, p.2)
+
+/-- At `d = 42` the kernels `21`, `22`: the quotient, a remainder and a logarithm behind plain functions. -/
+@[jit_precompile Float32, Float64 (d := 42)]
+def halved (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match halfLevel (d, launchScale 22 s x) with
+  | (k, y) => launchScale (k % 5 + Nat.log2 k + 16) s y
+
+/-- A step to a coarser level. -/
+@[jit_unfold]
+def coarser (s : R) {n : Nat} (p : Nat × R^[n]) : Nat × R^[n] := (p.1 / 2 + 11, launchScale p.1 s p.2)
+
+/-- The levels are `21`, `21`, `21` at `d = 21`, and `24`, `23`, `22` at `d = 24`. -/
+@[jit_precompile Float32, Float64 (d := 21, 24)]
+def coarserTwice (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match coarser s (coarser s (d, x)) with
+  | (k, y) => launchScale k s y
+
+/-- At `d = 22` the kernel `22`; at `d = 24` the kernels `24`, `23`. -/
+@[jit_precompile Float32, Float64 (d := 22, 24)]
+def coarserIf (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  let p := coarser s (d, x)
+  if p.1 = 22 then launchScale 22 s p.2 else launchScale 23 s p.2
+
+/-- A step whose next level reads the level twice, in the condition and in a branch. -/
+@[jit_unfold]
+def collatz (s : R) {n : Nat} (p : Nat × R^[n]) : Nat × R^[n] :=
+  (if p.1 % 2 = 0 then p.1 / 2 else 3 * p.1 + 1, launchScale 21 s p.2)
+
+/-- Fourteen steps from `d = 11` end at `1`: the kernels `21`, `22`. Each level has to be computed once: read again wherever it occurs, `d` would be read `2 ^ 14` times. -/
+@[jit_precompile Float32, Float64 (d := 11)]
+def manySteps (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  let p := collatz s (collatz s (collatz s (collatz s (collatz s (collatz s (collatz s (d, x)))))))
+  let p := collatz s (collatz s (collatz s (collatz s (collatz s (collatz s (collatz s p))))))
+  if p.1 = 1 then launchScale 22 s p.2 else launchScale 23 s p.2
+
+/-- The number of the condition is too deep to compute, and depends on the size: the kernels of both branches, `21` and `22`. -/
+@[jit_precompile Float32, Float64 (d := 1000)]
+def tooDeep (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  let k := (List.range d).foldl (fun k i => if i < n then k + 1 else k) 0
+  if k = 5 then launchScale 21 s x else launchScale 22 s x
 
 end NumLean.Tests.KernelLang.Host.JitPrecompile

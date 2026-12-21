@@ -22,7 +22,9 @@ attribute that compile them with a module (`Host/Jit/Precompile.lean`):
    too, since an input may be the result of another launch, and so is every branch of an `if` or a `match` that the listed
    values do not decide. What is known beside a launch is used (`match (d + 1, k.run …) with`, a step of a method that
    returns its level and its tensor): a number, a `Bool` or an enumeration that a `match`, an `if` or a kernel needs is
-   computed (`valueOf?`), through any function and through several steps. A call of another declaration that launches (`JitUnfold.coverage`) is reported, with whether its kernels
+   computed (`valueOf?`), through any function and through several steps. Not computed, so that all branches are read, are a number
+   that needs a recursion deeper than `maxRecDepth`, one behind an irreducible definition, and an `Option` or another
+   inductive type that a function makes which is not looked through. A call of another declaration that launches (`JitUnfold.coverage`) is reported, with whether its kernels
    are compiled at the scalar of the call;
 3. `closeKernel`: the kernel of a launch must be closed now. What it depends on otherwise is named in the message, or is the one
    number computed at run time whose values are listed (`holes`).
@@ -62,8 +64,18 @@ structure Found where
   /-- A launch, or a call of a declaration that launches, was met since this was last set to `false`. -/
   met : Bool := false
 
+/-- What is known of the terms that mention a variable: each is computed once, also when many terms share it. -/
+structure Known where
+  /-- The values (`Value.value?`). -/
+  values : ExprMap (Option Lean.Expr) := {}
+  /-- The terms reduced at their heads (`Value.head`). -/
+  heads : ExprMap Lean.Expr := {}
+
+/-- The programs that compute values. -/
+abbrev ValueM : Type → Type := StateRefT Known MetaM
+
 /-- The programs that read a declaration. -/
-abbrev CollectM : Type → Type := StateRefT Found MetaM
+abbrev CollectM : Type → Type := StateRefT Found ValueM
 
 /-- The position of the scalar and of the kernel among the arguments of the fields of `KernelOps`. -/
 def launchPositions : MetaM (Nat × Nat) := do
@@ -92,61 +104,164 @@ where
   /-- Both host scalars are in the list. -/
   bothIn (ss : List Name) : Bool := ss.contains ``Float32 && ss.contains ``Float64
 
-/-- The numeral that the term `e` of type `Nat` computes to, or the constructor for an enumeration (`Bool`), definitions unfolded; `none` when
-it is not known, and for another type. Only what the value needs is unfolded: the level of a state is found without its tensor. -/
-partial def valueOf? (e : Lean.Expr) : MetaM (Option Lean.Expr) := withTransparency .default do
-  let .const T _ ← whnfR (← inferType e) | return none
-  if T == ``Nat then return (← nat 0 e).map mkNatLit
-  unless ← isEnumType T do return none
-  let v ← whnf e
-  return if v.isConst && (← isConstructorApp v) then some v else none
-where
-  /-- `k + e` as a number. -/
-  nat (k : Nat) (e : Lean.Expr) : MetaM (Option Nat) := do
-    let e ← whnf e
-    if let some n := e.rawNatLit? then return some (k + n)
-    if e.isConstOf ``Nat.zero then return some k
-    if e.isAppOfArity ``Nat.succ 1 then return ← nat (k + 1) e.appArg!
-    if e.isAppOfArity ``OfNat.ofNat 3 then return ← nat k e.appFn!.appArg!
-    return none
+/-! ### Known numbers beside variables
 
-/-- `e` with the value of each part that mentions a variable and is known all the same (`valueOf?`): `(d + 1, x).1`. -/
-def withValues (e : Lean.Expr) : MetaM Lean.Expr := do
+`whnf` computes no `/` or `%` on a term with a variable, although the value may not depend on it (`(8, x).1 / 2`), and computes
+a term again wherever it occurs. So a term with variables is reduced here one definition at a time, the arguments that are
+numbers first, and a term without any is left to `whnf`. Every step is one of `whnf`, so a value is definitionally equal to its term. -/
+
+/-- The position of the first field among the arguments of `e` when it is a constructor with all its arguments. -/
+def fieldsOfConstructor? (e : Lean.Expr) : MetaM (Option Nat) := do
+  let .const n _ := e.getAppFn | return none
+  let some (.ctorInfo c) := (← getEnv).find? n | return none
+  return if e.getAppNumArgs == c.numParams + c.numFields then some c.numParams else none
+
+/-- `e` with the value `value?` of each part that mentions a variable and has one: `(d + 1, x).1`. -/
+def replaceValues (value? : Lean.Expr → ValueM (Option Lean.Expr)) (e : Lean.Expr) : ValueM Lean.Expr := do
   if !e.hasFVar then return e
   Meta.transform e (pre := fun e => do
     if !e.hasFVar then return .done e
     unless e.isApp || e.isProj do return .continue
-    return (← valueOf? e).elim .continue .done)
+    return (← value? e).elim .continue .done)
 
-/-- The value of the condition `e` of type `Bool` when it is known. -/
-def condition? (e : Lean.Expr) : MetaM (Option Bool) := do
-  let e ← withValues e
+namespace Value
+
+mutual
+
+/-- The numeral that the term `e` of type `Nat` computes to, or the constructor for an enumeration (`Bool`); `none` when it is not
+known, and for another type. Fails at the depth of the recursion (`valueOf?` does not). -/
+partial def value? (e : Lean.Expr) : ValueM (Option Lean.Expr) := do
+  let .const T _ ← whnfR (← inferType e) | return none
+  unless T == ``Nat || (← isEnumType T) do return none
+  if e.hasFVar then if let some v := (← get).values[e]? then return v
+  let v ← withIncRecDepth do
+    let v ← head e
+    if T == ``Nat then return (← nat? 0 v).map mkNatLit
+    return if v.isConst && (← isConstructorApp v) then some v else none
+  if e.hasFVar then modify fun s => { s with values := s.values.insert e v }
+  return v
+
+/-- `k + e` as a number, `e` reduced at its head. -/
+partial def nat? (k : Nat) (e : Lean.Expr) : ValueM (Option Nat) := do
+  if let some n := e.rawNatLit? then return some (k + n)
+  if e.isConstOf ``Nat.zero then return some k
+  if e.isAppOfArity ``Nat.succ 1 then return ← nat? (k + 1) (← head e.appArg!)
+  if e.isAppOfArity ``OfNat.ofNat 3 then return ← nat? k (← head e.appFn!.appArg!)
+  return none
+
+/-- `e` reduced at its head, definitions unfolded, as far as what is known goes. -/
+partial def head (e : Lean.Expr) : ValueM Lean.Expr := do
+  if !e.hasFVar then return ← whnf e
+  if let some v := (← get).heads[e]? then return v
+  let mut v := e
+  repeat
+    let some v' ← step? v | break
+    v := v'
+    if !v.hasFVar then
+      v ← whnf v
+      break
+  modify fun s => { s with heads := s.heads.insert e v }
+  return v
+
+/-- One step at the head of `e`, which mentions a variable. -/
+partial def step? (e : Lean.Expr) : ValueM (Option Lean.Expr) := do
+  match e with
+  | .mdata _ b => return some b
+  | .letE _ _ v b _ => return some (b.instantiate1 v)
+  | .proj .. => project? e #[]
+  | .app .. | .const .. => do
+    let f := e.getAppFn
+    let args := e.getAppArgs
+    if f.isLambda then return some e.headBeta
+    if f.isProj then return ← project? f args
+    unless f.isConst do return none
+    if (← fieldsOfConstructor? e).isSome then return none
+    if (e.isAppOf ``ite || e.isAppOf ``dite || e.isAppOf ``cond) && args.size ≥ 4 then return ← branch? decided? e
+    if let some m ← matchMatcherApp? e then
+      match ← reduceMatcher? { m with discrs := ← m.discrs.mapM fields }.toExpr with
+      | .reduced e' => return some e'
+      | _ => return none
+    -- the numbers among the arguments first, as in a program: `/` and a recursion need them
+    let args' ← args.mapM fun a => do if a.hasFVar then return (← value? a).getD a else return a
+    let e := if args' == args then e else mkAppN f args'
+    if !e.hasFVar then return some e
+    if let some e' ← unfoldDefinition? e then return some e'
+    let e' ← whnfCore e
+    return if e' == e then none else some e'
+  | _ => return none
+
+/-- The field `p` of a structure that reduces to a constructor, applied to `args`. -/
+partial def project? (p : Lean.Expr) (args : Array Lean.Expr) : ValueM (Option Lean.Expr) := do
+  let .proj _ i s := p | return none
+  let s ← head s
+  let some k ← fieldsOfConstructor? s | return none
+  return some (s.getAppArgs[k + i]!.beta args)
+
+/-- A discriminant with its constructor, the numbers in it, and those in the tuples in it. -/
+partial def fields (e : Lean.Expr) : ValueM Lean.Expr := do
+  if !e.hasFVar then return e
+  if let some v ← value? e then return v
+  let v ← head e
+  let some k ← fieldsOfConstructor? v | return v
+  let args := v.getAppArgs
+  let known ← (args.drop k).mapM fun a => do
+    if ← isProof a then return a
+    let ty ← whnfR (← inferType a)
+    if [``Prod, ``MProd, ``PProd].any ty.isAppOf then fields a else return (← value? a).getD a
+  return mkAppN v.getAppFn (args.take k ++ known)
+
+/-- The value of the condition `e` of type `Bool`. -/
+partial def decided? (e : Lean.Expr) : ValueM (Option Bool) := do
+  let e ← replaceValues value? e
   if e.hasFVar || e.hasMVar then return none
-  let v ← withTransparency .default (whnf e)
+  let v ← whnf e
   return if v.isConstOf ``Bool.true then some true else if v.isConstOf ``Bool.false then some false else none
 
-/-- The term with a decided `if` or `bif`, or a `match` on constructors, at its head reduced. -/
-def reduceHead? (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
+/-- The branch of an `if` or a `bif` at the head of `e`, where the condition is decided by `decided?`. -/
+partial def branch? (decided? : Lean.Expr → ValueM (Option Bool)) (e : Lean.Expr) : ValueM (Option Lean.Expr) := do
   let args := e.getAppArgs
   if (e.isAppOf ``ite || e.isAppOf ``dite) && args.size ≥ 5 then
     let (p, inst) := (args[1]!, args[2]!)
-    let some b ← condition? (mkApp2 (mkConst ``Decidable.decide) p inst) | return none
+    let some b ← decided? (mkApp2 (mkConst ``Decidable.decide) p inst) | return none
     let branch := if b then args[3]! else args[4]!
     if e.isAppOf ``ite then return some (mkAppN branch (args.drop 5)).headBeta
     let proof := mkApp3 (mkConst (if b then ``of_decide_eq_true else ``of_decide_eq_false)) p inst (← mkEqRefl (toExpr b))
     return some (mkAppN branch (#[proof] ++ args.drop 5)).headBeta
   if e.isAppOf ``cond && args.size ≥ 4 then
-    let some b ← condition? args[1]! | return none
+    let some b ← decided? args[1]! | return none
     return some (mkAppN (if b then args[2]! else args[3]!) (args.drop 4)).headBeta
+  return none
+
+end
+
+/-- `x`, or `none` where it is too deep to compute: a value decides which kernels are left out, and none has to be. -/
+def orUnknown {α : Type} (x : ValueM (Option α)) : ValueM (Option α) :=
+  tryCatchRuntimeEx x fun ex => if ex.isMaxRecDepth then return none else throw ex
+
+end Value
+
+/-- **The value of `e`**, a number, a `Bool` or a constructor of an enumeration, where it is known (`Value.value?`) and not too deep to compute. -/
+def valueOf? (e : Lean.Expr) : ValueM (Option Lean.Expr) := do
+  let v ← Value.orUnknown (withTransparency .default (Value.value? e))
+  if v.isNone && e.hasFVar then modify fun s => { s with values := s.values.insert e none }
+  return v
+
+/-- The value of the condition `e` of type `Bool` when it is known. -/
+def condition? (e : Lean.Expr) : ValueM (Option Bool) := Value.orUnknown (withTransparency .default (Value.decided? e))
+
+/-- The term with a decided `if` or `bif`, or a `match` on constructors, at its head reduced. -/
+def reduceHead? (e : Lean.Expr) : ValueM (Option Lean.Expr) := do
+  if let some e' ← Value.branch? condition? e then return some e'
   if (← isMatcherApp e) then
-    match ← reduceMatcher? e with
-    | .reduced e' => return some e'
-    | _ => return none
+    return ← Value.orUnknown do
+      match ← reduceMatcher? e with
+      | .reduced e' => return some e'
+      | _ => return none
   return none
 
 /-- **`e` with the numbers in it that are known** (`valueOf?`): `e` itself, or the fields of the structure that it is, also of one that is not made
 here (`(2, (f p).2)` for the pair `f p`). -/
-partial def withKnownFields (e : Lean.Expr) : MetaM Lean.Expr := do
+partial def withKnownFields (e : Lean.Expr) : ValueM Lean.Expr := do
   if let some v ← valueOf? e then return v
   let e' ← whnfR e
   if let .const n us := e'.getAppFn then
@@ -165,12 +280,6 @@ partial def withKnownFields (e : Lean.Expr) : MetaM Lean.Expr := do
   let projs := Array.ofFn fun i : Fin c.numFields => Lean.Expr.proj S i.val e
   let fields ← projs.mapM fun a => do if ← isProof a then return a else withKnownFields a
   return if fields == projs then e else mkAppN (mkConst c.name us) (ty.getAppArgs ++ fields)
-
-/-- The position of the first field among the arguments of `e` when it is a constructor with all its arguments. -/
-def fieldsOfConstructor? (e : Lean.Expr) : MetaM (Option Nat) := do
-  let .const n _ := e.getAppFn | return none
-  let some (.ctorInfo c) := (← getEnv).find? n | return none
-  return if e.getAppNumArgs == c.numParams + c.numFields then some c.numParams else none
 
 /-- **Read `e`** for the launches of the declaration `root` at the scalar `R` (see the module documentation). -/
 partial def collect (root : Name) (pos : Nat × Nat) (e : Lean.Expr) : CollectM Unit := do
@@ -410,12 +519,13 @@ def fieldOfMk? (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
 itself, or one per value of `holes` when it depends on one number computed at run time, also one computed from the parameters; none when it depends on a parameter
 of `skip` (listed as `(B := _)`). Fails with what it depends on otherwise. -/
 def closeKernel (n : Name) (params : Array Lean.Expr) (skip : List Name) (holes : List Nat) (k : Lean.Expr) :
-    MetaM (Array Lean.Expr) := do
+    ValueM (Array Lean.Expr) := do
   let k₀ ← instantiateMVars k
   -- what it depends on may go by computing it (`Kernel.built`, `Kernel.memo`, a projection of a pair, the level of a state)
-  let k ← if k₀.hasFVar then whnfR k₀ else pure k₀
+  let k ← replaceValues valueOf? k₀
+  let k ← if k.hasFVar then whnfR k else pure k
   let k ← if k.hasFVar then Meta.transform k (pre := fun e => do return (← fieldOfMk? e).elim .continue .visit) else pure k
-  let k ← withValues k
+  let k ← replaceValues valueOf? k
   if !k.hasFVar then return #[k]
   let ((), nats, vars) ← (openParts k).run (#[], #[])
   let used := params.filter fun p => (nats ++ vars).any (·.containsFVar p.fvarId!)
@@ -466,12 +576,14 @@ def kernelsOf (n : Name) (R : Option Lean.Expr) (vals : List (Name × Lean.Expr)
       return (#[(none, k)], #[])
     JitUnfold.checkReadable n
     let some e' ← delta? e | throwError "`{.ofConstName n}` has no definition"
-    let ((), found) ← (collect n (← launchPositions) e'.headBeta).run {}
-    let mut out := #[]
-    for l in found.launches do
-      for k in ← withLCtx l.lctx l.insts <| closeKernel n params skip holes l.kernel do
-        -- the launches of one kernel, on several paths or with other arguments, are one entry
-        unless out.contains (some l.scalar, k) do out := out.push (some l.scalar, k)
-    return (out, found.calls)
+    let read : ValueM (Array (Option Lean.Expr × Lean.Expr) × Array (Name × Bool)) := do
+      let ((), found) ← (collect n (← launchPositions) e'.headBeta).run {}
+      let mut out := #[]
+      for l in found.launches do
+        for k in ← withLCtx l.lctx l.insts <| closeKernel n params skip holes l.kernel do
+          -- the launches of one kernel, on several paths or with other arguments, are one entry
+          unless out.contains (some l.scalar, k) do out := out.push (some l.scalar, k)
+      return (out, found.calls)
+    read.run' {}
 
 end NumLean.KernelLang.Host.Jit

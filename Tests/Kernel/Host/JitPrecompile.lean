@@ -137,6 +137,12 @@ def loops (conv : Float → R) (bits : {n : Nat} → R^[n] → Array UInt64) : L
     ("composedLets", bits (composedLets 21 a x), bits (sc 23 (sc 22 (sc 21 x)))),
     ("levelIf, 21", bits (levelIf 21 a x), bits (sc 22 (sc 21 x))),
     ("levelIf, 22", bits (levelIf 22 a x), bits (sc 23 (sc 22 x))),
+    ("halved", bits (halved 42 a x), bits (sc 21 (sc 22 x))),
+    ("coarserTwice, 21", bits (coarserTwice 21 a x), bits (sc 21 (sc 21 (sc 21 x)))),
+    ("coarserTwice, 24", bits (coarserTwice 24 a x), bits (sc 22 (sc 23 (sc 24 x)))),
+    ("coarserIf, 22", bits (coarserIf 22 a x), bits (sc 22 (sc 22 x))),
+    ("coarserIf, 24", bits (coarserIf 24 a x), bits (sc 23 (sc 24 x))),
+    ("tooDeep", bits (tooDeep 1000 a x), bits (if min 1000 n = 5 then sc 21 x else sc 22 x)),
     ("levelBif, 21", bits (levelBif 21 a x), bits (sc 22 (sc 21 x))),
     ("levelBif, 22", bits (levelBif 22 a x), bits (sc 23 (sc 22 x))),
     ("ifValue", bits (ifValue 2 a x), bits (sc 22 x)),
@@ -278,7 +284,10 @@ run_meta do
       (``plainHelper, some 21, [21, 22]), (``plainHelperValue, some 21, [21, 22]), (``plainHelperValue, some 5, [21, 23]),
       (``swapped, some 22, [21, 22]), (``composedSteps, some 21, [21, 22, 23]), (``composedLets, some 21, [21, 22, 23]),
       (``levelIf, some 21, [21, 22]), (``levelIf, some 22, [22, 23]), (``levelBif, some 21, [21, 22]), (``levelBif, some 22, [22, 23]),
-      (``levelBif, some 23, [23, 24])] do
+      (``levelBif, some 23, [23, 24]),
+      (``halved, some 42, [21, 22]), (``coarserTwice, some 21, [21]), (``coarserTwice, some 24, [22, 23, 24]), (``coarserIf, some 22, [22]),
+      (``coarserIf, some 24, [23, 24]), (``manySteps, some 11, [21, 22]), (``manySteps, some 12, [21, 23]),
+      (``tooDeep, some 1000, [21, 22])] do
     let got ← multiples n d
     unless (got.toArray.qsort (· < ·)).toList == want && got.length == want.length do throwError "{n} at {d}: {got}, expected {want}"
 
