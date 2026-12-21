@@ -23,7 +23,7 @@ attribute that compile them with a module (`Host/Jit/Precompile.lean`):
    values do not decide. What is known beside a launch is used (`match (d + 1, k.run …) with`, a step of a method that
    returns its level and its tensor): a number, a `Bool` or an enumeration that a `match`, an `if` or a kernel needs is
    computed (`valueOf?`), through any function and through several steps. Not computed, so that all branches are read, are a number
-   that needs a recursion deeper than `maxRecDepth`, one behind an irreducible definition, and an `Option` or another
+   that needs a recursion deeper than `maxRecDepth` or more than a hundredth of `maxHeartbeats`, a comparison with a number that is not known, one behind an irreducible definition, and an `Option` or another
    inductive type that a function makes which is not looked through. A call of another declaration that launches (`JitUnfold.coverage`) is reported, with whether its kernels
    are compiled at the scalar of the call;
 3. `closeKernel`: the kernel of a launch must be closed now. What it depends on otherwise is named in the message, or is the one
@@ -126,10 +126,15 @@ def replaceValues (value? : Lean.Expr → ValueM (Option Lean.Expr)) (e : Lean.E
 
 namespace Value
 
+/-- The operations and comparisons of numbers that `whnf` computes on numerals. With another operand they are unknown: unfolded, they
+would take a constant apart one by one (`m + 4096 ≤ 65536` for a size `m`). -/
+def natOps : List Name := [``Nat.add, ``Nat.sub, ``Nat.mul, ``Nat.div, ``Nat.mod, ``Nat.pow, ``Nat.gcd, ``Nat.log2, ``Nat.land, ``Nat.lor,
+  ``Nat.xor, ``Nat.shiftLeft, ``Nat.shiftRight, ``Nat.beq, ``Nat.ble, ``Nat.decEq, ``Nat.decLe, ``Nat.decLt]
+
 mutual
 
 /-- The numeral that the term `e` of type `Nat` computes to, or the constructor for an enumeration (`Bool`); `none` when it is not
-known, and for another type. Fails at the depth of the recursion (`valueOf?` does not). -/
+known, and for another type. Fails at the depth of the recursion and at the limit of heartbeats (`valueOf?` does not). -/
 partial def value? (e : Lean.Expr) : ValueM (Option Lean.Expr) := do
   let .const T _ ← whnfR (← inferType e) | return none
   unless T == ``Nat || (← isEnumType T) do return none
@@ -155,6 +160,7 @@ partial def head (e : Lean.Expr) : ValueM Lean.Expr := do
   if let some v := (← get).heads[e]? then return v
   let mut v := e
   repeat
+    Core.checkSystem "the value of a term"
     let some v' ← step? v | break
     v := v'
     if !v.hasFVar then
@@ -185,6 +191,7 @@ partial def step? (e : Lean.Expr) : ValueM (Option Lean.Expr) := do
     let args' ← args.mapM fun a => do if a.hasFVar then return (← value? a).getD a else return a
     let e := if args' == args then e else mkAppN f args'
     if !e.hasFVar then return some e
+    if natOps.any e.isAppOf then return none
     if let some e' ← unfoldDefinition? e then return some e'
     let e' ← whnfCore e
     return if e' == e then none else some e'
@@ -238,16 +245,28 @@ end
 def orUnknown {α : Type} (x : ValueM (Option α)) : ValueM (Option α) :=
   tryCatchRuntimeEx x fun ex => if ex.isMaxRecDepth then return none else throw ex
 
+/-- `x` with definitions unfolded; `none` where it is too deep, or takes more than a hundredth of `maxHeartbeats` (of its default where there is
+no limit): a program may count to a large number, which is not worth the time here. -/
+def bounded {α : Type} (x : ValueM (Option α)) : ValueM (Option α) := do
+  let limit := (← readThe Core.Context).maxHeartbeats
+  let limit := (if limit == 0 then 200000 * 1000 else limit) / 100
+  let start ← IO.getNumHeartbeats
+  let x := withTheReader Core.Context (fun c => { c with initHeartbeats := start, maxHeartbeats := max 1 limit }) (withTransparency .default x)
+  let v? ← tryCatchRuntimeEx (some <$> orUnknown x) fun ex => if ex.isMaxHeartbeat then return none else throw ex
+  -- the limit of the declaration itself is no unknown value
+  if v?.isNone then Core.checkSystem "the value of a term"
+  return v?.join
+
 end Value
 
-/-- **The value of `e`**, a number, a `Bool` or a constructor of an enumeration, where it is known (`Value.value?`) and not too deep to compute. -/
+/-- **The value of `e`**, a number, a `Bool` or a constructor of an enumeration, where it is known (`Value.value?`) and not too long to compute. -/
 def valueOf? (e : Lean.Expr) : ValueM (Option Lean.Expr) := do
-  let v ← Value.orUnknown (withTransparency .default (Value.value? e))
+  let v ← Value.bounded (Value.value? e)
   if v.isNone && e.hasFVar then modify fun s => { s with values := s.values.insert e none }
   return v
 
 /-- The value of the condition `e` of type `Bool` when it is known. -/
-def condition? (e : Lean.Expr) : ValueM (Option Bool) := Value.orUnknown (withTransparency .default (Value.decided? e))
+def condition? (e : Lean.Expr) : ValueM (Option Bool) := Value.bounded (Value.decided? e)
 
 /-- The term with a decided `if` or `bif`, or a `match` on constructors, at its head reduced. -/
 def reduceHead? (e : Lean.Expr) : ValueM (Option Lean.Expr) := do

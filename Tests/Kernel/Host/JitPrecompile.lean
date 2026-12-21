@@ -142,6 +142,9 @@ def loops (conv : Float → R) (bits : {n : Nat} → R^[n] → Array UInt64) : L
     ("coarserTwice, 24", bits (coarserTwice 24 a x), bits (sc 22 (sc 23 (sc 24 x)))),
     ("coarserIf, 22", bits (coarserIf 22 a x), bits (sc 22 (sc 22 x))),
     ("coarserIf, 24", bits (coarserIf 24 a x), bits (sc 23 (sc 24 x))),
+    ("threshold", bits (threshold a x), bits (sc 21 x)),
+    ("largeConstants", bits (largeConstants 3 a x), bits (if min (n * 1000000) (2 ^ 30) < 30000000 then sc 22 x else sc 24 x)),
+    ("counted", bits (counted 20 a x), bits (sc 22 (sc 21 x))),
     ("tooDeep", bits (tooDeep 1000 a x), bits (if min 1000 n = 5 then sc 21 x else sc 22 x)),
     ("levelBif, 21", bits (levelBif 21 a x), bits (sc 22 (sc 21 x))),
     ("levelBif, 22", bits (levelBif 22 a x), bits (sc 23 (sc 22 x))),
@@ -287,7 +290,8 @@ run_meta do
       (``levelBif, some 23, [23, 24]),
       (``halved, some 42, [21, 22]), (``coarserTwice, some 21, [21]), (``coarserTwice, some 24, [22, 23, 24]), (``coarserIf, some 22, [22]),
       (``coarserIf, some 24, [23, 24]), (``manySteps, some 11, [21, 22]), (``manySteps, some 12, [21, 23]),
-      (``tooDeep, some 1000, [21, 22])] do
+      (``tooDeep, some 1000, [21, 22]), (``threshold, none, [21, 22]), (``largeConstants, some 3, [21, 22, 23, 24]),
+      (``counted, some 20, [21, 22]), (``counted, some 100000, [21, 22, 23])] do
     let got ← multiples n d
     unless (got.toArray.qsort (· < ·)).toList == want && got.length == want.length do throwError "{n} at {d}: {got}, expected {want}"
 

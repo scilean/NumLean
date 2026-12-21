@@ -26,7 +26,8 @@ The shapes of the kernels of downstream projects, each launched by a declaration
 * `matchValue`, `matchSucc`: a `match` on a listed value and a launch, decided by the value; `pairValue`, `pairNumber`, `levels`, `optional`,
   `pairNested`: the value in one term with a launch; `plainHelper`, `plainHelperValue`, `swapped`, `composedSteps`, `composedLets`,
   `levelIf`, `levelBif`: a level behind a function, several steps, or in a condition; `halved`, `coarserTwice`,
-  `coarserIf`, `manySteps`: a level that is divided; `tooDeep`: a number that is not computed; `ifValue`: an `if`; `matchTwice`: launches used several times;
+  `coarserIf`, `manySteps`: a level that is divided; `tooDeep`, `counted`: a number that is not computed;
+  `threshold`, `largeConstants`: conditions on the size; `ifValue`: an `if`; `matchTwice`: launches used several times;
 * `scaleAdd`: a family of kernels with the attribute on the family; `scaleAddTwice` two launches of it, one the operand of
   the other, through a helper with `@[jit_unfold]`.
 
@@ -410,5 +411,30 @@ def manySteps (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
 def tooDeep (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
   let k := (List.range d).foldl (fun k i => if i < n then k + 1 else k) 0
   if k = 5 then launchScale 21 s x else launchScale 22 s x
+
+/-! ### Conditions on the size, which is not known -/
+
+/-- A threshold on the size: the kernels of both branches, `21` and `22`. -/
+@[jit_precompile Float32, Float64]
+def threshold (s : R) {n : Nat} (x : R^[n]) : R^[n] := if n + 4096 ≤ 65536 then launchScale 21 s x else launchScale 22 s x
+
+/-- An equation with large constants, and others: the kernels `21`, `22`, `23`, `24`. -/
+@[jit_precompile Float32, Float64 (d := 3)]
+def largeConstants (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  if n + 100000 = 200000 then launchScale 21 s x
+  else if min (n * 1000000) (2 ^ 30) < 10000000 * d then launchScale 22 s x
+  else bif n - 1000000 == d then launchScale 23 s x else launchScale 24 s x
+
+/-- `f` applied `k` times. -/
+def iterated {α : Type} (f : α → α) : Nat → α → α
+  | 0, a => a
+  | k + 1, a => iterated f k (f a)
+
+/-- A state that is counted up `d` times: at `d = 20` the kernels `21`, `22`; at `d = 100000` that takes too long, and the kernel `23` of the
+other branch is there too. -/
+@[jit_precompile Float32, Float64 (d := 20)]
+def counted (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  let p := iterated (fun p => (p.1 + 1, p.2)) d (1, launchScale 21 s x)
+  if p.1 = 21 then launchScale 22 s p.2 else launchScale 23 s p.2
 
 end NumLean.Tests.KernelLang.Host.JitPrecompile
