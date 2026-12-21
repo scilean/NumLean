@@ -23,7 +23,7 @@ attribute [jit_precompile Float32, Float64 (op := .axpy) (r := 1, 2) (rowMajor :
 ```
 
 The kernels that the declaration launches (`Host.Jit.kernelsOf`) are compiled with the module as the JIT would compile them, and
-registered under their text when the module is initialised (`Host.Jit.registerEntry`), so their launches need no C compiler where the
+registered under the digest of their text when the module is initialised (`Host.Jit.registerEntry`), so their launches need no C compiler where the
 program runs. **The declaration is not changed**: the attribute cannot change a result, and a kernel it misses is compiled at
 run time. Kernels with equal texts are compiled once, also when they belong to declarations of two modules, one
 importing the other. The kernels are evaluated when the module is compiled, so it imports the modules they are defined in

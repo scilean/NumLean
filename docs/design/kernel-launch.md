@@ -74,9 +74,11 @@ A team (threads 1, 4, and the default, 6; measured on the first version, the loa
 10⁶ 18.4, 5.2, 4.2 ms; `value` at 10⁴ 193, 68, 63 µs; `bz` at 10⁴ stays on one thread (15 µs).
 
 **First launch of a registered kernel** (budget 2 ms, five processes): `upd` 0.29–0.34 ms, `bz` 0.85–0.88 ms and `value`
-1.84–1.88 ms at load 1–2. In an earlier run with other programs, `value` took 2.35–2.50 ms, over the budget: it meets the
-budget on a quiet machine only. The time is the bounds of the launch (`Kernel.boundsWhen`) and the printing of the C
-(§ First launch). A structural key in place of the text would save the printing; it waits for a program where it matters.
+1.84–1.88 ms at load 1–2, for the first version. **The budget is missed now**: at load 5 `upd` takes 1.8–2.8 ms, `bz` 3.7–4.4 and
+`value` 13.6–16.9 (`docs/performance/host.md`, the last section). The host copy without tests and its conditions make the
+C longer and slower to print; the digest is 0.35–0.75 ms of it at load 20. The time is the bounds of the launch (`Kernel.boundsWhen`) and the printing of the C
+(§ First launch). A structural key in place of the text would save the printing; it waits for a decision
+whether the budget still holds.
 
 **Limit**: an integer that the kernel reads from a small-array parameter has no bound in the test of a launch, so such a
 launch is refused: it runs the interpreter up to `semanticsSmall` work items and stops the program above.
@@ -87,8 +89,8 @@ launch is refused: it runs the interpreter up to `semanticsSmall` work items and
 * The C text of a kernel has two functions: the **body** (a range of work groups) and the **entry**, which reads the
   Lean objects of a launch (parameters, buffers, grid), runs the test of the launch and fills the arguments of the
   body. The launch in Lean passes pointers and builds nothing.
-* The host finds the entry in the table of the JIT, by the text. The table is filled by the C compiler at run time, or
-  by the initializer of a module that was compiled with the same text.
+* The host finds the entry in the table of the JIT, by the digest of the text. The table is filled by the C compiler at run
+  time, or by the initializer of a module that was compiled with the same text.
 * `@[jit_precompile …]` collects the kernels that a declaration launches and compiles them into its module. The
   declaration is not changed.
 
@@ -256,7 +258,7 @@ Per kernel, scalar and target the precompiler declares the body and the entry as
 from the module's declaration, the address of the entry, and a constant `registered : UInt8` whose evaluation puts the
 entry into the table of the JIT under the digest of the text. All four are `unsafe`.
 
-> **Trusted:** the address registered with a text is that of the function which the C compiler of the build made from
+> **Trusted:** the address registered with the digest of a text is that of the function which the C compiler of the build made from
 > that text. This is the assumption of a run-time compilation (`Host.Jit.resolve`) with the compiler of the build in
 > the place of the JIT's.
 

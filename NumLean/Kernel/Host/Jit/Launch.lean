@@ -22,7 +22,7 @@ is computed from the kernel or proved to be: the cell is `Cell.new name k` (`Pre
 kernel of `k` cannot hold the cell of another kernel. `Prepared.ofKernelMemo k` is the prepared kernel of the kernel
 object `k`, made once per object (by the memo of the runtime, `memoForImpl`).
 
-**Where an entry comes from** (`Prepared.resolveCell`): the table of the process under the text for each target that the
+**Where an entry comes from** (`Prepared.resolveCell`): the table of the process under the digest of the text for each target that the
 CPU runs (`cpuTargets`), the best first (a kernel that a module registered, `Host/Jit/Register.lean`: found before the
 disk and the compiler, also with `NUMLEAN_JIT=off`), then the JIT (`Host.Jit.resolve`).
 

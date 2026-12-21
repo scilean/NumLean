@@ -2253,11 +2253,20 @@ shared with other work (load 6 to 19 on 20 cores), so indicative, not judged**; 
 | n = 1000, load 18 (four rounds) | 3.16 to 3.68 µs | 3.87 to 6.55 µs |
 | n = 10⁶, load 5 to 19 (five rounds) | 1.41, 4.72, 5.77, 6.23, 5.32 ms | 1.61, 5.17, 5.45, 4.83, 4.97 ms: the noise is larger than any difference |
 
-At n = 1 about half of the time is the tuples of the launch (`the tuples alone`), which both build. The row at 1000 under load
-differs by more than a call can cost and has to be measured again on a quiet machine. The launch on operands (`upd`) is
+Measured again by the review of the change at load 7: n = 1: 372 → 462 ns; n = 1000: 1.48 → 1.55 µs; n = 10⁶: 2.27 → 2.28 ms. So
+the differences at 1000 under load 18 were the load: the cost is that of the call, 70 to 90 ns.
+
+At n = 1 about half of the time is the tuples of the launch (`the tuples alone`), which both build. The launch on operands (`upd`) is
 unchanged code.
 
-**The digest** (`Host.Jit.sha256`, 20 to 50 ns per byte): 0.46, 0.52 and 0.88 ms of the first launch of `upd`, `bz` and `value`,
-which take 2.5, 10 and 16 ms. Later launches do not compute it.
+**The first launch of a registered kernel is over its budget of 2 ms** (`docs/design/kernel-launch.md`, § As built). Load 5
+(`hostKernelLaunchBench first`, by the review, before the digest was made faster): `upd` 1.8 to 2.8 ms, `bz` 3.7 to 4.4, `value` 13.6 to 16.9;
+load 20 (five processes): 2.1 to 2.6, 3.6 to 5.2 (and 13.8 and 60.7 in one process each) and 15.8 to 21.8 ms. For `upd` and
+`value` it was so before this change: what a first launch computes (the conditions of the bounds, the C, the key), 25 times in a process, four alternating
+processes of either version, one core, load 18 to 20, medians, the 64-bit hash of the text → its digest: `upd` 2.8 to 3.2 → 2.9 to
+4.1 ms, `value` 16.8 to 17.6 → 15.8 to 18.9 ms. The largest part is the printing of the body (`value`: 4.3 ms at load 5), then the conditions of the bounds (1.6 ms).
+
+**The digest** (`Host.Jit.sha256`, 9 ns per byte of a long text, about 20 at load 20): 0.40, 0.35 and 0.75 ms of the first launch of `upd`, `bz` and
+`value` at load 20. Later launches do not compute it.
 
 **Size**: the C of the registered kernels of NumLean 110 → 74 MB, the shared library of NumLean 86 → 47 MB.
