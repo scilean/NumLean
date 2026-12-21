@@ -16,6 +16,7 @@ has the body of a twin whose names are all different.
 
 * a local inside the staged loop: `i[a]` of a group of axes, `v[a]` of a vector of integers or reals, `M[a, b]`, `v[a] := …`;
 * the staged variable inside a local, a parameter, a group of axes and an axis, and inside another staged one;
+* the counter of a loop of the whole group (one with a `syncgroup`), a parameter of the code inside, against a staged variable and a local;
 * the errors: an exponent that is a local, an assignment to a staged variable.
 -/
 
@@ -86,6 +87,47 @@ example : (kernel% [x[m, n]] @[i < ni, j < nj] => return sum% j in [0:2], x[i, j
 
 example : (kernel% (v : real[2]) [x] => return sum% a in [0:2], sum% a in [0:2], (v[a] * real(a)) : ElemKernel .real).body =
     (kernel% (v : real[2]) [x] => return sum% p in [0:2], sum% q in [0:2], (v[q] * real(q)) : ElemKernel .real).body := rfl
+
+/-! ### The counter of a loop of the whole group -/
+
+example : (kernel% [x] -> [out] shared [s[4]] items 4 =>
+      let mut acc : real := 0
+      for% t in [0:2] do
+        for t in [0:3] do
+          acc := acc + real(t)
+          syncgroup
+      out[gid * 4 + lid] := acc) =
+    (kernel% [x] -> [out] shared [s[4]] items 4 =>
+      let mut acc : real := 0
+      for% t in [0:2] do
+        for q in [0:3] do
+          acc := acc + real(q)
+          syncgroup
+      out[gid * 4 + lid] := acc) := rfl
+
+-- and a staged loop inside it, and a local outside it
+example : (kernel% [x] -> [out] shared [s[4]] items 4 =>
+      let mut acc : real := 0
+      let u : real := 7
+      for t in [0:3] do
+        for% t in [0:2] do
+          acc := acc + real(t)
+          syncgroup
+      for u in [0:3] do
+        acc := acc + real(u)
+        syncgroup
+      out[gid * 4 + lid] := acc) =
+    (kernel% [x] -> [out] shared [s[4]] items 4 =>
+      let mut acc : real := 0
+      let u : real := 7
+      for t in [0:3] do
+        for% q in [0:2] do
+          acc := acc + real(q)
+          syncgroup
+      for p in [0:3] do
+        acc := acc + real(p)
+        syncgroup
+      out[gid * 4 + lid] := acc) := rfl
 
 /-! ### Errors -/
 

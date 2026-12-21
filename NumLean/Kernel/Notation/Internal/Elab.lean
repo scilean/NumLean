@@ -232,22 +232,33 @@ argument in a kernel function. -/
 def bufVar (sc : Scope) (b : Nat) : MacroM Term :=
   if h : b < sc.bufTerms.size then pure sc.bufTerms[b] else varTerm b
 
-/-- The local with the name `n`, innermost first: its de Bruijn index, its type and whether it is mutable. -/
+/-- The parameter with the name `n`: its position and its type. -/
+def findParam (sc : Scope) (n : Name) : Option (Nat × MTy) :=
+  (sc.params.findIdx? (·.1 == n)).map fun i => (i, sc.params[i]!.2)
+
+/-- The parameter with the name `n` is declared after the binder number `id`, so inside it: the counter of a loop of the whole group is a
+parameter of the code inside. The binders are numbered in the order of their declaration. -/
+def paramInside (sc : Scope) (n : Name) (id : Nat) : Bool :=
+  (findParam sc n).any fun (i, _) => sc.paramIds[i]! > id
+
+/-- The local with the name `n`, innermost first, unless a parameter that is declared inside it has the name: its de Bruijn index, its type
+and whether it is mutable. -/
 def findLocal (sc : Scope) (n : Name) : Option (Nat × MTy × Bool) := Id.run do
   let m := sc.locals.size
   for j in [0:m] do
     let i := m - 1 - j
     let (x, τ, isMut) := sc.locals[i]!
-    if x == n then return some (j, τ, isMut)
+    if x == n then return if paramInside sc n sc.localIds[i]! then none else some (j, τ, isMut)
   return none
 
-/-- The variable of a staged loop, sum or vector with the name `n`, innermost first, unless a local that is declared inside it has the
-name: the Lean variable and its binder. The binders are numbered in the order of their declaration, so the later one of the two is the
-inner one. It hides everything else with this name. -/
+/-- The variable of a staged loop, sum or vector with the name `n`, innermost first: the Lean variable and its binder. `none` when a local or
+a parameter that is declared inside it has the name. (A buffer is no index, so `a[i]` reads the buffer `a` also where `a` is
+staged.) -/
 def findStaged (sc : Scope) (n : Name) : Option (Ident × Nat) := do
   let (_, a, id) ← sc.staged.findRev? (·.1 == n)
   if let some (i, _, _) := findLocal sc n then
     if sc.localIds[sc.localIds.size - 1 - i]! > id then none
+  if paramInside sc n id then none
   return (a, id)
 
 /-- `findStaged` of the expression `e` when it is a name. -/
@@ -255,10 +266,6 @@ def stagedVar? (sc : Scope) (e : TSyntax `kexpr) : Option Ident :=
   match e with
   | `(kexpr| $x:ident) => (findStaged sc x.getId).map (·.1)
   | _ => none
-
-/-- The parameter with the name `n`: its position and its type. -/
-def findParam (sc : Scope) (n : Name) : Option (Nat × MTy) :=
-  (sc.params.findIdx? (·.1 == n)).map fun i => (i, sc.params[i]!.2)
 
 /-- The input buffer with the name `n`: its position and the type of its elements. -/
 def findBuf (sc : Scope) (n : Name) : Option (Nat × MTy) :=
