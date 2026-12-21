@@ -14,7 +14,7 @@ The theorems about `SmallTensor/Basic.lean` and `SmallTensor/Notation.lean`, in 
 lemmas `get_eq_getElem`, `getElem_ix1`, `getElem_ix2`, `getElem_fin`, `getElem_ofFn`, `getElem_ofFn_nat`,
 `getElem_const`, `getElem_ofFn1`, `getElem_ofFn2`, …, `ofFn_get`, `ofFn_getElem`, and extensionality
 `ext` (`@[ext]`) and `ext_nat` (a vector by its components at natural numbers). The lemmas about the multi-indices keep the namespace `FinHTuple`
-(`FinHTuple.Lemmas.ix1_eq_ofFin`, `toFin1_ix1`, …).
+(`FinHTuple.Lemmas.ix1_eq_ofFin`, `toFin1_ix1`, `ix1_toFin1`, …).
 -/
 
 @[expose] public section
@@ -134,6 +134,10 @@ theorem Lemmas.toFin1_eq_toFin (i : FinHTuple h(n)) : toFin1 i = i.toFin := by
   calc toFin1 i = toFin1 (ix1 i.toFin) := by rw [ix1_eq_ofFin, FinHTuple.Lemmas.ofFin_toFin]
     _ = i.toFin := toFin1_ix1 _
 
+/-- `ix1` undoes `toFin1`. -/
+theorem Lemmas.ix1_toFin1 (t : FinHTuple h(n)) : ix1 (toFin1 t) = t := by
+  rw [Lemmas.toFin1_eq_toFin, ix1_eq_ofFin, FinHTuple.Lemmas.ofFin_toFin]
+
 @[simp] theorem Lemmas.toFin2_ix2 (i : Fin m) (j : Fin n) : toFin2 (ix2 i j) = (i, j) := rfl
 
 end FinHTuple
@@ -154,8 +158,7 @@ variable {m n : Nat}
 /-- Extensionality of a small vector by its components at natural numbers below its length. -/
 theorem ext_nat {x y : R^⟦n⟧} (h : ∀ (k : ℕ) (hk : k < n), x[k] = y[k]) : x = y := by
   ext t
-  rw [← show FinHTuple.ix1 (FinHTuple.toFin1 t) = t by
-    rw [FinHTuple.Lemmas.toFin1_eq_toFin, FinHTuple.Lemmas.ix1_eq_ofFin, FinHTuple.Lemmas.ofFin_toFin]]
+  rw [← FinHTuple.Lemmas.ix1_toFin1 t]
   simpa using h _ (FinHTuple.toFin1 t).2
 
 end SmallTensor.Lemmas

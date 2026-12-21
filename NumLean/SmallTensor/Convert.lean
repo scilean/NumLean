@@ -11,6 +11,7 @@ public import NumLean.Index.Shape
 public import NumLean.Index.ShapeLemmas
 public import NumLean.Index.TensorIndexTypeLemmas
 public import NumLean.Tensor.Internal.Flat
+public import NumLean.Tensor.LinAlg
 
 /-!
 # Conversions between `R^[…]` and `SmallTensor R s`
@@ -40,6 +41,9 @@ stored row-major (`SmallTensor.Lemmas.getComp_eq_getElem`) and a tensor of tenso
 
 A fallback element read from a packed tensor, `(Tensor.toSmallTensors t)[i]`, copies `numel s` scalars
 (`HasFlatRepr.get` returns an owning value); the whole-buffer conversion does not.
+
+The rows of a matrix: `Tensor.row u i` is the row `i` of `u : R^[n, m]` as a small vector `R^⟦m⟧`, and
+`Tensor.sumRows u` the sum of the rows (one `Tensor.sum` per column).
 
 The conversions that take a tensor are in the namespace `Tensor` (`Tensor.toSmallTensor`,
 `Tensor.toSmallTensors`, `Tensor.toTensors`), so `t.` offers them; `SmallTensor.toTensor` takes a small
@@ -94,6 +98,22 @@ variable {I : Type} {nI : Nat} [IndexType I nI]
 /-! ### The element law -/
 
 end ZeroCopy
+
+/-! ### The rows of a matrix -/
+
+section Rows
+
+/-- The row `i` of `u : R^[n, m]`, as a small vector: its component `k` is the entry `(i, k)`. -/
+@[inline] def _root_.NumLean.Tensor.row (u : Tensor R (Fin n × Fin m)) (i : Fin n) : R^⟦m⟧ :=
+  ofFn1 fun k => u[(i, k)]
+
+/-- The sum of the rows of `u : R^[n, m]`: its component `k` is the sum of the column `k`, `Tensor.sum` of the
+entries `(i, k)` over `i` (`Tensor.Lemmas.sumRows_eq`: the sum of the rows `Tensor.row u i`). -/
+@[inline] def _root_.NumLean.Tensor.sumRows [RingOps R] [Star R] [TensorRingOps Ks R] (u : Tensor R (Fin n × Fin m)) :
+    R^⟦m⟧ :=
+  ofFn1 fun k => (Tensor.ofFn fun i : Fin n => u[(i, k)] : Tensor R (Fin n)).sum
+
+end Rows
 
 end SmallTensor
 
