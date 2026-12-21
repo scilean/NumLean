@@ -129,6 +129,7 @@ public import Tests.Kernel.Notation.StagedCalls
 public import Tests.Kernel.Notation.StagedIf
 public import Tests.Kernel.Notation.Powers
 public import Tests.Kernel.Notation.PosShapes
+public import Tests.Kernel.Notation.StagedShadow
 public import Tests.Kernel.Notation.VecLocals
 public import Tests.Kernel.Notation.StaticFns
 public import Tests.Kernel.Notation.Tokens
