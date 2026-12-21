@@ -108,7 +108,10 @@ section Rows
   ofFn1 fun k => u[(i, k)]
 
 /-- The sum of the rows of `u : R^[n, m]`: its component `k` is the sum of the column `k`, `Tensor.sum` of the
-entries `(i, k)` over `i` (`Tensor.Lemmas.sumRows_eq`: the sum of the rows `Tensor.row u i`). -/
+entries `(i, k)` over `i` (`Tensor.Lemmas.sumRows_eq`: the sum of the rows `Tensor.row u i`). It is not a compiled
+reduction along an axis: every column is copied into a new tensor of `n` entries by `Tensor.ofFn`, a loop on the host with
+the stride `m`, and then summed, so the cost is `m` allocations and `m` passes over `u`. Use it for a total or an error
+norm, not in an inner loop. -/
 @[inline] def _root_.NumLean.Tensor.sumRows [RingOps R] [Star R] [TensorRingOps Ks R] (u : Tensor R (Fin n × Fin m)) :
     R^⟦m⟧ :=
   ofFn1 fun k => (Tensor.ofFn fun i : Fin n => u[(i, k)] : Tensor R (Fin n)).sum
