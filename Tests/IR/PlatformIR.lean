@@ -22,7 +22,7 @@ dictionary and a branch to the code of both. Checked on the final IR (`NumLean.C
 * `mapKnown` (a `Tensor.map` in each branch, at `Float64`) has the kernel of the `cpu` branch (`mapKnown.ofFnK_1`) and one launch; the
   kernel of the `gpu` branch (`mapKnown.ofFnK_2`) and its function (`Float.cos`, as `ElementaryCalls.cos64`) are not in the code;
 * `ofSel64` (`ofSelG` at `Float64`: code generic in the model, `@[jit_precompile Float64]`, a `Tensor.ofFnK` in each
-  branch) has one launch (`Host.Jit.launchOne`), that of one branch, and no test of the platform (the kernels
+  branch) has one launch (`Host.Jit.launchNewImpl`), that of one branch, and no test of the platform (the kernels
   are closed terms of `ofSelG`, so their names are not in its code); which branch it is, `run` checks by the value;
 * `mapSel64` (`mapSelG` at `Float64`: a `Tensor.map` in each branch, generic in the model) has one launch and no test of the platform.
 -/
@@ -78,7 +78,7 @@ run_meta do
   assertIRHas ``sumGeneric ["cpuOnlySum", "gpuOnlySum", "NumLean.Platform.gpu"] (family := true)
   assertIRHas ``mapKnown ["mapKnown.ofFnK_1", "updateLoop.go", "ElementaryCalls.sin64", "ElementaryCalls.exp64"] (family := true)
   assertIRLacks ``mapKnown ["mapKnown.ofFnK_2", "Float.cos", "ElementaryCalls.cos64", "NumLean.Platform."] (family := true)
-  let launches ← countIn ``ofSel64 "Host.Jit.launchOne "
+  let launches ← countIn ``ofSel64 "Host.Jit.launchNewImpl"
   unless launches == 1 do throwError "`ofSel64` has {launches} launches, expected that of one branch"
   assertIRLacks ``ofSel64 ["NumLean.Platform."] (family := true)
   for decl in [``mapKnown, ``mapSel64] do

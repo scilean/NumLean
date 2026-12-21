@@ -27,6 +27,12 @@ launch that the test refuses, and without compiled code (`NUMLEAN_JIT=off`, no C
 its compiled code there, and the interpreter in `launch` and `launchNew`. `launchOperands` is `Host.Jit.launchOperandsWith`, whose
 definition takes the host scalar for the compiled code only: its value is that of the interpreter (its type says so).
 
+**A launch is one call in the code that launches**: `launchImpl` and the others are neither inlined nor specialised. Inlined, each
+module that launches at a concrete scalar has a copy of the launch and of the interpreter, specialised to its scalar, and generic code
+that launches many kernels one copy more of the launch per kernel (`Tests/Kernel/Host/LaunchCode.lean`). The call reads the
+dictionaries of the scalar at run time, the prices of which are in `docs/performance/host.md`. The launch on operands
+(`launchOperandsWith`), whose callers are loops over small tensors, stays inlined (`Tests/Kernel/Host/CallerIR.lean`).
+
 The instance applies to every scalar with a `HasHostScalar`, so it has the priority `100`: below the instances of a backend (default
 priority) and the backend of a model (`500`), above the interpreter (`low`, declared before it). It is imported by the root `NumLean` and not by the modules of the host's own tensor algebra
 (`Kernel/Host/Auto.lean`), whose code at the concrete scalars is unchanged.
@@ -59,14 +65,14 @@ def launchPre [HasHostScalar R Rs] (k : Kernel) (params : Env R k.sig.params) (i
   dfltLaunch k params ins gdims ds inits h hs
 
 /-- The compiled code of `launch`: `launchWith` at the host scalar of the dictionary. -/
-@[inline] def launchImpl [HasHostScalar R Rs] (k : Kernel) (params : Env R k.sig.params) (ins : Ins R k.sig.bufs)
+@[noinline, nospecialize] def launchImpl [HasHostScalar R Rs] (k : Kernel) (params : Env R k.sig.params) (ins : Ins R k.sig.bufs)
     (gdims : List Nat) (ds : List (OutDecl k.sig.bufs)) (inits : OutDecl.Inits R ds)
     (h : k.IndependentAll params (Ins.views k.sig.bufs ins) gdims (OutDecl.sizes ins ds))
     (hs : k.InPlaceAll params ins gdims ds) : Outs R (OutDecl.sizes ins ds) :=
   launchWith (HasHostScalar.hostScalar (R := R)) k params ins gdims ds inits h hs false nofun
 
 /-- The compiled code of `launchPre`, with the proof. -/
-@[inline] def launchPreImpl [HasHostScalar R Rs] (k : Kernel) (params : Env R k.sig.params) (ins : Ins R k.sig.bufs)
+@[noinline, nospecialize] def launchPreImpl [HasHostScalar R Rs] (k : Kernel) (params : Env R k.sig.params) (ins : Ins R k.sig.bufs)
     (gdims : List Nat) (ds : List (OutDecl k.sig.bufs)) (inits : OutDecl.Inits R ds)
     (h : k.IndependentAll params (Ins.views k.sig.bufs ins) gdims (OutDecl.sizes ins ds))
     (hs : k.InPlaceAll params ins gdims ds)
@@ -90,14 +96,14 @@ def launchNewPre [HasHostScalar R Rs] (k : Kernel) (params : Env R k.sig.params)
   dfltLaunchNew k params ins gdims ms covered h hc
 
 /-- The compiled code of `launchNew`: `launchNewWith` at the host scalar of the dictionary. -/
-@[inline] def launchNewImpl [HasHostScalar R Rs] (k : Kernel) (params : Env R k.sig.params) (ins : Ins R k.sig.bufs)
+@[noinline, nospecialize] def launchNewImpl [HasHostScalar R Rs] (k : Kernel) (params : Env R k.sig.params) (ins : Ins R k.sig.bufs)
     (gdims : List Nat) (ms : List Nat) (covered : Bool)
     (h : k.IndependentAll params (Ins.views k.sig.bufs ins) gdims ms)
     (hc : covered = true → k.Covers params (Ins.views k.sig.bufs ins) gdims ms) : Outs R ms :=
   launchNewWith (HasHostScalar.hostScalar (R := R)) k params ins gdims ms covered h hc false nofun
 
 /-- The compiled code of `launchNewPre`, with the proof. -/
-@[inline] def launchNewPreImpl [HasHostScalar R Rs] (k : Kernel) (params : Env R k.sig.params) (ins : Ins R k.sig.bufs)
+@[noinline, nospecialize] def launchNewPreImpl [HasHostScalar R Rs] (k : Kernel) (params : Env R k.sig.params) (ins : Ins R k.sig.bufs)
     (gdims : List Nat) (ms : List Nat) (covered : Bool)
     (h : k.IndependentAll params (Ins.views k.sig.bufs ins) gdims ms)
     (hc : covered = true → k.Covers params (Ins.views k.sig.bufs ins) gdims ms)
