@@ -112,6 +112,7 @@ partial def collect (root : Name) (pos : Nat × Nat) (e : Lean.Expr) : CollectM 
   | .const .. | .app .. => do
     let f := e.getAppFn
     if f.isLambda then return ← collect root pos e.headBeta
+    if ← matchOnLaunch e then return
     if let some e' ← reduceHead? e then return ← collect root pos e'
     let args := e.getAppArgs
     let .const n us := f | do
@@ -147,6 +148,22 @@ partial def collect (root : Name) (pos : Nat × Nat) (e : Lean.Expr) : CollectM 
     for a in args do visit a
   | _ => return
 where
+  /-- **A `match` whose discriminant launches**, `let (a, b, ()) := k.runAll …; …`: the discriminants and the alternatives are
+  read, and the `match` is not reduced, as every other one (`reduceHead?`): of a pair that is no constructor the reduction makes
+  its projections (the eta law of structures), after it has unfolded the launch, whose field of `KernelOps` is then no
+  call that is recognised. Whether it was such a `match`. -/
+  matchOnLaunch (e : Lean.Expr) : CollectM Bool := do
+    let some m ← matchMatcherApp? e (alsoCasesOn := true) | return false
+    let before ← get
+    -- what the discriminants launch, also when they were read before
+    set ({} : Found)
+    for d in m.discrs do visit d
+    let found ← get
+    set { before with seen := found.seen.fold (·.insert ·) before.seen }
+    if found.launches.isEmpty && found.calls.isEmpty then return false
+    modify fun s => { s with launches := s.launches ++ found.launches, calls := s.calls ++ found.calls.filter (!s.calls.contains ·) }
+    for a in m.alts ++ m.remaining do visit a
+    return true
   /-- An argument: types, instances and proofs launch nothing. -/
   visit (a : Lean.Expr) : CollectM Unit := do
     unless a.isApp || a.isLambda || a.isLet || a.isConst || a.isMData || a.isProj do return

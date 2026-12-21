@@ -6,6 +6,8 @@ module
 
 public import NumLean
 public meta import NumLean
+public import Tests.Kernel.Run.MultiOut
+public meta import Tests.Kernel.Run.MultiOut
 
 /-!
 # Declarations with `@[jit_precompile]`, generic in the scalar
@@ -20,6 +22,7 @@ The shapes of the kernels of downstream projects, each launched by a declaration
 * `fluxes` (the face launches of Lanyon's `Euler`): a `Tensor.ofFnK` of small tensors;
 * `mulLayout`: an operation of NumLean whose kernel has a number computed at run time, the rank; `xpbyVec` and `sumVec`: the same
   with the number written with a parameter of the declaration;
+* `twoOutputs`, `twoOutputsFrom`: a kernel with two outputs, whose tensors a `match` takes apart (`let (u, v, ()) := …`);
 * `scaleAdd`: a family of kernels with the attribute on the family; `scaleAddTwice` two launches of it, one the operand of
   the other, through a helper with `@[jit_unfold]`.
 
@@ -222,5 +225,19 @@ def scaleAddTwice (c : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
 set_option linter.numlean.jitSites false in
 /-- A launch of a member of the family, whose code `scaleAdd` has. -/
 def scaleAddLaunch (c : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] := launchOn (scaleAdd c false) rfl rfl s x
+
+/-! ### Two outputs -/
+
+/-- The two outputs of `MultiOut.pair`, `2 x` and `x + 1`, fresh. -/
+@[jit_precompile Float32, Float64]
+def twoOutputs {n : Nat} (x : R^[n]) : R^[n] × R^[n] :=
+  let (u, v, ()) := MultiOut.pair.runAllNew () (AnyBuf.ofTensor x, ()) [n / 4] [n, n] (MultiOut.pair_independentAll _ _ n n)
+  (u, v)
+
+/-- The same from the initial contents `y`, `z`. -/
+@[jit_precompile Float32, Float64]
+def twoOutputsFrom {n : Nat} (x y z : R^[n]) : R^[n] × R^[n] :=
+  match MultiOut.pair.runAll (ms := [n, n]) () (AnyBuf.ofTensor x, ()) [n / 4] (y, z, ()) (MultiOut.pair_independentAll _ _ n n) with
+  | (u, v, ()) => (u, v)
 
 end NumLean.Tests.KernelLang.Host.JitPrecompile

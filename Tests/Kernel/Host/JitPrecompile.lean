@@ -28,6 +28,7 @@ public meta import Tests.Kernel.Host.JitPrecompile.Unexposed
 **When this module is elaborated**:
 
 * equal texts are compiled once, across modules: `again` has the kernels of `scaleAdd`, and adds no entry;
+* the heartbeats of a declaration bound each choice of values, not all of them together (`manyChoices`);
 * both builds are there, or those of `(target …)`;
 * a called declaration is a warning when it is compiled at another scalar only, also where the call is a parameter of a launch,
   when one of its values is `_`, and through a declaration without the attribute; a family of kernels is no such call; none when it is compiled, also when that call is all that the caller launches;
@@ -115,7 +116,14 @@ def loops (conv : Float → R) (bits : {n : Nat} → R^[n] → Array UInt64) : L
   let row : Layout h(n) h(n) := FinHTupleMap.contiguous1D 0 (by omega)
   let s2 (z : R^[n]) : R^[n] := Tensor.ofFn fun i => conv 7 * z[i] - a
   let s3 (z : R^[n]) : R^[n] := Tensor.ofFn fun i => conv 8 * z[i] - a
-  [("tileProduct 2", bits (tileProduct 2 I J K A B), bits prod), ("tileProduct 3", bits (tileProduct 3 I J K A B), bits prod),
+  let ref (f : R → R) (old : R^[n]) : R^[n] := Tensor.ofFn fun i => if i.val < n / 4 * 4 then f x[i] else old[i]
+  let (u, v) := twoOutputs x
+  let (u', v') := twoOutputsFrom x y ones
+  [("twoOutputs, 1", bits u, bits (ref (fun t => t * conv 2) (Tensor.replicate 0))),
+    ("twoOutputs, 2", bits v, bits (ref (fun t => t + conv 1) (Tensor.replicate 0))),
+    ("twoOutputsFrom, 1", bits u', bits (ref (fun t => t * conv 2) y)),
+    ("twoOutputsFrom, 2", bits v', bits (ref (fun t => t + conv 1) ones)),
+    ("tileProduct 2", bits (tileProduct 2 I J K A B), bits prod), ("tileProduct 3", bits (tileProduct 3 I J K A B), bits prod),
     ("fluxes", bits (flat f), bits (flat fRef)),
     ("mulLayout 1", bits (mulLayout a x row y row (FinHTupleMap.Lemmas.injective_contiguous1D _ _)),
       bits (Tensor.ofFn fun i => y[i] * x[i] : R^[n])),
@@ -209,6 +217,21 @@ run_meta do
   let env ← Lean.getEnv
   unless entries env `again == 0 do throwError "an equal text was compiled again"
   unless entries env `partly == 1 do throwError "(c := _): {entries env `partly} kernels, expected 1"
+
+/-- Twenty choices of values, the kernels of which are there already. -/
+def manyChoices (e : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  launchAdd (e % 2 + 5) s (launchAdd (6 - e % 2) s (launchAdd (e % 2 + 5) s x))
+
+-- every choice has the heartbeats of a declaration (one takes about 15 of the 200): the number of choices is not bounded by them
+#guard_msgs in
+set_option maxHeartbeats 200 in
+attribute [jit_precompile Float64 (e := 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20)] manyChoices
+
+-- and it is bounded by them
+/-- error: (deterministic) timeout -/
+#guard_msgs (substring := true) in
+set_option maxHeartbeats 10 in
+attribute [jit_precompile Float32 (e := 1)] manyChoices
 
 /-- The target `avx2,fma` only. -/
 @[jit_precompile Float64 (target "avx2,fma")]

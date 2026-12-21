@@ -182,7 +182,8 @@ def precompile (n : Name) (scalars : Array Syntax) (values : Array Syntax) : Ter
       let skip := vals.filterMap fun (x, v) => if v.isNone then some x else none
       let vals := vals.filterMap fun (x, v) => v.map (x, ·)
       let S := R.map (·.constName!)
-      let (ks, calls) ← kernelsOf n R vals skip listed.holes
+      -- every choice has the heartbeats of a declaration, whatever the choices before it and the texts of their kernels took
+      let (ks, calls) ← withCurrHeartbeats <| kernelsOf n R vals skip listed.holes
       texts := texts.push (ks.map (·.2))
       called := called || !calls.isEmpty
       unless skip.isEmpty do gaps := gaps.push S
@@ -193,7 +194,7 @@ def precompile (n : Name) (scalars : Array Syntax) (values : Array Syntax) : Ter
       for (S, k) in ks do
         let at' ← match S with
           | none => pure precs
-          | some S => match ← hostScalar? S with
+          | some S => match ← withCurrHeartbeats (hostScalar? S : MetaM _) with
             | some p =>
               unless precs.isEmpty || precs.any (·.real == p.real) do
                 throwError "`{.ofConstName n}` launches the kernel{indentExpr k}\nat `{.ofConstName p.real}`, which is not listed"
@@ -208,9 +209,10 @@ def precompile (n : Name) (scalars : Array Syntax) (values : Array Syntax) : Ter
           while ← targets.anyM fun t => return (← getEnv).contains ((← named i t) ++ `registered) do
             i := i + 1
           let mut isNew := false
+          let noLimit {α : Type} (x : MetaM α) : MetaM α := withTheReader Core.Context (fun ctx => { ctx with maxHeartbeats := 0 }) x
+          let pieces ← noLimit (evalPieces k p)
           for t in builds do
-            let base ← named i t
-            if ← withTheReader Core.Context (fun ctx => { ctx with maxHeartbeats := 0 }) do registerEntry base k p t then
+            if ← noLimit do registerPieces (← named i t) pieces t then
               isNew := true
               added := added + 1
           if isNew then i := i + 1
