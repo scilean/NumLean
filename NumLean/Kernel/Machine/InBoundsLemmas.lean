@@ -236,7 +236,8 @@ theorem Kernel.Lemmas.one_le_of_mem_positiveParams {k : Kernel} {cs : List InBou
     {gdims osizes eranges : List Nat} {enonneg : List Bool}
     (hcs : k.condsHold cs params bufs gdims osizes eranges enonneg = true) {i : Nat} (hi : i ∈ k.positiveParams) :
     1 ≤ params.intAt i := by
-  simp only [Kernel.positiveParams, Kernel.GuardedConds.positiveParams, Kernel.guardedConds, h, List.mem_eraseDups, List.mem_filterMap] at hi
+  simp only [Kernel.positiveParams, Kernel.GuardedConds.positiveParams, Kernel.guardedConds, h,
+    List.mem_eraseDups, List.mem_filterMap] at hi
   obtain ⟨c, hc, hi⟩ := hi
   have hall := List.all_eq_true.mp hcs
   split at hi

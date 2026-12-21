@@ -521,7 +521,8 @@ LEAN_EXPORT lean_obj_res numlean_jit_prepare(size_t entry, size_t words, b_lean_
    start at an offset modulo 64 KB that cycles over 32 values, 2048 + 256 j bytes. So two such outputs made one after
    the other (fewer than 32 of these allocations apart) never share their offset modulo 64 KB, nor (hence) modulo
    2 MB, and neither does one share it with a large block that mimalloc places as it comes, whose data start 24 bytes
-   after a multiple of 64 KB. A stencil whose input and output share that offset loads, on huge pages, about 3x slower (Lanyon's Burgers, `docs/design/kernels.md`,
+   after a multiple of 64 KB. A stencil whose input and output share that offset loads, on huge pages, about 3x slower
+   (Lanyon's Burgers, `docs/design/kernels.md`,
    "Outputs on huge pages"); 64 bytes of difference remove the effect. mimalloc (3.4) takes an offset with an alignment
    of at most 64 KB: above it `mi_malloc_aligned_at` gives `NULL`, so the offset is chosen modulo 64 KB.
 

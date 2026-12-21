@@ -45,7 +45,8 @@ The specification is `IR/Eval.lean` and `IR/Prog.lean`. The lowering follows it 
   that is an `int` parameter at least `1` wherever that copy runs (`Kernel.positiveParams`: the conditions that the host
   tests before it runs the copy imply it, `Kernel.Lemmas.one_le_of_mem_positiveParams`; C's operators round toward
   zero, as `Int.tdiv` and `Int.tmod`). Without the guards a C compiler can move a residue of the outer counter of a
-  loop out of the inner loop. The result is the semantics on `Int` only for a launch whose integers fit the width (`Machine/Int.lean`, `Kernel.evalGroupW`); deciding that is the caller's;
+  loop out of the inner loop. The result is the semantics on `Int` only for a launch whose integers fit the width
+  (`Machine/Int.lean`, `Kernel.evalGroupW`); deciding that is the caller's;
 * a load outside its buffer is zero and a store outside is dropped; a store of a small array to an output is the
   stores of its scalars, each tested on its own (`Write.scalarsAt`); a store to an output of another type than
   reals does nothing, as in the semantics;
