@@ -36,9 +36,9 @@ def entry {n : Nat} (x : Float^[n]) (k : Nat) : Float := if h : k < n then x[(âŸ
 /-- The offset modulo 2 MB of the storage of a tensor: of the object, whose data start 24 bytes later (its header). -/
 unsafe def offset {n : Nat} (x : Float^[n]) : USize := ptrAddrUnsafe x.data % (2 * 1024 * 1024)
 
-/-- **The test** (see the module documentation). -/
-unsafe def run : IO Unit := do
-  let n := 2 ^ 21
+/-- The test at `n` large and `m` small entries: arguments, so that no tensor of it is a closed term that the module
+computes when it is initialised (in every process of the test program). -/
+@[noinline] unsafe def runAt (n m : Nat) : IO Unit := do
   let x0 : Float^[n] := Tensor.ofFn fun i => if i.val < 4 then 1 else 0
   let x1 := stencil x0
   let x2 := stencil x1
@@ -57,10 +57,13 @@ unsafe def run : IO Unit := do
   if offs.contains (offset x0) then
     throw <| IO.userError s!"OutputOffsets: an output has the offset of the input that Lean allocated: {offset x0} in {offs}"
   -- a small output is allocated as before: below 16 MB nothing is staggered (its offset is the allocator's)
-  let s0 : Float^[1024] := Tensor.ofFn fun i => i.val.toFloat
+  let s0 : Float^[m] := Tensor.ofFn fun i => i.val.toFloat
   let s1 := stencil s0
   unless entry s1 5 == 9 do
     throw <| IO.userError "OutputOffsets: the small stencil is wrong"
   IO.println s!"OutputOffsets: the outputs of 16 MB start at {offs.map (Â· % 65536)} modulo 64 KB (the input at {offset x0 % 65536})"
+
+/-- **The test** (see the module documentation). -/
+unsafe def run : IO Unit := runAt (2 ^ 21) 1024
 
 end NumLean.Tests.KernelLang.Host.OutputOffsets
