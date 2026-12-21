@@ -521,6 +521,13 @@ def launches (cc : CC) (X : PrecOps R) (w : IntW) : IO Unit := do
   -- and a clamped tail, or lies in one row
   check cc X w "rows3" rows3.toKernel () (↑(vec 33 (g X 20)), ()) [11, 3] (z 33) true (par := true)
   check cc X w "rows3_wide" rows3.toKernel () (↑(vec 26 (g X 21)), ()) [2, 13] (z 26) true (par := true)
+  -- `prevRow`: a residue by a parameter that the conditions make positive, the plain `%` without tests; `d` is `0`, `-1`
+  -- or `3`: its quotient keeps its guards
+  for d in [(0 : Int), -1, 3] do
+    check cc X w s!"prevRow_{d}" prevRow.toKernel ((11 : Int), (d, ())) (↑(vec 33 (g X 20)), ()) [11, 3] (z 33) true
+      (par := true)
+  check cc X w "prevRow_1" prevRow.toKernel ((1 : Int), ((2 : Int), ())) (↑(vec 13 (g X 20)), ()) [1, 13] (z 13) true
+    (par := true)
   check cc X w "mixedAxes" mixedAxes.toKernel () (↑(vec 31 (g X 19)), ()) [2, 3, 4] (z 24) true (par := true)
   -- a shared array of vectors, with a store and a load outside it
   check cc X w "sharedVecs" sharedVecs () (↑(vec 6 (g X 23)), ()) [2] (z 6) false

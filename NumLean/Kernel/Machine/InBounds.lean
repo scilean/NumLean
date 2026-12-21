@@ -1057,6 +1057,26 @@ def Kernel.boundsWhen (k : Kernel) (lz : Bool := false) : Option (List InBounds.
     if runs.isEmpty then none else some (InBounds.prune (InBounds.orAll (runs.map fun r => InBounds.prune r.conds.reverse)))
   else if s.ok then some (InBounds.prune s.conds.reverse) else none
 
+/-- The parameter `j` when the polynomial is `k p_j - c` with `k ≥ 1` and a literal `c ≥ 1`: where it is non-negative, the
+magnitude of the parameter `j` is at least `1`. -/
+def InBounds.SPoly.paramAtLeastOne? (p : InBounds.SPoly) : Option Nat :=
+  match p.pos.terms, p.neg.terms with
+  | [([.param j], _)], [([], c)] => if 1 ≤ c then some j else none
+  | _, _ => none
+
+/-- **The `int` parameters that are at least `1` wherever the code without bounds tests runs**: those with a condition
+`k p_j ≥ c`, `c ≥ 1`, and the condition `p_j ≥ 0`, among the conditions of the kernel with lazy guards
+(`Kernel.boundsWhen k true`), which the host tests before it runs that code (`Host.verdict`, `Host.Jit.entryPiece`). A
+residue by a parameter `n` gives the condition `n ≥ 1` (`InBounds.ibinCore`), and the code divides by such a parameter
+with C's operators, without the guards for `0` and `-1` (`Codegen.expr`). -/
+def Kernel.positiveParams (k : Kernel) : List Nat :=
+  match k.boundsWhen true with
+  | none => []
+  | some cs =>
+    cs.filterMap fun c => match c with
+      | .any [p] => (p.paramAtLeastOne?).filter fun j => cs.contains (.param j)
+      | _ => none
+
 section Atoms
 
 variable {R : Type} {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
