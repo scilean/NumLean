@@ -35,6 +35,12 @@ example : ElemKernel .real := kernel% (a : real) [x] =>
   a := 1.0
   return a
 
+/-- error: 'g' is fixed by the launch and cannot be assigned -/
+#guard_msgs in
+example := kernel% [x] -> [y] items [i < 4] groups [g] =>
+  g := 0
+  y[4 * group + i] := x[i]
+
 /-- error: 'k' is not mutable (a 'let' or a loop variable) and cannot be assigned -/
 #guard_msgs in
 example : ElemKernel .real := kernel% [x] =>

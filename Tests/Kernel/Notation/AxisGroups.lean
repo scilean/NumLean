@@ -24,7 +24,7 @@ had to be written out for one `d`.
 * `cellK d`: the entry of an array over the grid, by Horner over the group: **the bounds analysis proves the load** (the
   verdict of the launch is the code without bounds tests), for every `d` of the test, and not when the array is smaller;
 * `partsK d`: the group as a vector (`let j := i`), at an index of run time, at a numeral, an extent out of range (`0`);
-* the errors of the front end: a name declared twice, an assignment to a group, a group where an `int` is expected.
+* the errors of the front end: a name declared twice, an assignment to a group or an axis, a group where an `int` is expected.
 -/
 
 @[expose] public section
@@ -181,6 +181,8 @@ def run : IO Unit := do
       ((s * 100 + i.getD 0 0 * 10).toFloat + (g / es.prod).toFloat * 0.5).toBits
     same s!"axis groups: the components, d = {d}" (bits64 ((partsK d).runFlat ((3 : Int), ()) () (blocks :: es))) parts
   let (c, l) ← since base
+  -- per dimension the splat at two scalars, `cellK` and `partsK`; and `splat2K`
+  unless c + l == 13 do throw <| IO.userError s!"axis groups: compiled {c}, loaded {l}, expected 13 kernels"
   IO.println s!"axis groups: d = 1, 2, 3: compiled {c}, loaded {l}; the bits of the interpreter; the mass is kept"
 
 /-! ### Errors -/
@@ -196,5 +198,27 @@ example : ElemKernel .real := kernel% [x] @[i[2] < i] => return 0.0
 /-- error: 'e' is declared twice -/
 #guard_msgs in
 example : ElemKernel .real := kernel% [x] @[i[2] < e, e < n] => return 0.0
+
+/-- error: 'i' is a group of axes of the launch and cannot be assigned -/
+#guard_msgs in
+example : ElemKernel .real := kernel% [x] @[i[2] < e] =>
+  i := 0
+  return 0.0
+
+/-- error: 'e' is a group of axes of the launch and cannot be assigned -/
+#guard_msgs in
+example : ElemKernel .real := kernel% [x] @[i[2] < e] =>
+  e[0] := 3
+  return 0.0
+
+/-- error: 'ib' is not mutable (a 'let' or a loop variable) and cannot be assigned -/
+#guard_msgs in
+example : ElemKernel .real := kernel% [x] @[ib < nb, i[2] < e] =>
+  ib := 0
+  return 0.0
+
+/-- error: type mismatch: this has type an integer vector, but int is expected -/
+#guard_msgs in
+example : ElemKernel .real := kernel% [x] @[i[2] < e] => return x[i]
 
 end NumLean.Tests.KernelLang.AxisGroups

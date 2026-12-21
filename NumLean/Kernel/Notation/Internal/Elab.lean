@@ -816,6 +816,8 @@ partial def elabStmt (sc : Scope) (stx : TSyntax `kstmt) : KM Term :=
     let n := x.getId
     let some (i, τ, isMut) := findLocal sc n
       | Macro.throwErrorAt x (if (findParam sc n).isSome then s!"'{n}' is a parameter and cannot be assigned"
+          else if (findAxisGroup sc n).isSome then s!"'{n}' is a group of axes of the launch and cannot be assigned"
+          else if sc.launch.any (·.1 == n) then s!"'{n}' is fixed by the launch and cannot be assigned"
           else s!"unknown variable '{n}'")
     unless isMut do Macro.throwErrorAt x s!"'{n}' is not mutable (a 'let' or a loop variable) and cannot be assigned"
     useBinder x (sc.localIds[sc.localIds.size - 1 - i]!)
