@@ -142,7 +142,7 @@ def loops (conv : Float → R) (bits : {n : Nat} → R^[n] → Array UInt64) : L
     ("coarserTwice, 24", bits (coarserTwice 24 a x), bits (sc 22 (sc 23 (sc 24 x)))),
     ("coarserIf, 22", bits (coarserIf 22 a x), bits (sc 22 (sc 22 x))),
     ("coarserIf, 24", bits (coarserIf 24 a x), bits (sc 23 (sc 24 x))),
-    ("threshold", bits (threshold a x), bits (sc 21 x)),
+    ("threshold", bits (threshold a x), bits (if n + 4096 ≤ 65536 then sc 21 x else sc 22 x)),
     ("largeConstants", bits (largeConstants 3 a x), bits (if min (n * 1000000) (2 ^ 30) < 30000000 then sc 22 x else sc 24 x)),
     ("counted", bits (counted 20 a x), bits (sc 22 (sc 21 x))),
     ("tooDeep", bits (tooDeep 1000 a x), bits (if min 1000 n = 5 then sc 21 x else sc 22 x)),
