@@ -27,9 +27,10 @@ on tensors (`Ins`), with `Kernel.launchWidth` (the polynomial of the kernel, `Ke
 `Kernel.launchWidthAt` (the analysis of the launch, `Kernel.boundAt`):
 
 * `zooInt` (a counter in a loop, quotients by a parameter): it has a polynomial now;
-* `shiftMax` (an integer primitive with a range rule, `imaxP`), `ivecOps`, `laplaceExt d`, `coords d` (small
-  arrays of integers built from the position and the extents): no polynomial, because the range rule of a
-  primitive is asked with intervals of integers; the analysis of the launch gives 32-bit integers;
+* `shiftMax` (an integer primitive with a range rule, `imaxP`) and `ivecOps` (small arrays of integers built from
+  the position and the extents): no polynomial, because the range rule of a primitive is asked with intervals of
+  integers; the analysis of the launch gives 32-bit integers. `laplaceExt d` and `coords d` have one: what they read
+  from an `int[d]` is one of the integers stored to it (`Prim.picks`);
 * `spmv` (index buffers): the analysis of the launch needs the range of the buffers as the polynomial does;
 * `farIndex` (an offset of magnitude `5e18` that is added and subtracted again): the analysis of the launch keeps
   the signs and gives 64-bit integers; a counter in a loop with literal ends.
@@ -82,8 +83,9 @@ def shiftWidths (n : Nat) : Option IntW × Option IntW :=
 /-! ### Small arrays of integers -/
 
 #guard IntVectors.ivecOps.toKernel.bound.isNone
-#guard (IntVectors.laplaceExt 2).toKernel.bound.isNone
-#guard (IntVectors.coords 3).toKernel.bound.isNone
+-- the components read from an `int[d]` keep the bounds of what was stored (`Prim.picks`)
+#guard (IntVectors.laplaceExt 2).toKernel.bound.isSome
+#guard (IntVectors.coords 3).toKernel.bound.isSome
 
 #guard IntVectors.ivecOps.toKernel.launchWidthAt (R := Float64) () () [12] [12] == some .i32
 #guard IntVectors.ivecOps.toKernel.launchWidthAt (R := Float64) () () [20000] [20000] == some .i32
