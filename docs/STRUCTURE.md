@@ -143,6 +143,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Kernel/Host/Jit/`: Jit: kernels compiled on the host
       - `Kernel/Host/Jit/Body.lean`: The text of the body of a kernel
       - `Kernel/Host/Jit/Collect.lean`: The kernels that a declaration launches
+      - `Kernel/Host/Jit/Digest.lean`: The digest of a text: SHA-256
       - `Kernel/Host/Jit/Entry.lean`: The entry of a kernel: C that reads the arguments of a launch from Lean's objects
       - `Kernel/Host/Jit/KernelOps.lean`: The host as a backend of code generic in the scalar
       - `Kernel/Host/Jit/KernelsOf.lean`: `kernels_of%`: the kernels of a library

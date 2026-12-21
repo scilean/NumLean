@@ -39,7 +39,7 @@ of what is trusted shows as a change of that file.
 
 * **Trusted:** the assumption of the compiled kernels above, read by the C text: code compiled from the text of a
   kernel (`Kernel/Host/Jit/Text.lean`) at run time, found by that text (the table of the process and the cache on
-  disk are keyed by its hash; the table compares the text itself, and a library holds its own text,
+  disk are keyed by its SHA-256 digest; of code loaded at run time the table compares the text itself, and a library holds its own text,
   `numlean_jit_text`, which the load compares on the open library, `loadChecked`; a library just compiled is opened
   at a path of its own before it is renamed into the cache) computes every kernel with that text; a library of the
   private cache whose own text is a text was compiled from it (the cache is the user's); a value of
@@ -55,11 +55,13 @@ of what is trusted shows as a change of that file.
   NumLean prints for the entry of a kernel (`Host.Jit.entryPiece`): it reads Lean's objects by their layout
   (`Tests/Kernel/Host/JitLayout.lean`; the tuple of one output on the stack: `JitOne.lean`) and decides the launch (its test is proved to imply the conditions as a Lean function,
   `Host.Lemmas.verdict_sound`; that the C computes that function is compared, not proved, `JitCore.lean`). An entry that a
-  module registers (`Host.Jit.registerText`, `unsafe`) is the code of its text, and its elementary functions are
+  module registers (`Host.Jit.registerDigest`, `unsafe`) is the code of its text; the program holds the SHA-256 digest of that text
+  and not the text, so it is believed that no two texts of kernels have one digest, and that `Host.Jit.sha256` is SHA-256
+  (`Tests/Kernel/Host/Digest.lean`); and its elementary functions are
   those of the C library that the program is linked with (the bits for constants: `JitRegister.lean`, `caseElementary`). A prepared kernel holds the cell of its own kernel
   (`Prepared.cell_eq`) and the facts of that kernel which a launch reads (`Prepared.setFacts`: whether it calls a primitive with a
   precondition, whether a parameter is a small array, the words of its context); the `extern`s that store a code address or a value of any type (`Cell.set`, `Jit.add`,
-  `Jit.resolve`, `registerText`, `memoForImpl`) are `unsafe`, so safe code cannot route a kernel to another's code.
+  `Jit.resolve`, `Jit.register`, `registerDigest`, `memoForImpl`) are `unsafe`, so safe code cannot route a kernel to another's code.
   The count of the launches with bounds tests (`Cell.testedAdd`, the slot `8` of a cell, counted by the fast paths of
   `c/numlean_jit.c` and by `Prepared.noteTested`, read by `testedLaunches` in `BaseIO`) changes no launch: a fast path
   that meets the first such launch of a cell takes the general way, which counts it.
@@ -67,7 +69,7 @@ of what is trusted shows as a change of that file.
   fresh output, the context on the stack), `launchOneIn` (one output that is the storage of an input; the words of small arrays as `prepare` takes them), `launchOn` (numbers and
   tensors as arguments, no tuple: the phase `2` of the entry, compared with the interpreter by `JitOperands.lean`; `keptPrepared`, `keep`: the prepared kernel of a constant kernel, kept for the process),
   `kernelCompiled`, `ofKernelMemo` (`NumLean/Kernel/Host/Jit/Launch.lean`), of `Kernel.memo` (`NumLean/Kernel/Run/Memo.lean`), of
-  `registerText` (`NumLean/Kernel/Host/Jit/Register.lean`), of `resolve`, `loadChecked`, `keyLock`, `fileLock`,
+  `registerDigest` (`NumLean/Kernel/Host/Jit/Register.lean`), of `resolve`, `loadChecked`, `keyLock`, `fileLock`,
   `dirPrivate`, `createPrivateDir`, `fileSync`, `compilerOutput`
   (`NumLean/Kernel/Host/Jit/System.lean`), of `hostCert64` (`NumLean/Scalar/Float64/Storage.lean`); the design: `docs/design/host-jit.md`. Logically
   every launch is the interpreter (`Host.Jit.Lemmas.launchWith_eq`), whether a kernel is compiled

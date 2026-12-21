@@ -15,11 +15,11 @@ call sites) calls `resolve` and the `extern`s below.
 
 **Resolving a text** (`resolve name p t text`, at the first launch of a cell): the entry of the text of a kernel
 (`numlean_jit_entry`, `Host.Jit.text`) at the CPU target `t`, as an address, under the key of the text (its hash,
-`hashText`):
+`hashText`, `textKey`):
 
-1. the table of the process (`find`): keys (with the target) to entries **and their texts**, of the libraries loaded
-   at run time and of the kernels that a module registers when it is initialised (`Host/Jit/Register.lean`); an entry
-   is found only for the same text (compared byte for byte), so two texts of one key (a collision of the hash) do not meet;
+1. the table of the process (`find`): keys (with the target) to entries: of the libraries loaded at run time, **with their
+   texts**, found only for the same text (compared byte for byte), so two texts of one key do not meet; and of the kernels
+   that a module registers when it is initialised, by the key alone (`Host/Jit/Register.lean`);
 2. under the lock of the key in the process (`keyLock`: two threads that miss on the same key wait for each other,
    two keys do not), the table again; then, under a lock of the file `D.lock` (`flock`: two processes do not both
    compile one key), the cache on disk, `$XDG_CACHE_HOME/numlean/jit/` (else `~/.cache/numlean/jit/`): the shared
@@ -61,14 +61,18 @@ namespace NumLean.KernelLang.Host.Jit
 
 /-! ### The C side (`c/numlean_jit.c`) -/
 
-/-- The entry of the key in the table of the process when its text is `text` (compared byte for byte); `0` when the
-table has no entry of the key, or one of another text. -/
+/-- The entry of the key in the table of the process: one that a module registered (`register`), or one of the JIT (`add`) when
+its text is `text` (compared byte for byte); `0` when the table has no entry of the key, or one of the JIT with another text. -/
 @[extern "numlean_jit_find"] opaque find (key : @& String) (text : @& String) : BaseIO USize
 
 /-- The entry of the key, whose text is `text`, is `entry` from now on (the first entry of a key stays: a second `add`
-of the key does nothing). `unsafe`: the address must be the entry of the text (only `resolve` adds, and
-`registerText`, `Host/Jit/Register.lean`). -/
+of the key does nothing). `unsafe`: the address must be the entry of the text (only `resolve` adds). -/
 @[extern "numlean_jit_add"] unsafe opaque add (key : @& String) (text : @& String) (entry : USize) : BaseIO Unit
+
+/-- The entry of the key, of which no text is kept, is `entry` from now on (the first entry of a key stays): every text of the key
+finds it. `unsafe`: the address must be the entry of the text of the key (only `registerDigest` calls it, which says what is
+believed of the key, `Host/Jit/Register.lean`). -/
+@[extern "numlean_jit_register"] unsafe opaque register (key : @& String) (entry : USize) : BaseIO Unit
 
 /-- Make the directory `path` and those above it that are missing, each `0700` from its first moment, whatever the
 umask (`mkdir`); a directory that exists stays as it is. An error shows in `dirPrivate`. -/
@@ -335,8 +339,10 @@ def compileInto (name : String) (cc : String) (dir : System.FilePath) (dk txt : 
   catch _ => drop
   return b
 
-/-- `resolve` under a given key in place of the hash of the text: the test of two texts of one key (a collision of
-the hash, `Tests/Kernel/Host/JitCore.lean`). `unsafe` as `resolve`. -/
+/-- **The entry of the text `txt` at the target `t` under the key `key`** (`textKey`): from the table of the process, else from the
+cache on disk, else compiled (see the module documentation). `0` with `NUMLEAN_JIT=off`, and when the compilation or the load
+fails (the reason a `note`, under `NUMLEAN_JIT=warn`). The key is an argument because the caller has it for all targets, and for the
+test of two texts of one key (`Tests/Kernel/Host/JitCore.lean`). `unsafe`: it adds the entry to the table under the text (`add`). -/
 unsafe def resolveKeyed (name : String) (p : Prec) (t : String) (txt : String) (key : String) : IO USize := do
   let tk := tableKey key t
   let b ← find tk txt
@@ -399,9 +405,7 @@ unsafe def resolveKeyed (name : String) (p : Prec) (t : String) (txt : String) (
   finally
     keyUnlock h
 
-/-- **The entry of the text `txt` at the target `t`**: from the table of the process, else from the cache on disk,
-else compiled (see the module documentation). `0` with `NUMLEAN_JIT=off`, and when the compilation or the load
-fails (the reason a `note`, under `NUMLEAN_JIT=warn`). `unsafe`: it adds the entry to the table under the text (`add`). -/
+/-- `resolveKeyed` under the digest of the text `txt` itself. `unsafe` as it is. -/
 unsafe def resolve (name : String) (p : Prec) (t : String) (txt : String) : IO USize :=
   resolveKeyed name p t txt (hashText txt)
 

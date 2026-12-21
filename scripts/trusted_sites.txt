@@ -122,8 +122,8 @@ NumLean/Kernel/Host/Jit/Launch.lean uninit unsafe=1 unsafeCast=1
 NumLean/Kernel/Host/Jit/Register.lean addUnsafeFunction unsafe=1
 NumLean/Kernel/Host/Jit/Register.lean evalAs implemented_by=1
 NumLean/Kernel/Host/Jit/Register.lean evalAsImpl unsafe=1
-NumLean/Kernel/Host/Jit/Register.lean registerEntry unsafe=1
-NumLean/Kernel/Host/Jit/Register.lean registerText unsafe=1
+NumLean/Kernel/Host/Jit/Register.lean registerDigest unsafe=1
+NumLean/Kernel/Host/Jit/Register.lean registerPieces unsafe=1
 NumLean/Kernel/Host/Jit/System.lean add extern=1 unsafe=1
 NumLean/Kernel/Host/Jit/System.lean ccGet extern=1
 NumLean/Kernel/Host/Jit/System.lean ccSet extern=1
@@ -139,6 +139,7 @@ NumLean/Kernel/Host/Jit/System.lean find extern=1
 NumLean/Kernel/Host/Jit/System.lean keyLock extern=1
 NumLean/Kernel/Host/Jit/System.lean keyUnlock extern=1
 NumLean/Kernel/Host/Jit/System.lean loadChecked extern=1
+NumLean/Kernel/Host/Jit/System.lean register extern=1 unsafe=1
 NumLean/Kernel/Host/Jit/System.lean resolve unsafe=1
 NumLean/Kernel/Host/Jit/System.lean resolveKeyed unsafe=1
 NumLean/Kernel/Host/Par.lean describe extern=1

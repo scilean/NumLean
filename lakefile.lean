@@ -77,6 +77,11 @@ lean_lib NumLean.Scalar.Internal.FastLiterals where
 lean_lib NumLean.Scalar.Internal.ElementaryCalls where
   precompileModules := true
 
+-- the digest of a C text (SHA-256 in Lean): the modules of the library that register kernels compute it when they are elaborated,
+-- without the native code of the library
+lean_lib NumLean.Kernel.Host.Jit.Digest where
+  precompileModules := true
+
 /-! ## The tuning tables of the build
 
 The tuning table of the host (`NumLean/Kernel/TuningFiles.lean`, `NumLean/Kernel/Host/Tuning/Built.lean`) is fixed when

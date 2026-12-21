@@ -151,14 +151,13 @@ def noCode : USize := 1
 `Kernel.memoNameOf`. -/
 @[inline] unsafe def givenName (k : Kernel) (name : String) : String := if name.isEmpty then k.memoNameOf else name
 
-/-- **The entry that the table of the process holds for a kernel** under its text for the first of the targets `ts` that has
-one, `0` when none has; `body`, `entry` the pieces of the text with their holes bound. -/
-def findAt (body entry : String) : (ts : List String) → BaseIO USize
+/-- **The entry that the table of the process holds for a kernel** under its key `key` (`textKey`) for the first of the targets `ts`
+that has one, `0` when none has; `body`, `entry` the pieces of the text with their holes bound. -/
+def findAt (body entry key : String) : (ts : List String) → BaseIO USize
   | [] => return 0
   | t :: ts => do
-    let txt := textOfBound body entry t
-    let e ← find (tableKey (hashText txt) t) txt
-    if e != 0 then return e else findAt body entry ts
+    let e ← find (tableKey key t) (textOfBound body entry t)
+    if e != 0 then return e else findAt body entry key ts
 
 /-- **The entry of the kernel `k` at the precision `p`**, `ts` the targets of the CPU, the widest first (`cpuTargets`): the
 one in the table of the process for the widest target that has one, so that code which a module registered for any of them is
@@ -173,10 +172,11 @@ unsafe def findEntry (k : Kernel) (name : String) (p : Prec) (ts : List String) 
   let c := k.guardedConds
   let body := bindHoles (bodyText k p .i64 [] (.pure c))
   let entry := bindHoles (entryPiece k (Plan.of k c) p bodyName)
-  let e ← findAt body entry ts
+  let key := textKey body entry
+  let e ← findAt body entry key ts
   if e != 0 then return e
   let t := ts.headD ""
-  match ← (resolve name p t (textOfBound body entry t)).toBaseIO with
+  match ← (resolveKeyed name p t (textOfBound body entry t) key).toBaseIO with
   | .ok e => return e
   | .error _ => return 0
 
@@ -614,12 +614,12 @@ the storages of the launch, leaves in the storages of the outputs the bits of `K
 What is believed beyond the C of a kernel:
 
 1. **The entry is the entry of the text of the kernel.** The cell holds the entry that the table of the process or the
-   JIT gave for the text computed from the kernel itself. The table compares the whole text at every lookup
-   (`Host.Jit.find`); a library that is loaded holds its own text, compared on the open library
-   (`Host.Jit.loadChecked`); and a module registers an address with the text it was compiled from
-   (`Host/Jit/Register.lean`). So two texts with one key (a collision of the hash) each get their own code
-   (`Tests/Kernel/Host/JitCore.lean`, `caseCollision`). What is believed: a library of the private cache whose
-   `numlean_jit_text` is a text was compiled from that text; the memo of `Prepared.ofKernelMemo` returns a prepared
+   JIT gave for the text computed from the kernel itself. Of an entry of the JIT the whole text is compared: at every lookup in
+   the table (`Host.Jit.find`), and at the load of a library, which holds its own text (`Host.Jit.loadChecked`). So two
+   texts with one key each get their own code (`Tests/Kernel/Host/JitCore.lean`, `caseCollision`). An entry that a module
+   registered is found by the key alone, the SHA-256 digest of the text it was compiled from, and the target
+   (`Host.Jit.registerDigest`). What is believed: no two texts of kernels have one SHA-256 digest; a library of the private
+   cache whose `numlean_jit_text` is a text was compiled from that text; the memo of `Prepared.ofKernelMemo` returns a prepared
    kernel of an equal kernel.
 2. **The entry reads the objects of the launch**: the tuples, the lists, `AnyBuf`, `IntStore`, `Range.Itv` and the
    numbers by their layout in the runtime of Lean (`Host/Jit/Entry.lean`; pinned by `Tests/Kernel/Host/JitLayout.lean`),

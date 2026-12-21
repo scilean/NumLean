@@ -26,8 +26,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
    **What this file does.** `numlean_jit_load_checked` loads such a library, compares the text it holds with the
    text of the kernel, and returns the address of its entry; `numlean_jit_find`, `numlean_jit_add` are the table of
    the process from keys (strings) to entries and their texts (an entry is found only for its own text), which holds
-   the entries of the libraries loaded at run time and those that a module registers when it is initialised
-   (`Host/Jit/Register.lean`); `numlean_jit_key_lock`, `numlean_jit_key_unlock` the lock of one key in the process,
+   the entries of the libraries loaded at run time, and those that a module registers when it is initialised, without their
+   texts (`numlean_jit_register`, `Host/Jit/Register.lean`); `numlean_jit_key_lock`, `numlean_jit_key_unlock` the lock of one key in the process,
    `numlean_jit_file_lock`, `numlean_jit_file_unlock` the lock of a file between processes (`flock`), under which a
    key is resolved (compiled or loaded) once; a cell (`numlean_jit_cell_*`) is what is kept of a kernel: the entry and
    the body of each precision, resolved at its first launch; `numlean_jit_memo` keeps what is computed once per kernel
@@ -201,7 +201,7 @@ LEAN_EXPORT lean_obj_res numlean_jit_push64(lean_obj_arg b, uint64_t x) {
 typedef struct {
   char* key;
   size_t len;
-  char* text; /* the text of the body: `find` returns the body only for this text */
+  char* text; /* the text of the body: `find` returns the body only for this text; NULL: for every text of the key (`register`) */
   size_t tlen;
   size_t body;
 } jit_entry;
@@ -221,7 +221,7 @@ static size_t tab_find_locked(const char* k, size_t n, const char* t, size_t tn)
   size_t i = jit_hash(k, n) & (g_cap - 1);
   while (g_tab[i].key) {
     if (g_tab[i].len == n && memcmp(g_tab[i].key, k, n) == 0)
-      return (g_tab[i].tlen == tn && memcmp(g_tab[i].text, t, tn) == 0) ? g_tab[i].body : 0;
+      return (!g_tab[i].text || (g_tab[i].tlen == tn && memcmp(g_tab[i].text, t, tn) == 0)) ? g_tab[i].body : 0;
     i = (i + 1) & (g_cap - 1);
   }
   return 0;
@@ -237,8 +237,8 @@ static void tab_put_locked(char* k, size_t n, char* t, size_t tn, size_t body) {
   g_n++;
 }
 
-/* `Host.Jit.find (key text : @& String) : BaseIO USize`: the body of the key when its text is `text` (compared byte for
-   byte), `0` when the table has no body of the key or one of another text. */
+/* `Host.Jit.find (key text : @& String) : BaseIO USize`: the body of the key when it was registered (`numlean_jit_register`)
+   or its text is `text` (compared byte for byte), `0` when the table has no body of the key or one of another text. */
 LEAN_EXPORT size_t numlean_jit_find(b_lean_obj_arg key, b_lean_obj_arg text) {
   pthread_mutex_lock(&g_tab_mu);
   size_t b = tab_find_locked(lean_string_cstr(key), lean_string_size(key) - 1, lean_string_cstr(text),
@@ -255,12 +255,9 @@ static char* dup_string(b_lean_obj_arg s, size_t* n) {
   return k;
 }
 
-/* `Host.Jit.add (key text : @& String) (body : USize) : BaseIO Unit` (unsafe in Lean): the body of the key, whose
-   text is `text`, is `body` from now on; a key that has a body keeps it (and its text). */
-LEAN_EXPORT lean_obj_res numlean_jit_add(b_lean_obj_arg key, b_lean_obj_arg text, size_t body) {
-  size_t n, tn;
-  char* k = dup_string(key, &n);
-  char* t = dup_string(text, &tn);
+/* The body of the key `k` (of `n` bytes), whose text is `t` (`tn` bytes; NULL: not kept), is `body` from now on; a key that has a
+   body keeps it (and its text). Takes `k` and `t`. */
+static void tab_add(char* k, size_t n, char* t, size_t tn, size_t body) {
   pthread_mutex_lock(&g_tab_mu);
   if (2 * (g_n + 1) > g_cap) {
     size_t nc = g_cap ? 2 * g_cap : 64;
@@ -276,6 +273,23 @@ LEAN_EXPORT lean_obj_res numlean_jit_add(b_lean_obj_arg key, b_lean_obj_arg text
   }
   tab_put_locked(k, n, t, tn, body);
   pthread_mutex_unlock(&g_tab_mu);
+}
+
+/* `Host.Jit.add (key text : @& String) (body : USize) : BaseIO Unit` (unsafe in Lean): the body of the key for the text `text`. */
+LEAN_EXPORT lean_obj_res numlean_jit_add(b_lean_obj_arg key, b_lean_obj_arg text, size_t body) {
+  size_t n, tn;
+  char* k = dup_string(key, &n);
+  char* t = dup_string(text, &tn);
+  tab_add(k, n, t, tn, body);
+  return lean_box(0);
+}
+
+/* `Host.Jit.register (key : @& String) (body : USize) : BaseIO Unit` (unsafe in Lean): the body of the key for every text; the key
+   is the SHA-256 digest of the one text it stands for (`Host.Jit.registerDigest`). */
+LEAN_EXPORT lean_obj_res numlean_jit_register(b_lean_obj_arg key, size_t body) {
+  size_t n;
+  char* k = dup_string(key, &n);
+  tab_add(k, n, NULL, 0, body);
   return lean_box(0);
 }
 

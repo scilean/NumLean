@@ -254,13 +254,15 @@ elaborate on their own; they are not part of the prototype.
 
 Per kernel, scalar and target the precompiler declares the body and the entry as exported functions with names made
 from the module's declaration, the address of the entry, and a constant `registered : UInt8` whose evaluation puts the
-entry into the table of the JIT under the text. All four are `unsafe`.
+entry into the table of the JIT under the digest of the text. All four are `unsafe`.
 
 > **Trusted:** the address registered with a text is that of the function which the C compiler of the build made from
 > that text. This is the assumption of a run-time compilation (`Host.Jit.resolve`) with the compiler of the build in
 > the place of the JIT's.
 
-The table compares the whole text at every lookup. **Safe code cannot fill it:** `Host.Jit.add`, the function of the
+The registration has the SHA-256 digest of the text and not the text, which would be in every program (SciLeanAMR: 117 MB of texts,
+11 MB of code). So a registered entry is found by the digest alone, and the trusted statement has one clause more: no two
+texts of kernels have one digest. For code loaded at run time the table compares the whole text at every lookup. **Safe code cannot fill it:** `Host.Jit.add`, the function of the
 precompiler that calls it, and the generated registration are all `unsafe`, so only the precompiler writes such a call.
 There must be no safe wrapper (an `opaque` with `implemented_by`) around them: a module could then put any address
 under the text of a kernel, and neither `unsafe` nor `#print axioms` would show it. `launch-table` pins this with a test

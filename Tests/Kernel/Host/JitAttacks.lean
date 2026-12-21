@@ -25,7 +25,7 @@ Elaboration-time checks (no group to run) of the attack list of the host JIT (`d
 * **a prepared kernel holds the cell of its kernel** (`Prepared.cell_eq`), and the `extern`s that put a code
   address or a value of any type somewhere (`Cell.set`, `Jit.add`, `Jit.resolve`, `memoForImpl`,
   `memoName`) are `unsafe`, and so is the reader of a name (`Kernel.memoNameOf`), which depends on what ran before;
-* **a safe declaration cannot register an address** for the text of a kernel (`registerText`), nor use what
+* **a safe declaration cannot register an address** for the text of a kernel (`registerDigest`, `register`), nor use what
   `kernel_precompile` generates;
 * **a certificate from `Classical.choice`** (the type is `Nonempty`) is noncomputable: no compiled code can hold it,
   so no instance that runs can carry it;
@@ -171,15 +171,21 @@ def readName (k : KernelLang.Kernel) : String := k.memoNameOf
 
 /-! ### The registration (`Host/Jit/Register.lean`)
 
-The attack of review 2: an address under the text of a kernel that is not its code would run in every launch of the
+The attack of review 2: an address under the digest of the text of a kernel that is not its code would run in every launch of the
 kernel, and no axiom would show it. So neither the function that registers, nor what `kernel_precompile` generates, can be
 used by a safe declaration. -/
 
 /--
-error: (kernel) invalid declaration, it uses unsafe declaration 'NumLean.KernelLang.Host.Jit.registerText'
+error: (kernel) invalid declaration, it uses unsafe declaration 'NumLean.KernelLang.Host.Jit.registerDigest'
 -/
 #guard_msgs in
-def registerOther : UInt8 := KernelLang.Host.Jit.registerText "a key" "" "a text" 4096
+def registerOther : UInt8 := KernelLang.Host.Jit.registerDigest "a key" "" 4096
+
+/--
+error: (kernel) invalid declaration, it uses unsafe declaration 'NumLean.KernelLang.Host.Jit.register'
+-/
+#guard_msgs in
+def registerKey : BaseIO Unit := KernelLang.Host.Jit.register "a key" 4096
 
 -- a kernel that the library does not register (`Kernel/Host/Precompiled.lean` has the ranks `0` to `6`)
 kernel_precompile KernelLang.updN .mul 7 at Float64

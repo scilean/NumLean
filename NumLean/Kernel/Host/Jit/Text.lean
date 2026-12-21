@@ -6,6 +6,7 @@ module
 
 public import NumLean.Kernel.Host.Jit.Body
 public import NumLean.Kernel.Host.Jit.Entry
+public import NumLean.Kernel.Host.Jit.Digest
 
 /-!
 # The text of a JIT kernel, and its key
@@ -33,14 +34,19 @@ precompiled kernels of the process call: the same bits. (`fabs`, `sqrt`, `fma` a
 The only other difference with the precompiled text is the integers: the JIT compiles the text with 64-bit
 integers only.
 
-**The key** (`hashText` of the text: the hash of strings of the runtime and the length, 32 hexadecimal digits) indexes the
-text: the table of the process maps keys to entries, the cache on disk is keyed by the hash of the key, the target, the flags and
-the compiler (`Host.Jit.diskKey`, `Host/Jit/System.lean`). The hash is not trusted to identify a kernel (its
-collisions can be built): the entry of the table holds the text and a lookup compares it (`Host.Jit.find`), and a
-library holds its own text (`textSymbol`), which the load compares on the open library (`Host.Jit.loadChecked`). A
-colliding text finds no entry in the table (the first entry stays), finds on disk the library of the other text
-(refused), and is compiled into a library of its own, opened at its own path: slower, never the wrong code
-(`Tests/Kernel/Host/JitCore.lean`, `caseCollision`, two texts forced onto one key).
+**The key** (`hashText`, `textKey`) is the SHA-256 digest (`Host/Jit/Digest.lean`) of the text for the default target; the target
+is the other part of the key of the table of the process (`Host.Jit.tableKey`), since the texts of a kernel for two targets differ by the pragmas of
+the target only. The table maps keys to entries, the cache on disk is keyed by the digest of the key, the target, the flags and
+the compiler (`Host.Jit.diskKey`, `Host/Jit/System.lean`). Who finds an entry by it:
+
+* **an entry of the JIT** has its text beside it: a lookup in the table compares the text (`Host.Jit.find`), and a library
+  holds its own text (`textSymbol`), which the load compares on the open library (`Host.Jit.loadChecked`). A text with the
+  key of another finds no entry in the table (the first entry stays), finds on disk the library of the other text
+  (refused), and is compiled into a library of its own, opened at its own path (`Tests/Kernel/Host/JitCore.lean`,
+  `caseCollision`, two texts forced onto one key);
+* **an entry that a module registered** has the key alone (`Host.Jit.registerDigest`): the text would be in every program, more than
+  the code itself (SciLeanAMR's 139 kernels: 117 MB of texts beside 11 MB of code). Here the digest is believed to identify the
+  text: no two different texts of kernels have one SHA-256 digest.
 
 There are no theorems.
 -/
@@ -155,13 +161,12 @@ def textSymbol (txt : String) : String :=
   s!"__attribute__((visibility(\"default\"))) const char numlean_jit_text[] = \"{body}\";\n" ++
   s!"__attribute__((visibility(\"default\"))) const size_t numlean_jit_text_len = {b.size};\n"
 
-/-- The 16 hexadecimal digits of `x`. -/
-def hex64 (x : UInt64) : String :=
-  String.ofList ((List.range 16).reverse.map fun i => Nat.digitChar ((x >>> (4 * i).toUInt64) &&& 15).toNat)
+/-- **The digest of a text**: SHA-256 of its bytes, 64 hexadecimal digits. -/
+def hashText (s : String) : String := sha256 s.toUTF8
 
-/-- **The hash of a text**: the 64 bits of the hash of strings of the runtime and the number of bytes, 32 hexadecimal
-digits. Not a proof of anything: who finds an entry by it compares the whole text. -/
-def hashText (s : String) : String := hex64 s.hash ++ hex64 s.utf8ByteSize.toUInt64
+/-- **The key of a kernel** from the pieces of its text with their holes bound: the digest of its text for the default target. One
+key serves every target: the target is named beside it (`Host.Jit.tableKey`), and it changes only the pragmas of the text. -/
+def textKey (body entry : String) : String := hashText (textOfBound body entry "")
 
 /-- The slot of a cell that holds the entry of a precision (`Host.Jit.Cell`); the body is two slots further. -/
 def precSlot : Prec → USize
