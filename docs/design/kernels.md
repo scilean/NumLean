@@ -200,6 +200,60 @@ Consequences, accepted:
   (Lanyon's `docs/design/benchmarks.md`) 1.54× / 1.65× and 2.49× / 2.62×, with it 2.45× and 3.37–3.54×. The thinnest
   margin is the positive scheme at 1e6.
 
+## Tables, natural subtraction, residues, huge pages
+
+What Lanyon and SciLeanAMR met in table-driven and stencil kernels, and what the analyses and the host code do about it.
+
+* **Natural subtraction under a guard** (`Machine/InBounds.lean`): `compile_ofFn` writes `i - 1` on `ℕ` as `max(i - 1, 0)`,
+  and Burgers' neighbours as `select(1 ≤ i, max(i - 1, 0), max(i + n - 1, 0))`. The facts of a condition now bound `gid`
+  and `gaxis` themselves (not only the locals), `max`/`min` take the side whose lower bound is evidently at least the
+  other's upper bound (`SV.geq`: under `1 ≤ i`, `max(i - 1, 0)` is `i - 1`), `max` takes a bound under a condition like
+  `select` (`upperOfBothIn`), and a wrapping neighbour finds any pair of incomparable bounds (`upperIfWrap`). A
+  conditional upper bound asks its condition at once, for the whole launch; so that this cannot lose a launch that the
+  analysis without it took, `Kernel.boundsWhen` runs a fourth time without the conditional upper bounds (`St.condHi`).
+  Lanyon's `prev`, `prev2`, `next2` and `if h : 1 ≤ i then x[i - 1]` launch without bounds tests at every `n ≥ 1`
+  (`Tests/Kernel/Machine/Neighbours.lean`, against the brute-force semantics on 11966 small launches). The clean form
+  would carry the condition of a bound to the load that uses it (a condition per load); not done.
+* **Residues by a parameter** (`Kernel.positiveParams`, `Cfg.posParam`, `Codegen/Lower.lean`): `%` and `/` keep their
+  guards for `0` and `-1` (`b == 0 ? a : (b == -1 ? 0 : a % b)`), and clang does not move a division out of a branch: in a
+  scalar inner loop the `idiv` of `(i + (n - 1)) % n` ran once per entry. A parameter that the conditions of the bounds
+  make at least `1` (a residue by `n` asks `n ≥ 1`, and `n ≥ 0` is asked of every parameter that bounds an index) is
+  divided with C's operators in the host copy without tests, which runs only under those conditions (the entry tests
+  them before it sets `all_in`; the promise is listed in the trusted part of `Codegen/Lower.lean`). Then clang moves the
+  residue of the outer counter out of the inner loop by itself. Lanyon's Maxwell `ezKernel` shape at 400² (scratch C,
+  one core, load 30 of 20 cores, so indicative): 5.1–5.6 ns per entry against 10.4–12.7 with the guards; in vectorized
+  loops clang already hoisted the guarded form (no difference). The copy with tests and the device keep the guards.
+* **Small arrays of integers bounded by polynomials** (`Prim.picks`, `IR/Prim.lean`): a primitive may say of which
+  arguments every integer of its result is one, or `0`; `iget`, `igetAt`, `iset`, `isetAt` do, and the integer analysis
+  (`Bound.callBound`) joins the bounds of these arguments when the literal range rule knows nothing. So
+  `b[0] := c[gid]; x[b[0]]` and the block base of SciLeanAMR's `g2pTile1` have `Kernel.bound` (SciLeanAMR 28). The bounds
+  analysis (`InBounds`) still keeps nothing of an `int[d]`: an index read from one is tested.
+* **Facts past an assignment** (`keepFacts`): a statement that assigns locals keeps the facts whose keys have none of them,
+  with the bounds that do not mention their values; before, every fact was dropped at the first assignment. A store
+  `y[idx[g]]` under `if g < ptr[0]` after a loop that sums into an accumulator has the conditions of the one whose index
+  is loaded before the loop (SciLeanAMR 21 b). Still open of that gap: monotone CSR pointers (a), a negative sentinel (c),
+  a residue by a table entry (e), relational facts (f).
+* **Independence by groups** (`Kernel.Lemmas.independent_of_groups`, `Run/IndependentLemmas.lean`): a launch whose groups
+  are each independent and whose destinations determine their group is independent; for groups that store where tables
+  say, the second is a fact about the tables (disjoint ranges). The row loop of SciLeanAMR 23 is not in NumLean.
+* **Outputs on huge pages** (`jit_alloc_bytes`, `c/numlean_jit.c`): mimalloc puts its arena on transparent huge pages,
+  and a stencil whose input and fresh output start at the same offset modulo 2 MB loads about 3× slower (Lanyon's Burgers
+  at 4e6 cells and more; `MIMALLOC_ALLOW_THP=0` removes it). From 16 MB on, the storage of an output of a launch starts at
+  `2048 + 256 j` modulo 64 KB, so modulo 2 MB too, `j` cycling over 32 values (`mi_malloc_aligned_at`, freed by the
+  runtime's `mi_free` like any large array; the assumption is in the docstring of `Host.Jit.newBytes`). mimalloc 3.4
+  takes an offset only up to an alignment of 64 KB (above, `NULL`); Lanyon's harness shows 64 bytes of difference are
+  enough. Measured with that harness (Lanyon's K1b first stage at 4e6 cells on `madvise(MADV_HUGEPAGE)` memory, one
+  core, three rounds at load 5 of 20 cores, so indicative): 23–62 ns per cell at a distance `≡ 0 (mod 2 MB)`, 20.7–22.4
+  at 2024 bytes (the smallest gap the stagger leaves to an array Lean places) and 21.1–27.0 at 9960 (the largest). Two outputs made one after the other, and
+  an output and a block mimalloc places as it comes, do not share the offset. No offset in the storage of `Tensor` was
+  needed. Arrays that Lean allocates (`Tensor.ofFn` on the host) are not moved. `Tests/Kernel/Host/OutputOffsets.lean`.
+* **Small tensors of a size known at run time** (Lanyon's Euler E1) stay loops and heap objects: Lean's compiler
+  specializes on instances and functions, not on a literal `m`, so `R^⟦m⟧` code generic in `m` cannot be unrolled from
+  NumLean. Lanyon's route stands: the launches at the literal `m = 3` (`Tensor.ofFnK`), where the kernel language unrolls.
+* `Tensor.row`, `Tensor.sumRows` and `Tensor.Lemmas.sumRows_eq` (`SmallTensor/Convert.lean`): the rows of `R^[n, m]` as
+  `R^⟦m⟧` and their sum, one `Tensor.sum` per column (Lanyon's `total`, `l1Error`); `SmallTensor.Lemmas.ext_nat` and
+  `FinHTuple.Lemmas.ix1_toFin1` are the extensionality by natural indices.
+
 ## Primitives with preconditions
 
 Motivation: computing the cell of a point, `cell = ⌊ξ⌋` with `ξ ∈ [0, B)`, with **one bare conversion** in the
