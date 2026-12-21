@@ -114,6 +114,7 @@ public import Tests.Kernel.IR.KProc
 public import Tests.Kernel.IR.Vcgen
 public import Tests.Kernel.IR.VcgenEuler
 public import Tests.Kernel.IR.VcgenEulerFns
+public import Tests.Kernel.Notation.AxisGroups
 public import Tests.Kernel.Notation.Delab
 public import Tests.Kernel.Notation.EditorInfo
 public import Tests.Kernel.Notation.Errors
@@ -367,6 +368,7 @@ def groups : List (String × IO Unit) := [
   ("ComplexMapCompile.run", NumLean.Tests.ComplexMapCompile.run),
   ("Concurrent.run", NumLean.Tests.Concurrent.run),
   ("Scalar.ElementaryCalls.run", NumLean.Tests.ElementaryCalls.run),
+  ("KernelLang.AxisGroups.run", NumLean.Tests.KernelLang.AxisGroups.run),
   ("KernelLang.Host.JitCore.run", NumLean.Tests.KernelLang.Host.JitCore.run),
   ("KernelLang.Host.JitLayout.run", NumLean.Tests.KernelLang.Host.JitLayout.run),
   ("KernelLang.Host.JitOne.run", NumLean.Tests.KernelLang.Host.JitOne.run),
