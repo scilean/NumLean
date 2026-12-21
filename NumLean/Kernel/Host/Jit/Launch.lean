@@ -169,9 +169,10 @@ interpreter runs it. `Host.textIssues`, which `kernel_precompile` asks, also ref
 library's primitives could bring one, and none does. -/
 unsafe def findEntry (k : Kernel) (name : String) (p : Prec) (ts : List String) : BaseIO USize := do
   unless k.codegenIssues.isEmpty do return 0
-  -- the pieces are the same for all targets
-  let body := bindHoles (bodyText k p .i64)
-  let entry := bindHoles (entryPiece k (Plan.of k) p bodyName)
+  -- the pieces are the same for all targets; the bounds analysis runs once for both
+  let c := k.guardedConds
+  let body := bindHoles (bodyText k p .i64 [] (.pure c))
+  let entry := bindHoles (entryPiece k (Plan.of k c) p bodyName)
   let e ← findAt body entry ts
   if e != 0 then return e
   let t := ts.headD ""
@@ -295,7 +296,11 @@ storage that someone else holds is copied first. -/
 @[extern "numlean_jit_finish"] unsafe def finish {β γ : Type} (_ctx : @& ByteArray) (_ins : β) (outs : γ)
     (_shared : @& List Nat) (_team : USize) : γ := outs
 
-/-- An array of `n` bytes without contents. -/
+/-- An array of `n` bytes without contents. From 1 MB on its contents start at an offset modulo 64 KB that cycles over
+32 values, so that the output of a launch does not share the offset modulo 2 MB of its input on huge pages
+(`jit_alloc_bytes` in `c/numlean_jit.c`). Trusted: that Lean's runtime frees such a block, which mimalloc
+allocates aligned, as it frees any other large array (`mi_free`); that it has the header of an array which Lean allocates
+is tested (`Tests/Kernel/Host/OutputOffsets.lean`). -/
 @[extern "numlean_jit_new_bytes"] unsafe opaque newBytes (n : USize) : ByteArray
 
 /-- The context of a launch without code: the verdict `0`. -/

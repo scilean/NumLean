@@ -228,4 +228,20 @@ example (ts : (Float64^[3])^[4]) :
 
 example (ts : Tensor (Float64^⟦3⟧) (Fin 4)) : (ts.toTensors : (Float64^[3])^[4]).data = ts.data := rfl
 
+/-! ### The rows of a matrix: `Tensor.row`, `Tensor.sumRows`
+
+Lanyon's Euler grid `R^[n, 3]` read by rows (its `l1Error`, `total`): the component `k` of a row is the entry `(i, k)`,
+and at `ℝ` the sum of the rows is the `Finset` sum of the rows. -/
+
+example (u : ℝ^[5, 3]) : u.sumRows = ∑ i : Fin 5, u.row i := Tensor.Lemmas.sumRows_eq u
+
+example (u : ℝ^[5, 3]) (i : Fin 5) : (u.row i)[2] = u[(i, (2 : Fin 3))] := by simp
+
+-- at `Float64`: the rows of `u[i, k] = 10 i + k` and their sum, `(0 + 10 + 20 + 30, 4 + 1, 4 + 2) = (60, 64, 68)`
+/-- The grid `u[i, k] = 10 i + k`, 4 rows of 3. -/
+def grid : Float64^[4, 3] := Tensor.ofFn fun ik => .ofNat (10 * ik.1.val + ik.2.val)
+
+#guard ((grid.row 2)[0], (grid.row 2)[1], (grid.row 2)[2]) == (20, 21, 22)
+#guard (grid.sumRows[0], grid.sumRows[1], grid.sumRows[2]) == (60, 64, 68)
+
 end NumLean.Tests.SmallTensorConvert

@@ -227,14 +227,17 @@ def Kernel.toHostCFn (k : Kernel) (p : Prec) (w : IntW) (istore : List (Nat × B
 /-- **The kernel as a block of GNU C** `{ … }` at the precision `p` with the integers `w`: the body of
 `Kernel.toHostCFn`, for the statement expression of an inline `extern`. It has no preprocessor line and calls no
 function but built-ins of the compiler. It reads the arguments of `Kernel.launchSig k istore` by their names, at
-the types of `LaunchSig.proto`, and stores into the outputs. -/
-def Kernel.toHostC (k : Kernel) (p : Prec) (w : IntW) (istore : List (Nat × Bool) := []) : String :=
-  (k.lowerHost istore).printBody { d := .hostC, prec := p, w := w }
+the types of `LaunchSig.proto`, and stores into the outputs. `conds`: as for `Kernel.lowerHost`. -/
+def Kernel.toHostC (k : Kernel) (p : Prec) (w : IntW) (istore : List (Nat × Bool) := [])
+    (conds : Thunk k.GuardedConds := .mk fun _ => k.guardedConds) : String :=
+  (k.lowerHost istore (conds := conds)).printBody { d := .hostC, prec := p, w := w }
 
 /-- **The groups `hk_lo, …, hk_hi - 1` of the kernel as a block of GNU C** (`Kernel.lowerHostRange`): the body of a
 range of a parallel launch, as `Kernel.toHostC` is the body of the whole launch. It reads the arguments of
-`Kernel.launchSig k istore` by their names and the `size_t` variables `hk_lo`, `hk_hi`. -/
-def Kernel.toHostCRange (k : Kernel) (p : Prec) (w : IntW) (istore : List (Nat × Bool) := []) : String :=
-  (k.lowerHostRange istore).printBody { d := .hostC, prec := p, w := w }
+`Kernel.launchSig k istore` by their names and the `size_t` variables `hk_lo`, `hk_hi`. `conds`: as for
+`Kernel.lowerHostRange`. -/
+def Kernel.toHostCRange (k : Kernel) (p : Prec) (w : IntW) (istore : List (Nat × Bool) := [])
+    (conds : Thunk k.GuardedConds := .mk fun _ => k.guardedConds) : String :=
+  (k.lowerHostRange istore conds).printBody { d := .hostC, prec := p, w := w }
 
 end NumLean.KernelLang

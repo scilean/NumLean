@@ -104,6 +104,57 @@ theorem Lemmas.valOK_ofItv {τ : Ty} {i : Range.Itv} {x : τ.denote R} (h : Rang
   | arr n => trivial
   | uint b => trivial
 
+omit [ROps R] in
+/-- A value whose integers (`Ty.HasInt`) are all described by a bound is described by it. -/
+theorem Lemmas.valOK_of_hasInt {τ : Ty} {b : BV} {x : τ.denote R} (h : ∀ y, τ.HasInt x y → BV.Mem ν y b) :
+    ValOK ν τ (some b) x := by
+  cases τ with
+  | int => intro v hv; cases hv; exact h x rfl
+  | iarr s => intro v hv k; cases hv; exact h _ ⟨k, rfl⟩
+  | real => trivial
+  | bool => trivial
+  | arr n => trivial
+  | uint b => trivial
+
+omit [ROps R] in
+/-- The integers of a described value are described by its bound. -/
+theorem Lemmas.mem_of_hasInt {τ : Ty} {b : BV} {x : τ.denote R} (h : ValOK ν τ (some b) x) {y : Int}
+    (hy : τ.HasInt x y) : BV.Mem ν y b := by
+  cases τ with
+  | int => cases hy; exact h b rfl
+  | iarr s => obtain ⟨k, rfl⟩ := hy; exact h b rfl k
+  | real => exact hy.elim
+  | bool => exact hy.elim
+  | arr n => exact hy.elim
+  | uint b => exact hy.elim
+
+/-- The join of bounds of a list of arguments, from no argument: none once one has no bound. -/
+theorem Lemmas.foldl_join_none {n : Nat} (rs : Fin n → Option BV) :
+    ∀ js : List (Fin n), js.foldl (fun acc j => lift2 BV.join acc (rs j)) none = none
+  | [] => rfl
+  | j :: js => by rw [List.foldl_cons]; exact Lemmas.foldl_join_none rs js
+
+/-- The join of the bounds `rs j` of the arguments `js`, from `a`: it describes what `a` and every `rs j` describe. -/
+theorem Lemmas.mem_foldl_join {n : Nat} (rs : Fin n → Option BV) :
+    ∀ (js : List (Fin n)) (a b : BV), js.foldl (fun acc j => lift2 BV.join acc (rs j)) (some a) = some b →
+      (∀ y, BV.Mem ν y a → BV.Mem ν y b) ∧ ∀ j ∈ js, ∃ bj, rs j = some bj ∧ ∀ y, BV.Mem ν y bj → BV.Mem ν y b
+  | [], a, b, h => by
+    simp only [List.foldl_nil, Option.some.injEq] at h
+    subst h
+    exact ⟨fun _ h => h, by simp⟩
+  | j :: js, a, b, h => by
+    rw [List.foldl_cons] at h
+    rcases hj : rs j with _ | bj
+    · rw [hj] at h
+      rw [show lift2 BV.join (some a) none = none from rfl, Lemmas.foldl_join_none] at h
+      cases h
+    · rw [hj] at h
+      obtain ⟨h1, h2⟩ := Lemmas.mem_foldl_join rs js (a.join bj) b h
+      refine ⟨fun y hy => h1 y (Lemmas.mem_join_left ν hy), fun j' hj' => ?_⟩
+      rcases List.mem_cons.mp hj' with rfl | hj'
+      · exact ⟨bj, hj, fun y hy => h1 y (Lemmas.mem_join_right ν hy)⟩
+      · exact h2 j' hj'
+
 /-- **The bound of the result of a primitive describes it**, when the bounds of the arguments describe them: the
 range rule of the primitive is sound (`Prim.range_sound`) under its precondition. -/
 theorem Lemmas.callBound_sound {args : List Ty} {ret : Ty} (f : Prim args ret) (rs : Fin args.length → Option BV)
@@ -116,11 +167,24 @@ theorem Lemmas.callBound_sound {args : List Ty} {ret : Ty} (f : Prim args ret) (
     have hs := f.range_sound (R := R) v (fun i => (rs i).bind (·.lit)) (fun j => Lemmas.inR_of_valOK ν (h j)) hp
     rw [hi] at hs
     exact Lemmas.valOK_ofItv ν hs
-  · have hs := f.range_sound (R := R) v (fun _ => none) (fun j => Range.Lemmas.InR.none _ _) hp
-    rcases hr : f.range (fun _ => none) with _ | i
-    · exact Lemmas.ValOK.none ν _ _
-    · rw [hr] at hs
+  · split
+    · rename_i i hi
+      have hs := f.range_sound (R := R) v (fun _ => none) (fun j => Range.Lemmas.InR.none _ _) hp
+      rw [hi] at hs
       exact Lemmas.valOK_ofItv ν hs
+    · rcases hpk : f.picks with _ | js
+      · exact Lemmas.ValOK.none ν _ _
+      · simp only [Option.bind_some]
+        rcases hf : js.foldl (fun acc j => lift2 BV.join acc (rs j)) (some (.ofItv (.point 0))) with _ | b
+        · exact Lemmas.ValOK.none ν _ _
+        · obtain ⟨h0, hj⟩ := Lemmas.mem_foldl_join ν rs js _ b hf
+          refine Lemmas.valOK_of_hasInt ν fun y hy => ?_
+          rcases f.picks_sound js hpk v hp y hy with rfl | ⟨j, hjm, hyj⟩
+          · exact h0 0 (Lemmas.mem_ofItv ν (Range.Lemmas.Itv.mem_point 0))
+          · obtain ⟨bj, hbj, hm⟩ := hj j hjm
+            have hv := h j
+            rw [hbj] at hv
+            exact hm y (Lemmas.mem_of_hasInt ν hv hyj)
 
 /-- The fold over the arguments of a primitive that keeps their bounds: the accumulator grows, and when the last
 one is good every argument has its exact machine value and is described by its bound. -/

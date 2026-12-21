@@ -49,7 +49,9 @@ of what is trusted shows as a change of that file.
   `HostScalar.Seal R Rs p bits ops arr flat`, and that type is indexed by these instances and by the function that reads the bits of a scalar: a model whose instances are
   not definitionally NumLean's cannot carry them (`Tests/Kernel/Host/JitAttacks.lean`). The C of
   `c/numlean_jit.c` (the table, the locks of a key and of a file, `dlopen`, the comparison of the text a library
-  holds at its load, the context of a launch and the run of its body by a team, the memo of objects) and the C that
+  holds at its load, the context of a launch and the run of its body by a team, the memo of objects, the storage of an
+  output from 1 MB on as a block of mimalloc's `mi_malloc_aligned_at` that the runtime frees by `mi_free`,
+  `jit_alloc_bytes`, `Tests/Kernel/Host/OutputOffsets.lean`) and the C that
   NumLean prints for the entry of a kernel (`Host.Jit.entryPiece`): it reads Lean's objects by their layout
   (`Tests/Kernel/Host/JitLayout.lean`; the tuple of one output on the stack: `JitOne.lean`) and decides the launch (its test is proved to imply the conditions as a Lean function,
   `Host.Lemmas.verdict_sound`; that the C computes that function is compared, not proved, `JitCore.lean`). An entry that a

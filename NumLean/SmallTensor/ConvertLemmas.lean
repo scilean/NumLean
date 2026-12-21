@@ -6,6 +6,8 @@ module
 
 public import NumLean.SmallTensor.Convert
 public import NumLean.SmallTensor.OperationsLemmas
+public import NumLean.SmallTensor.LinAlgLemmas
+public import NumLean.Tensor.LinAlgLemmas
 
 /-!
 # Lemmas of the conversions between `R^[…]` and `SmallTensor R s`
@@ -13,7 +15,8 @@ public import NumLean.SmallTensor.OperationsLemmas
 The theorems about `SmallTensor/Convert.lean`, in the namespace `NumLean.SmallTensor.Lemmas`: the entries
 of the conversions and their round trips, and the entries of the zero tensor of small tensors made from a flat fill
 (`Tensor.Lemmas.getElem_ofFlat_replicate_zero`); `Tensor.Lemmas.getElem_toTensors_ofFn`: the rows of a tensor of small vectors made
-by `ofFn`, read as a tensor of tensors.
+by `ofFn`, read as a tensor of tensors; `Tensor.Lemmas.getElem_row`, `getElem_sumRows` and `sumRows_eq` (the sum of the
+rows is the `Finset` sum of `Tensor.row u i`, in a commutative ring).
 -/
 
 @[expose] public section
@@ -208,6 +211,31 @@ theorem _root_.NumLean.Tensor.Lemmas.getElem_ofFlat_replicate_zero [Zero R] {nI 
     ⟨_, hk⟩ (by rw [Tensor.size_data, Nat.mul_one]; exact hk)).symm.trans (Tensor.Lemmas.getElem_replicate _ _)
 
 end ZeroCopy
+
+/-! ### The rows of a matrix -/
+
+section Rows
+
+/-- The component `k` of the row `i` is the entry `(i, k)`. -/
+@[simp] theorem _root_.NumLean.Tensor.Lemmas.getElem_row (u : Tensor R (Fin n × Fin m)) (i : Fin n) (k : ℕ)
+    (hk : k < m) : (u.row i)[k] = u[(i, (⟨k, hk⟩ : Fin m))] :=
+  getElem_ofFn1 _ k hk
+
+/-- The component `k` of the sum of the rows is the sum of the column `k`. -/
+theorem _root_.NumLean.Tensor.Lemmas.getElem_sumRows [CommRing R] [Star R] [TensorRingOps Ks R]
+    [LawfulTensorRingOps Ks R] (u : Tensor R (Fin n × Fin m)) (k : ℕ) (hk : k < m) :
+    u.sumRows[k] = ∑ i : Fin n, u[(i, (⟨k, hk⟩ : Fin m))] := by
+  rw [Tensor.sumRows, getElem_ofFn1, Tensor.Lemmas.sum_eq_sum]
+  exact Finset.sum_congr rfl fun i _ => Tensor.Lemmas.getElem_ofFn _ i
+
+/-- **The sum of the rows** is the `Finset` sum of the rows. -/
+theorem _root_.NumLean.Tensor.Lemmas.sumRows_eq [CommRing R] [Star R] [TensorRingOps Ks R]
+    [LawfulTensorRingOps Ks R] (u : Tensor R (Fin n × Fin m)) : u.sumRows = ∑ i : Fin n, u.row i := by
+  refine ext_nat fun k hk => ?_
+  rw [Tensor.Lemmas.getElem_sumRows u k hk, getElem_sum Finset.univ (fun i => u.row i) ⟨k, hk⟩]
+  exact Finset.sum_congr rfl fun i _ => (Tensor.Lemmas.getElem_row u i k hk).symm
+
+end Rows
 
 end SmallTensor.Lemmas
 

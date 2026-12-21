@@ -287,6 +287,14 @@ def LibOp.Means {args : List Ty} {ret : Ty} (op : LibOp args ret)
 abbrev PrimPre (args : List Ty) : Type 1 :=
   {R : Type} → [ROps R] → {Rt : {r : Rank} → Shape r → Type} → [SmallTensorOps R Rt] → Env R args → Prop
 
+/-- `y` is one of the integers of the value `x`: `x` itself for an `int`, a component for a small array of integers;
+values of the other types have none. -/
+def Ty.HasInt {R : Type} {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] :
+    (τ : Ty) → τ.denote R → Int → Prop
+  | .int, x, y => y = x
+  | .iarr _, x, y => ∃ k, (x : SmallTensor Int _).getFlat k = y
+  | _, _, _ => False
+
 /-- The precondition `p` holds of the argument values `xs`: `True` for `none`. -/
 def Prim.PreOf {args : List Ty} (p : Option (PrimPre args)) {R : Type} [ROps R]
     {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] (xs : Env R args) : Prop :=
@@ -321,6 +329,17 @@ structure Prim (args : List Ty) (ret : Ty) : Type 2 where
     (∀ i, Range.InR (args.get i) (rs i) (v i)) → Prim.PreOf pre? (Env.ofFn args v) →
       Range.InR ret (range rs) (spec (Env.ofFn args v)) := by
       intros; exact Range.Lemmas.InR.none _ _
+  /-- For a primitive with integer results: arguments of which every integer of the result is one, or `0`
+  (`none`, the default: not known). The integer analysis bounds the result by the bounds of these arguments where
+  the range rule knows nothing of it (`Bound.callBound`): a component read from or stored to a small array of
+  integers whose components have a bound only by a polynomial in the numbers of a launch. -/
+  picks : Option (List (Fin args.length)) := none
+  /-- Every integer of the result is `0` or an integer of an argument of `picks`, **under the precondition**. -/
+  picks_sound : ∀ {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
+    (js : List (Fin args.length)), picks = some js → ∀ (v : (i : Fin args.length) → (args.get i).denote R),
+      Prim.PreOf pre? (Env.ofFn args v) → ∀ y, ret.HasInt (spec (Env.ofFn args v)) y →
+        y = 0 ∨ ∃ j ∈ js, (args.get j).HasInt (v j) y := by
+      intro _ _ _ _ _ h; cases h
   /-- The library operation that the primitive is, which a backend prints; `none` for a primitive that no
   backend prints. -/
   lib : Option (LibOp args ret) := none

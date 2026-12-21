@@ -503,9 +503,10 @@ theorem Kernel.Lemmas.Internal.sLaunchOK (k : Kernel) (params : Env R k.sig.para
 /-- **Soundness of one run of the analysis** (`Kernel.boundsState`), with the bounds under a condition of the launch or
 without: when it had bounds for everything and its conditions hold at the launch, in every group every load that is
 performed is inside its buffer and every store inside the buffer it goes to. -/
-theorem Kernel.Lemmas.Internal.soundState (k : Kernel) (lz cond flip : Bool) (hok : (k.boundsState lz cond flip).ok = true)
+theorem Kernel.Lemmas.Internal.soundState (k : Kernel) (lz cond flip condMax : Bool)
+    (hok : (k.boundsState lz cond flip condMax).ok = true)
     (params : Env R k.sig.params) (bufs : Bufs R k.sig.bufs) (gdims osizes eranges : List Nat) (enonneg : List Bool)
-    (hall : ∀ c ∈ (k.boundsState lz cond flip).conds, c.holds (k.atoms params bufs gdims osizes eranges)
+    (hall : ∀ c ∈ (k.boundsState lz cond flip condMax).conds, c.holds (k.atoms params bufs gdims osizes eranges)
       (fun j => decide (0 ≤ params.intAt j)) (fun b => enonneg.getD b false) = true)
     (he : ∀ (b : Var k.sig.bufs .int) (x : Int), ((bufs.get b).read x : Int).natAbs ≤ eranges.getD b.idx 0)
     (hnn : ∀ (b : Var k.sig.bufs .int) (x : Int), enonneg.getD b.idx false = true → 0 ≤ ((bufs.get b).read x : Int))
@@ -517,7 +518,7 @@ theorem Kernel.Lemmas.Internal.soundState (k : Kernel) (lz cond flip : Bool) (ho
   have hgood := InBounds.Lemmas.good_congr (ν' := InBounds.gixAt (k.atoms params bufs gdims osizes eranges) gdims g)
     (fun j => decide (0 ≤ params.intAt j)) (fun b => enonneg.getD b false)
     (fun a ha => InBounds.Lemmas.gixAt_of_not_sym _ gdims g a ha)
-    (s := k.boundsState lz cond flip) ⟨hok, hall⟩
+    (s := k.boundsState lz cond flip condMax) ⟨hok, hall⟩
   have hs := InBounds.Lemmas.prog_sound _ _ _ (lz := lz) (osizes := osizes)
     hL (fun _ => rfl) k.body [] () _ _ k.initState hgood rfl
     (fun _ _ x => nomatch x) (Bound.Lemmas.ShOK.zerosN _ _) (fun ν' _ lid => ?_) (hpre g hg)
@@ -549,13 +550,14 @@ theorem Kernel.Lemmas.Internal.sound (k : Kernel) (lz : Bool) (cs : List InBound
       k.body.StoresInBounds k.sharedSizes osizes k.groupSize gdims params bufs g () k.initState := by
   have hall := List.all_eq_true.mp hcs
   -- the conditions of a run, from conditions `prune` kept of them
-  have run : ∀ cond flip : Bool, (k.boundsState lz cond flip).ok = true →
-      (∀ c ∈ InBounds.prune (k.boundsState lz cond flip).conds.reverse,
+  have run : ∀ cond flip condMax : Bool, (k.boundsState lz cond flip condMax).ok = true →
+      (∀ c ∈ InBounds.prune (k.boundsState lz cond flip condMax).conds.reverse,
         c.holds (k.atoms params bufs gdims osizes eranges) (fun j => decide (0 ≤ params.intAt j))
           (fun b => enonneg.getD b false) = true) →
       k.body.GLoadsInBounds lz k.groupSize gdims params bufs g () k.initState ∧
         k.body.StoresInBounds k.sharedSizes osizes k.groupSize gdims params bufs g () k.initState :=
-    fun cond flip hok hp => Kernel.Lemmas.Internal.soundState k lz cond flip hok params bufs gdims osizes eranges enonneg
+    fun cond flip condMax hok hp =>
+      Kernel.Lemmas.Internal.soundState k lz cond flip condMax hok params bufs gdims osizes eranges enonneg
       (fun c hc => InBounds.Lemmas.prune_sound _ _ _ _ hp c (List.mem_reverse.mpr hc)) he hnn hpre g hg
   simp only [Kernel.boundsWhen] at h
   split at h
@@ -569,14 +571,11 @@ theorem Kernel.Lemmas.Internal.sound (k : Kernel) (lz : Bool) (cs : List InBound
       obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hP
       obtain ⟨hrm, hrok⟩ := List.mem_filter.mp hr
       simp only [List.mem_cons, List.mem_nil_iff, or_false] at hrm
-      rcases hrm with rfl | rfl | rfl
-      · exact run _ _ hrok hPh
-      · exact run _ _ hrok hPh
-      · exact run _ _ hrok hPh
+      rcases hrm with rfl | rfl | rfl | rfl <;> exact run _ _ _ hrok hPh
   · split at h
     · simp only [Option.some.injEq] at h
       subst h
-      exact run true false (by assumption) hall
+      exact run true false true (by assumption) hall
     · exact absurd h (by simp)
 
 end Kernel

@@ -7,6 +7,7 @@ module
 public import NumLean.Kernel.Codegen.LibCall
 public import NumLean.Kernel.Codegen.Share
 public import NumLean.Kernel.Codegen.Sig
+public import NumLean.Kernel.Machine.InBounds
 
 /-!
 # The lowering of a kernel to the C tree
@@ -40,8 +41,12 @@ The specification is `IR/Eval.lean` and `IR/Prog.lean`. The lowering follows it 
   integers fit the width (`Kernel.bound` bounds every integer of the kernel, of every branch, and the scalar
   positions a backend forms), so no operation of it overflows `P`. On a device the wrap is kept in both copies.
   The quotient and the remainder are the helpers `idiv`/`imod` (`a / 0 = 0`, `a % 0 = a`, toward zero), or C's
-  operators for a literal divisor other than `0` and `-1`. The result is the semantics on `Int` only for a launch
-  whose integers fit the width (`Machine/Int.lean`, `Kernel.evalGroupW`); deciding that is the caller's;
+  operators for a literal divisor other than `0` and `-1`, and, in the host's copy without bounds tests, for a divisor
+  that is an `int` parameter at least `1` wherever that copy runs (`Kernel.positiveParams`: the conditions that the host
+  tests before it runs the copy imply it, `Kernel.Lemmas.one_le_of_mem_positiveParams`; C's operators round toward
+  zero, as `Int.tdiv` and `Int.tmod`). Without the guards a C compiler can move a residue of the outer counter of a
+  loop out of the inner loop. The result is the semantics on `Int` only for a launch whose integers fit the width
+  (`Machine/Int.lean`, `Kernel.evalGroupW`); deciding that is the caller's;
 * a load outside its buffer is zero and a store outside is dropped; a store of a small array to an output is the
   stores of its scalars, each tested on its own (`Write.scalarsAt`); a store to an output of another type than
   reals does nothing, as in the semantics;
@@ -95,7 +100,10 @@ host text is compiled and compared bit for bit with `Kernel.evalTensor`). The ov
   model's. The host text undoes or refuses the compiler flags that change the floating-point meaning of the
   text (`Dialect.bodyPragmas`, `Dialect.hostGuards` in `Codegen/Dialect.lean`);
 * the decisions of the caller: the integers of the launch fit the width, and the flag `all_in` (`2` only when no output
-  is the storage of an input).
+  is the storage of an input). On the host the flag also promises that the parameters of `Kernel.positiveParams` are
+  at least `1`: the copy without tests divides by them with C's operators. The conditions of a launch
+  (`Kernel.condsHold`, `Kernel.inBounds … (lz := true)`) imply it: `Kernel.Lemmas.one_le_of_mem_positiveParams`,
+  `one_le_of_inBounds`.
 
 ## Primitives
 
@@ -180,6 +188,11 @@ structure BufRef where
   /-- The extent of an axis. -/
   dim : Nat → C.Expr
 
+/-- The parameter number that an integer expression is, if it is one. -/
+def _root_.NumLean.KernelLang.Expr.paramIdx? {S : Sig} {Γ : List Ty} : Expr S Γ .int → Option Nat
+  | .param v => some v.idx
+  | _ => none
+
 /-- How a statement is lowered: what its context names. -/
 structure Cfg where
   /-- Loads and stores are tested against the bounds of their buffers. -/
@@ -196,6 +209,9 @@ structure Cfg where
   grid : Option Nat := none
   /-- The parameter number `i` of the signature, of scalars of the given type. -/
   param : Nat → C.Ty → C.Expr
+  /-- The parameter number `i` of the signature is an `int` that is at least `1` wherever this code runs: the copy
+  without bounds tests divides by it with C's operators (`Kernel.positiveParams`). -/
+  posParam : Nat → Bool := fun _ => false
   /-- The number of private variables: the locals at the levels below it. -/
   npriv : Nat := 0
   /-- `some p`: a private variable is an array, and `p` is the work item. -/
@@ -345,10 +361,13 @@ def expr (c : Cfg) {Γ : List Ty} (j : Nat) : {τ : Ty} → Expr S Γ τ → C.E
     | none =>
       let a' := expr c 0 a
       let b' := expr c 0 b
-      -- a quotient or a remainder by a literal other than `0` and `-1` is the C operator itself
+      -- a quotient or a remainder by a literal other than `0` and `-1` is the C operator itself, and so is one by a
+      -- parameter that is at least `1` wherever the copy without bounds tests runs (`Cfg.posParam`)
       let plain : Bool := match b.constInt? with
         | some n => n != 0 && n != -1
-        | none => false
+        | none => c.pidx && (match b.paramIdx? with
+          | some i => c.posParam i
+          | none => false)
       match op with
       | .add => if c.pidx then pbin .add a' b' else iadd a' b'
       | .sub => if c.pidx then pbin .sub a' b' else isub a' b'
@@ -800,6 +819,9 @@ structure KCfg where
   item : Option C.Expr
   /-- No output is the storage of an input (`Cfg.fresh`). -/
   fresh : Bool := false
+  /-- The parameters of the kernel that are at least `1` wherever this copy runs (`Cfg.posParam`): computed when the code
+  of a quotient or a remainder by a parameter asks for them. -/
+  posParams : Thunk (List Nat) := .mk fun _ => []
 
 /-- The configuration of a step inside `d` loops of the group, with `n` private variables: the parameters are the
 local index, the counters `u<d-1>`, …, `u0` (the innermost first), then the kernel's; the buffers are the shared
@@ -809,6 +831,7 @@ def KCfg.step (K : KCfg) (d n : Nat) : Cfg :=
   { tests := K.tests, vecLoad := K.vecLoad, pidx := K.pidx, grid := K.grid, npriv := n, item := K.item, fresh := K.fresh
     param := fun i ty =>
       if i == 0 then K.lid else if i < 1 + d then .var s!"u{d - 1 - (i - 1)}" .int else .var (paramName (i - 1 - d)) ty
+    posParam := fun i => 1 + d ≤ i && K.posParams.get.contains (i - 1 - d)
     bufs := fun a => if a < nl then sharedRef K.k K.space a else inputRef K.k K.istore (a - nl)
     outs := fun a => if a < nl then (sharedRef K.k K.space a, true) else (outputRef (a - nl), false) }
 
@@ -817,6 +840,7 @@ parameters; the kernel's buffers. -/
 def KCfg.uniform (K : KCfg) (d : Nat) : Cfg :=
   { tests := K.tests, vecLoad := K.vecLoad, pidx := K.pidx, grid := K.grid
     param := fun i ty => if i < d then .var s!"u{d - 1 - i}" .int else .var (paramName (i - d)) ty
+    posParam := fun i => d ≤ i && K.posParams.get.contains (i - d)
     bufs := fun a => inputRef K.k K.istore a
     outs := fun a => (outputRef a, false) }
 
@@ -871,14 +895,18 @@ def underFlagHost (code : (tests fresh : Bool) → C.Stmt) (own : Bool) : C.Stmt
 
 /-- The code of one group on the host and the number of its temporaries: its shared arrays (zero), the local indices of
 its work items (the first private variables: the variable at the level `l` is the index along the axis `r - 1 - l`), then
-its program. `fresh`: no output is the storage of an input (`Cfg.fresh`). -/
-def hostGroupTemps (k : Kernel) (istore : List (Nat × Bool)) (tests : Bool) (fresh : Bool := false) : C.Stmt × Nat :=
+its program. `fresh`: no output is the storage of an input (`Cfg.fresh`). `posParams`: `Kernel.positiveParams k`, which the
+copy without bounds tests divides by with C's operators; the caller makes one `Thunk` for all copies, because the bounds
+analysis takes longer than the lowering (it changes no temporary). -/
+def hostGroupTemps (k : Kernel) (istore : List (Nat × Bool)) (tests : Bool) (fresh : Bool := false)
+    (posParams : Thunk (List Nat) := .mk fun _ => []) : C.Stmt × Nat :=
   let r := k.groupAxes.length
   let single := k.groupSize == 1
   let p := C.Expr.var "p" .int
   let K : KCfg :=
     { k := k, istore := istore, tests := tests, vecLoad := false, pidx := !tests, space := .priv, grid := gridRank k
-      lid := if single then C.Expr.int 0 else p, item := if single then none else some p, fresh := fresh }
+      lid := if single then C.Expr.int 0 else p, item := if single then none else some p, fresh := fresh
+      posParams := posParams }
   let sharedDecls := k.shared.zipIdx.map fun (τ, a) =>
     C.Stmt.decl false .priv (tyOf τ) s!"s{a}" [max (k.sharedSizes.getD a 0 * τ.width) 1] .zero
   let lidx := (List.range r).flatMap fun l =>
@@ -894,8 +922,9 @@ def hostGroupTemps (k : Kernel) (istore : List (Nat × Bool)) (tests : Bool) (fr
   (C.Stmt.seqOf (sharedDecls ++ lidx ++ [prog]), temps)
 
 /-- The code of one group on the host (`hostGroupTemps`). -/
-def hostGroup (k : Kernel) (istore : List (Nat × Bool)) (tests : Bool) (fresh : Bool := false) : C.Stmt :=
-  (hostGroupTemps k istore tests fresh).1
+def hostGroup (k : Kernel) (istore : List (Nat × Bool)) (posParams : Thunk (List Nat)) (tests : Bool)
+    (fresh : Bool := false) : C.Stmt :=
+  (hostGroupTemps k istore tests fresh posParams).1
 
 /-- The copy of the host code for `all_in = flagOwn` differs from the one for `all_in = 1`: some store of a small array to
 an output has a component that loads, so that the copy for `1` loads it into a temporary first (`bindLoads`) and the copy
@@ -907,10 +936,13 @@ end Codegen
 
 /-- **The kernel as a sequential C function** (see the module documentation): the groups of the launch one after
 the other in row-major order, twice under the flag. Its arguments are those of `Kernel.launchSig k istore`.
-`noAlias`: the outputs are declared `restrict` (not for a launch that stores into a buffer it reads). -/
-def Kernel.lowerHost (k : Kernel) (istore : List (Nat × Bool) := []) (noAlias : Bool := false) : C.Fn :=
+`noAlias`: the outputs are declared `restrict` (not for a launch that stores into a buffer it reads).
+`conds`: the conditions of the kernel, asked only when it divides by a parameter. -/
+def Kernel.lowerHost (k : Kernel) (istore : List (Nat × Bool) := []) (noAlias : Bool := false)
+    (conds : Thunk k.GuardedConds := .mk fun _ => k.guardedConds) : C.Fn :=
+  let posParams : Thunk (List Nat) := .mk fun _ => conds.get.positiveParams
   let nest (tests fresh : Bool) : C.Stmt :=
-    let group := Codegen.hostGroup k istore tests fresh
+    let group := Codegen.hostGroup k istore posParams tests fresh
     match Codegen.gridRank k with
     | some r =>
       -- nested loops over the axes of the grid: no index is recovered from `gid` by a division
