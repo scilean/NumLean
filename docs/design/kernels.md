@@ -220,17 +220,22 @@ What Lanyon and SciLeanAMR met in table-driven and stencil kernels, and what the
   other random kernels, 66528 launches, 9444 before and 13136 now, 62 lost (in 3 kernels). None accepted is out of
   bounds. A lost launch runs the copy with bounds tests.
   Lanyon's `prev`, `prev2`, `next2` and `if h : 1 ≤ i then x[i - 1]` launch without bounds tests at every `n ≥ 1`
-  (`Tests/Kernel/Machine/Neighbours.lean`, against the brute-force semantics on 11966 small launches). The clean form
-  would carry the condition of a bound to the load that uses it (a condition per load); not done.
+  (`Tests/Kernel/Machine/Neighbours.lean`, against the brute-force semantics on 11966 small launches). Clamped
+  neighbours over an axis of one cell keep their tests, as before these rules: `x[i - 1]` without a guard,
+  `x[min(i + 1, n - 1)]` with `x[max(i - 1, 0)]`, and in two axes a grid with an axis of one cell. The clean form would
+  carry the condition of a bound to the load that uses it (a condition per load); not done.
 * **Residues by a parameter** (`Kernel.positiveParams`, `Cfg.posParam`, `Codegen/Lower.lean`): `%` and `/` keep their
   guards for `0` and `-1` (`b == 0 ? a : (b == -1 ? 0 : a % b)`), and clang does not move a division out of a branch: in a
   scalar inner loop the `idiv` of `(i + (n - 1)) % n` ran once per entry. A parameter that the conditions of the bounds
   make at least `1` (a residue by `n` asks `n ≥ 1`, and `n ≥ 0` is asked of every parameter that bounds an index) is
   divided with C's operators in the host copy without tests, which runs only under those conditions (the entry tests
   them before it sets `all_in`; that they imply it is `Kernel.Lemmas.one_le_of_mem_positiveParams`; that the entry in C
-  tests them is listed in the trusted part of `Codegen/Lower.lean`). The bounds analysis is slower than the lowering, so
-  a text runs it once, and only for a kernel that divides by a parameter (a `Thunk`): the
-  text of `gemvCol32` takes 1.3 s and `gemmTileC8x48` 1.2 s, of which the analysis is 0.9 and 0.8 s. Then clang moves the
+  tests them is listed in the trusted part of `Codegen/Lower.lean`). The bounds analysis is slower than the
+  lowering, so it runs once per kernel and precision: the first launch in a process (`Host.Jit.findEntry`, before the
+  lookup of the code, so for registered and cached kernels too) and the registration pass its conditions
+  (`Kernel.GuardedConds`) both to the entry (`Host.Plan.of`) and to the body. The body alone asks for them only when the
+  kernel divides by a parameter. The text of an entry and its body takes 1.10 s for `gemvCol32`, of which the analysis is
+  0.68, and 0.71 s for `gemmTileC8x48`, of which 0.42 (load 6–18 of 20 cores, so indicative). Then clang moves the
   residue of the outer counter out of the inner loop by itself. Lanyon's Maxwell `ezKernel` shape at 400² (scratch C,
   one core, load 30 of 20 cores, so indicative): 5.1–5.6 ns per entry against 10.4–12.7 with the guards; in vectorized
   loops clang already hoisted the guarded form (no difference). The copy with tests and the device keep the guards.
@@ -515,6 +520,9 @@ by `Tests/Kernel/Host/Fallbacks.lean`).
   column.
 * **Indices read from an `int[d]`**: `Kernel.bound` follows them (`Prim.picks`), the bounds analysis does not, so a load at
   such an index is tested.
+* **Neighbours by an equality**: `select(i + 1 == n, 0, i + 1)` and `select(i == 0, n - 1, i - 1)` keep their tests at every
+  `n`, because the negation of `==` gives no fact (`InBounds.cmpFacts`); written with `<` or `≤` they launch without.
+  Under `i < n`, `i + 1 ≠ n` would give `i + 1 < n`, and `i ≠ 0` gives `1 ≤ i`.
 * **NumLeanOpenCL and preconditions**: its `launch`/`launchNew` must refuse a kernel with `hasPre` (semantics with a
   message) and override `launchPre`/`launchNewPre` with its compiled text, before SciLeanAMR runs a `floorIn` kernel
   on a device. Also open: a launch that takes the caller's
