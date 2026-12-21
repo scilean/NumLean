@@ -15,7 +15,9 @@ The neighbour indices of Lanyon's Burgers stages (`Lanyon/Burgers/Internal/Impl/
 `2 n` are parameters. For each, the conditions of `Kernel.boundsWhen` (as text, `MachineInBounds.conds`), and the test
 of a launch against the brute-force check through the semantics (`MachineInBounds.brute`) over small launches: the
 test accepts only launches in bounds, and every launch over `n` cells of a buffer of `n` (the launches `Tensor.ofFnK`
-makes) is accepted.
+makes) is accepted. What bounds them (`Machine/InBounds.lean`): the facts of a guard bound `gid` itself, `max(a, b)` is
+`a` when a lower bound of `a` is evidently at least an upper bound of `b` (`InBounds.SV.geq`), and the bound of one side
+of a `max` or a selection under a condition of the launch (`upperIf`), with a run of the analysis without it.
 -/
 
 -- the checks below are functions of `Unit`, not constants: a constant is computed when the test program starts
@@ -51,11 +53,25 @@ def prevRes : ElemKernel .real := kernel% (n1 n : int) [x] : real => return x[(g
 
 /-! ### The conditions found -/
 
-#guard conds sub1.toKernel true = some ["1 + groups ≤ size0", "groups ≤ osize0"]
-#guard conds guard1.toKernel true = some ["1 + groups ≤ size0", "groups ≤ osize0"]
-#guard conds prev.toKernel true = some ["p0 ≥ 0", "1 + groups + p0 ≤ size0", "groups ≤ osize0"]
-#guard conds prev2.toKernel true = some ["p0 ≥ 0", "1 + groups + p0 ≤ size0", "groups ≤ osize0"]
-#guard conds next2.toKernel true = some ["p0 ≥ 0", "p1 ≥ 0", "2 + groups + p1 ≤ size0", "groups ≤ osize0"]
+-- `max(gid - 1, 0) ≤ groups - 2` when `groups ≥ 2` (`upperIf`), else `≤ groups` (the positive parts)
+#guard conds sub1.toKernel true = some ["groups ≤ 1 + size0", "groups ≤ osize0", "(2 ≤ groups or 1 + groups ≤ size0)"]
+-- under the guard `1 ≤ gid`, `gid - 1 ≥ 0`, so `max(gid - 1, 0)` is `gid - 1` (`SV.geq`)
+#guard conds guard1.toKernel true = some ["groups ≤ 1 + size0", "groups ≤ osize0"]
+-- `i - 1` under the guard, `i + n - 1 ≤ n - 1` under its negation `i ≤ 0` when `n ≥ 1`: below `n` when `groups ≤ n + 1`
+-- (`upperIfWrap`), or the larger of the two when the runs with the sides exchanged or without these bounds hold
+#guard conds prev.toKernel true = some
+  ["p0 ≥ 0", "groups ≤ osize0", "(1 ≤ p0 or 1 + groups + p0 ≤ size0)",
+    "(groups ≤ 1 + p0 or 1 + p0 ≤ groups or 1 + groups + p0 ≤ size0)", "(groups ≤ 1 + p0 or groups ≤ 1 + size0)",
+    "(p0 ≤ size0 or 1 + p0 ≤ groups)", "(p0 ≤ size0 or groups ≤ 1 + size0)"]
+#guard conds prev2.toKernel true = some
+  ["p0 ≥ 0", "groups ≤ osize0", "(1 ≤ p0 or 1 + groups + p0 ≤ size0)",
+    "(groups ≤ 2 + p0 or 2 + p0 ≤ groups or 1 + groups + p0 ≤ size0)", "(groups ≤ 2 + p0 or groups ≤ 2 + size0)",
+    "(p0 ≤ size0 or 2 + p0 ≤ groups)", "(p0 ≤ size0 or groups ≤ 2 + size0)"]
+-- `i + 2 ≤ n - 1` under the guard, `i + 2 - n ≤ n2 - 1 - n` under the second: below `n` when `n2 ≤ 2 n`
+#guard conds next2.toKernel true = some
+  ["p0 ≥ 0", "p1 ≥ 0", "groups ≤ osize0", "(1 + p0 ≤ p1 or 2 + groups + p1 ≤ size0)",
+    "(2 p0 ≤ p1 or p1 ≤ 2 p0 or 2 + groups + p1 ≤ size0)", "(2 p0 ≤ p1 or p0 ≤ size0 or 2 + groups + p1 ≤ size0)",
+    "(p1 ≤ size0 + p0 or p1 ≤ 2 p0)", "(p1 ≤ size0 + p0 or p0 ≤ size0)"]
 #guard conds prevRes.toKernel true = some
   ["p0 ≥ 0", "p1 ≥ 0", "1 ≤ p1", "(p1 ≤ size0 or groups + p0 ≤ size0)", "groups ≤ osize0"]
 
@@ -91,12 +107,13 @@ def ofFnLaunches (n : Nat) : List (Bool × Bool) :=
     check prev2 ((n : Int), ()) rfl n n, check next2 ((n : Int), 2 * (n : Int), ()) rfl n n,
     check prevRes ((n : Int) - 1, (n : Int), ()) rfl n n]
 
-#guard let l := launches0 sub1 rfl rfl ++ launches0 guard1 rfl rfl; l.length = 160 && sound l
-#guard let l := launches1 prev rfl rfl ++ launches1 prev2 rfl rfl; l.length = 1600 && sound l
-#guard let l := launches2 next2 rfl rfl ++ launches2 prevRes rfl rfl; l.length = 10206 && sound l
--- the launches of `Tensor.ofFnK` over `1 ≤ n ≤ 12` cells: each in bounds, the test accepts only the residue
+#guard let l := launches0 sub1 rfl rfl ++ launches0 guard1 rfl rfl; l.length = 160 && sound l && accepted l = 115
+#guard let l := launches1 prev rfl rfl ++ launches1 prev2 rfl rfl; l.length = 1600 && sound l && accepted l = 737
+#guard let l := launches2 next2 rfl rfl ++ launches2 prevRes rfl rfl; l.length = 10206 && sound l && accepted l = 3738
+-- the launches of `Tensor.ofFnK` over `1 ≤ n ≤ 12` cells: each in bounds, and the test accepts each but `x[i - 1]`
+-- without a guard over one cell (`max(-1, 0)`: the bound `groups - 2` needs `groups ≥ 2`)
 #guard ((List.range 12).flatMap fun n => ofFnLaunches (n + 1)).all (·.2)
 #guard ((List.range 12).map fun n => (ofFnLaunches (n + 1)).map (·.1)) ==
-  (List.range 12).map fun _ => [false, false, false, false, false, true]
+  [false, true, true, true, true, true] :: (List.range 11).map fun _ => [true, true, true, true, true, true]
 
 end NumLean.Tests.KernelLang.MachineNeighbours

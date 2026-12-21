@@ -92,9 +92,29 @@ without bounds tests. The guard of the selection itself is still not used. -/
 def nextN {n : Nat} (x : Float^[n]) : Host.Verdict :=
   Tensor.ofFnKVerdict fun i : Fin n => x[(⟨if i.val + 1 < n then i.val + 1 else 0, by split <;> omega⟩ : Fin n)]
 
+/-- Lanyon's Burgers neighbour `i - 1` by a comparison and a subtraction on `ℕ` (`compile_ofFn`: `max(i - 1, 0)`): the guard
+`1 ≤ i` bounds `i - 1` below by `0`, so the clamp is `i - 1` itself, and `i + n - 1 ≤ n - 1` where `i ≤ 0`
+(`Tests/Kernel/Machine/Neighbours.lean`). -/
+def prevN {n : Nat} (x : Float^[n]) : Host.Verdict :=
+  Tensor.ofFnKVerdict fun i : Fin n =>
+    x[(⟨if 1 ≤ i.val then i.val - 1 else i.val + n - 1, by have := i.isLt; split <;> omega⟩ : Fin n)]
+
+/-- `i + 2` modulo `n` by two comparisons and a subtraction on `ℕ` (Lanyon's `next2`). -/
+def next2N {n : Nat} (x : Float^[n]) : Host.Verdict :=
+  Tensor.ofFnKVerdict fun i : Fin n =>
+    x[(⟨if i.val + 2 < n then i.val + 2 else if i.val + 2 < 2 * n then i.val + 2 - n else 0,
+      by have := i.isLt; split <;> (try split) <;> omega⟩ : Fin n)]
+
+/-- A load guarded by `h : 1 ≤ i` at `i - 1`. -/
+def guardN {n : Nat} (x : Float^[n]) : Host.Verdict :=
+  Tensor.ofFnKVerdict fun i : Fin n => if h : 1 ≤ i.val then x[(⟨i.val - 1, by omega⟩ : Fin n)] else 0
+
 #guard twice input == .i64In
 #guard next input == .i64In
 #guard nextN input == .i64In
+#guard prevN input == .i64In
+#guard next2N input == .i64In
+#guard guardN input == .i64In
 
 /-! ### The kernels of this module (`kernels_of%`) -/
 

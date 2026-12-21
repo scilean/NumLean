@@ -740,13 +740,18 @@ def nextColumn : ElemKernel .real := kernel% (ny : int) [ez] : real @[i < _nx, j
   let jn := select(j + 1 < ny, j + 1, 0)
   return ez[i * ny + jn]
 
--- `max(gid - 2, 0) ≤ groups`, `min(…, n - 1) ≥ 0` when `n ≥ 1`
+-- `max(gid - 2, 0) ≤ groups - 3` when `groups ≥ 3`, else `≤ groups` (the run without upper bounds under a condition,
+-- `St.condHi`); `min(…, n - 1) ≥ 0` when `n ≥ 1`
 #guard conds clampMinMax.toKernel true = some
-  ["p0 ≥ 0", "1 ≤ p0", "(3 + 3 groups ≤ size0 or 3 p0 ≤ size0)", "groups ≤ osize0"]
-#guard conds clampSel.toKernel true = some ["p1 ≥ 0", "p0 ≥ 0", "2 ≤ 2 p0", "1 ≤ p0", "3 p0 ≤ size0", "groups ≤ osize0"]
+  ["p0 ≥ 0", "1 ≤ p0", "(3 groups ≤ 6 + size0 or 3 p0 ≤ size0)", "groups ≤ osize0",
+    "(3 ≤ groups or 3 + 3 groups ≤ size0 or 3 p0 ≤ size0)"]
+#guard conds clampSel.toKernel true = some
+  ["p1 ≥ 0", "p0 ≥ 0", "2 ≤ 2 p0", "1 ≤ p0", "groups ≤ osize0", "(3 ≤ groups or 3 p0 ≤ size0)",
+    "(2 + p0 ≤ groups or groups ≤ 2 + p0 or 3 p0 ≤ size0)",
+    "(2 + p0 ≤ groups or 3 p0 ≤ size0 or 3 groups + 6 p0 ≤ 6 + size0)", "(3 groups ≤ 6 + size0 or 3 p0 ≤ size0)"]
 -- `jn ≤ ny - 1` when `ny ≥ 1`: the flat index is below `gaxis0_2 ny`; or, without that bound, `jn ≤ gdim1`
 #guard conds nextColumn.toKernel true = some
-  ["p0 ≥ 0", "(1 + gdim1 + gaxis0_2 p0 ≤ size0 + p0 or gaxis0_2 p0 ≤ size0)", "groups ≤ osize0",
+  ["p0 ≥ 0", "(gaxis0_2 p0 ≤ size0 or 1 + gdim1 + gaxis0_2 p0 ≤ size0 + p0)", "groups ≤ osize0",
     "(1 ≤ p0 or 1 + gdim1 + gaxis0_2 p0 ≤ size0 + p0)"]
 
 /-- The previous column, wrapping to `ny - 1` (to `0` on a wall, `w = 1`), on a flat buffer (Maxwell's `exK`). -/
@@ -789,9 +794,9 @@ def selParamL (g : Nat) (p : Int) (sx : Nat) : Bool × Bool :=
 #guard selParamL 10 10 10 = (true, true)
 -- `p - 4` is past the end, but the guard never selects it: the analysis does not use the guard (kernels.md, "Open")
 #guard selParamL 10 15 10 = (false, true)
--- 1344 launches: the test accepts only launches in bounds, 424 of them
+-- 1344 launches: the test accepts only launches in bounds, 434 of them (424 before the guard `gid < p` bounded `gid`)
 #guard let l := (List.range 8).flatMap fun g => (ints (-2) 14).flatMap fun p => (List.range 12).map fun sx => selParamL g p sx
-  l.length = 1344 && sound l && accepted l = 424
+  l.length = 1344 && sound l && accepted l = 434
 
 /-- `clampSel` over `g` cells with the parameters `n`, `per`, a buffer of `su` scalars and an output of `so` elements. -/
 def clampSelL (g : Nat) (n per : Int) (su so : Nat) : Bool × Bool :=

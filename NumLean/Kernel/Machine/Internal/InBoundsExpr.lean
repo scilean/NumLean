@@ -449,7 +449,9 @@ theorem Lemmas.expr_sound {Γ : List Ty} (ρa : AEnv) (ρ : Env R Γ) (hρ : Env
     intro F s hF g _
     simp only [exprSV] at g ⊢
     refine ⟨trivial, fun w hw => ?_⟩
-    simp only [AV.sv?, Option.some.injEq] at hw
+    rw [Lemmas.sv?_ofSV] at hw
+    refine Lemmas.holds_tightenE ν c Expr.gid hF (fun w hw => ?_) w hw
+    simp only [Option.some.injEq] at hw
     subst hw
     have := hc.gid
     refine Lemmas.holds_range ν ?_ ?_
@@ -486,7 +488,9 @@ theorem Lemmas.expr_sound {Γ : List Ty} (ρa : AEnv) (ρ : Env R Γ) (hρ : Env
     intro F s hF g _
     simp only [exprSV] at g ⊢
     refine ⟨trivial, fun w hw => ?_⟩
-    simp only [AV.sv?, Option.some.injEq] at hw
+    rw [Lemmas.sv?_ofSV] at hw
+    refine Lemmas.holds_tightenE ν c (Expr.gaxis r k) hF (fun w hw => ?_) w hw
+    simp only [Option.some.injEq] at hw
     subst hw
     have hix : (SPoly.atom (.gix r k)).eval ν = ((axisIndex c.odims c.gid r k : Nat) : Int) := by
       rw [Lemmas.SPoly.eval_atom, hc.gix]
