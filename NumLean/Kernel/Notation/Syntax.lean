@@ -38,6 +38,11 @@ def horner : ElemKernel .real := kernel% (a : real) (m : int) [x, y] =>
   type of the output (`real` when omitted; `real[n]` and `real[m, n]` are the others). `@[iy < ny, ix < nx]`
   after it names the indices of the work item along the axes of the launch and the extents of these axes
   (`Expr.gaxis`, `Expr.odim`; a name of an extent that starts with `_` is not bound).
+* **A group of axes.** `@[ib < nb, i[d] < e]` is a launch over `1 + d` axes, `d` any Lean term of type `Nat` (a variable of the
+  definition around the kernel): `i : int[d]` has the indices of the work item along the `d` axes, `e : int[d]` their extents.
+  A component at an index known when the kernel is built (`i[a]` in `for% a in [0:d] do`) is the index of the launch itself
+  (`Expr.axisIn`), with its bound `i[a] < e[a]` for the analysis. One kernel serves every dimension, launched over
+  `nb :: [e₀, …]`.
 * **Types**: `real`, `int`, `bool`, `u32` and `u64` (unsigned integers with arithmetic modulo `2^32` and
   `2^64`), `real[n]` (a vector), `int[n]` (a vector of integers), `real[m, n]` (a matrix, stored row-major). A
   size is any Lean term of type `Nat`, also a variable of the definition around the kernel:
@@ -233,7 +238,8 @@ syntax "kproc% " "(" ident,* ")" " := " ident "[" ident,* "]" "(" ident,* ")" : 
 
 syntax kparam := "(" ident+ " : " kty ")"
 syntax kbuf := ident (noWs "[" ident,+ "]")? (" : " kty)?
-syntax kaxis := ident " < " ident
+/-- An axis of the launch, `ix < nx`, or a group of `d` axes, `i[d] < e` (`d` a Lean term of type `Nat`). -/
+syntax kaxis := ident (noWs "[" term "]")? " < " ident
 
 /-- A per-element kernel; see the module documentation of `NumLean.Kernel.Notation.Syntax`. -/
 syntax (name := kernelTerm) "kernel% " kparam* ("[" kbuf,* "]")? (" : " kty)? (" @[" kaxis,+ "]")? " => " kseq : term

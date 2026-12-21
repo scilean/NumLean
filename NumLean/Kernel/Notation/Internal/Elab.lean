@@ -73,6 +73,19 @@ def MTy.isArr : MTy → Bool
   | .mat _ _ => true
   | _ => false
 
+/-- A name for the indices of the work item along a group of axes of the launch, or for the extents of the axes. -/
+structure AxisGroup where
+  /-- The name, `i` or `e` of `i[d] < e`. -/
+  name : Name
+  /-- The number of axes `d`. -/
+  size : Term
+  /-- The vector, an expression of type `int[d]`. -/
+  vector : Term
+  /-- Its component at an index known when the kernel is built, as a function of that natural number. -/
+  component : Term
+  /-- The binder, for the editor. -/
+  id : Nat
+
 /-- What the macro knows at a program point. -/
 structure Scope where
   /-- The locals, outermost first, with their mutability. -/
@@ -107,6 +120,9 @@ structure Scope where
   positions in `locals`. A load `x[i, j]` at them is written on the axes of the launch (`Expr.gaxis`), which the
   in-place check accepts (`Expr.isOwnAxesIndex`). -/
   axes : Array (Name × Nat) := #[]
+  /-- The groups of axes of the launch (`@[i[d] < e]`): the names that stand for a vector of integers `int[d]`, the indices
+  or the extents. -/
+  axisGroups : Array AxisGroup := #[]
 
 /-- What the front end records for the editor: the binders of the kernel with their kernel types, each use of a
 variable with its binder, and each use of a built-in name. The elaborator turns these into info nodes (hover,
@@ -233,6 +249,10 @@ def findParam (sc : Scope) (n : Name) : Option (Nat × MTy) :=
 def findBuf (sc : Scope) (n : Name) : Option (Nat × MTy) :=
   (sc.bufs.findIdx? (·.1 == n)).map fun i => (i, sc.bufs[i]!.2)
 
+/-- The group of axes with the name `n`, unless a local or a parameter has that name. -/
+def findAxisGroup (sc : Scope) (n : Name) : Option AxisGroup :=
+  if (findLocal sc n).isSome || (findParam sc n).isSome then none else sc.axisGroups.find? (·.name == n)
+
 /-- The error of a type mismatch at `stx`. -/
 def mismatch {α : Type} (stx : Syntax) (got want : MTy) : MacroM α :=
   Macro.throwErrorAt stx s!"type mismatch: this has type {tyName got}, but {tyName want} is expected"
@@ -312,6 +332,9 @@ partial def elabExpr (sc : Scope) (stx : TSyntax `kexpr) (exp : Option MTy) : KM
     if let some (i, τ) := findParam sc n then
       useBinder x (sc.paramIds[i]!)
       return (← `(NumLean.KernelLang.Expr.param $(← varTerm i)), τ)
+    if let some g := findAxisGroup sc n then
+      useBinder x g.id
+      return (g.vector, .ivec g.size)
     -- the position of the group in the launch
     if let some (_, t, id) := sc.launch.find? (·.1 == n) then
       useBinder x id
@@ -420,6 +443,18 @@ partial def elabExpr (sc : Scope) (stx : TSyntax `kexpr) (exp : Option MTy) : KM
               [NumLean.KernelLang.Expr.gaxis 2 0, NumLean.KernelLang.Expr.gaxis 2 1]), τ)
           let is ← idx.mapM fun i => elabChecked sc i .int
           return (← `(NumLean.KernelLang.Expr.loadN $(← bufVar sc b) [$is,*]), τ)
+    -- `i[k]` for a group of axes `i[d] < e` and a `k` known when the kernel is built: the index of the launch itself
+    if let `(kexpr| $x:ident) := a then
+      if let (some g, #[i]) := (findAxisGroup sc x.getId, idx) then
+        let k? : Option Term ← match i with
+          | `(kexpr| $n:num) => pure (some ⟨n⟩)
+          | `(kexpr| $y:ident) => match sc.staged.find? (·.1 == y.getId) with
+            | some (_, v, _) => some <$> `(($v : Fin _).val)
+            | none => pure none
+          | _ => pure none
+        if let some k := k? then
+          useBinder x g.id
+          return (← `(($(g.component) $k : NumLean.KernelLang.Expr _ _ NumLean.KernelLang.Ty.int)), .int)
     let (a', τ) ← elabExpr sc a none
     -- an index that is the variable of a staged loop or sum is known when the kernel is built: no bounds test
     let stagedIdx (i : TSyntax `kexpr) : Option Ident :=

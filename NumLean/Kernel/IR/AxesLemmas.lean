@@ -163,6 +163,35 @@ theorem Lemmas.digits_eq_dig (dims : List Nat) (i : Nat) (hi : i < dims.prod) : 
   conv_lhs => rw [← flat_dig dims i hi]
   exact digits_flat dims _ (length_dig dims i) (dig_lt dims i hi)
 
+/-- **The first index on the axes `n :: es`** of the position `i * es.prod + q`, `q` a position on `es`: `i`. -/
+theorem Lemmas.axisIndex_cons_zero (n : Nat) (es : List Nat) (i q : Nat) (hq : q < es.prod) :
+    axisIndex (n :: es) (i * es.prod + q) (es.length + 1) 0 = i := by
+  rw [axisIndex, ite_eq_left rfl, show es.length + 1 = (n :: es).length from rfl, axisStride_eq]
+  simp only [List.drop_succ_cons, List.drop_zero]
+  rw [Nat.add_comm, Nat.add_mul_div_right _ _ (by omega), Nat.div_eq_of_lt hq, Nat.zero_add]
+
+/-- **The later indices on the axes `n :: es`** of the position `i * es.prod + q`: those of `q` on `es`. With
+`axisIndex_cons_zero`: a launch over the elements `es` of the tiles `i < n` (`@[ib < nb, i[d] < e]`, `es` of length `d`). -/
+theorem Lemmas.axisIndex_cons_succ (n : Nat) (es : List Nat) (i q k : Nat) (hq : q < es.prod) (hk : k < es.length) :
+    axisIndex (n :: es) (i * es.prod + q) (es.length + 1) (k + 1) = axisIndex es q es.length k := by
+  have hd : dig es q = digits es q := (digits_eq_dig es q hq).symm
+  have hl : (dig es q).length = es.length := length_dig es q
+  have hf : i * es.prod + q = flat ((i + 1) :: es) (i :: dig es q) := by simp [flat, flat_dig es q hq]
+  have h := axisIndex_flat ((i + 1) :: es) (i :: dig es q) (by simp [hl]) (fun j h h' => by
+    cases j with
+    | zero => simp
+    | succ j => simpa using dig_lt es q hq j (by simpa using h) (by simpa using h')) (k + 1) (by simpa using hk)
+  rw [← hf] at h
+  have hn : axisIndex (n :: es) (i * es.prod + q) (es.length + 1) (k + 1)
+      = axisIndex ((i + 1) :: es) (i * es.prod + q) (es.length + 1) (k + 1) := by
+    simp only [axisIndex, Nat.succ_ne_zero, ite_false, List.getD_cons_succ]
+    rw [show es.length + 1 = (n :: es).length from rfl, axisStride_eq, List.length_cons,
+      show es.length + 1 = ((i + 1) :: es).length from rfl, axisStride_eq]
+    simp only [List.drop_succ_cons]
+  rw [hn]
+  refine h.trans ?_
+  simp only [List.getElem_cons_succ, hd, digits, List.getElem_map, List.getElem_range]
+
 /-- The stride of a merged axis: the entry of the strides of the inner axis times its extent. -/
 theorem Lemmas.getD_map_mul (s : List Int) (e : Int) (l : Nat) : (s.map (· * e)).getD l 0 = s.getD l 0 * e :=
   Internal.getD_map_mul s e l

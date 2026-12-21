@@ -23,6 +23,9 @@ these four also say which arguments their result is made of (`Prim.picks`), so t
 bounded by a polynomial in the numbers of a launch, not by literals, keeps that bound (`Bound.callBound`);
 * `iadd`, `isub`, `imul`: componentwise arithmetic.
 
+Vectors of integers built from their components: `Expr.iofFn f`, and the indices and the extents of a group of axes of the
+launch (`Expr.axisIn`, `Expr.extentIn`, `Expr.axesIn`, `Expr.extentsIn`), what the notation `@[i[d] < e]` is.
+
 The front end writes them: `ivec(a, b, c)`, `p[k]`, `p[k] := e`, `p + q`. An integer vector that is a parameter
 or comes from a selection has no known range yet, and such a launch runs the semantics.
 
@@ -197,5 +200,28 @@ def imul : Prim [.iarr s, .iarr s] (.iarr s) :=
   ibinop "imul" .mul Itv.mul Range.Lemmas.Itv.mem_mul
 
 end Lib
+
+/-! ### Vectors of integers from their components, and groups of axes -/
+
+variable {S : Sig} {Γ : List Ty}
+
+/-- The vector of integers with the components `f k`: the zero vector with each component set. -/
+def Expr.iofFn {d : Nat} (f : Fin d → Expr S Γ .int) : Expr S Γ (.ivec d) :=
+  Fin.foldl d (fun acc k => (Lib.isetAt k.val).call (acc, f k, PUnit.unit)) .izero
+
+/-- The component `k` of the indices of the work item along the `d` axes from the axis `a` on, of a launch over `r` axes:
+`i[k]` for `i[d] < e` in the notation. It is `gaxis r (a + k)`, and `0` for `k ≥ d`, as every component out of bounds; which one
+is known when the kernel is built. -/
+def Expr.axisIn (r a d k : Nat) : Expr S Γ .int := if k < d then .gaxis r (a + k) else .litInt 0
+
+/-- The component `k` of the extents of the `d` axes of the launch from the axis `a` on (`e[k]` for `i[d] < e`), and `0` for
+`k ≥ d`. -/
+def Expr.extentIn (a d k : Nat) : Expr S Γ .int := if k < d then .odim (a + k) else .litInt 0
+
+/-- The indices of the work item along the `d` axes from the axis `a` on, of a launch over `r` axes, as a vector. -/
+def Expr.axesIn (r a d : Nat) : Expr S Γ (.ivec d) := .iofFn fun k => .axisIn r a d k.val
+
+/-- The extents of the `d` axes of the launch from the axis `a` on, as a vector. -/
+def Expr.extentsIn (a d : Nat) : Expr S Γ (.ivec d) := .iofFn fun k => .extentIn a d k.val
 
 end NumLean.KernelLang

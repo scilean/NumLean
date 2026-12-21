@@ -170,6 +170,48 @@ def parseBufs (bs : Array (TSyntax ``kbuf)) (params : Array (Name × MTy)) (bad 
     | _ => Macro.throwErrorAt b bad
   return r
 
+/-- The axes of a kernel header, `@[ib < nb, i[d] < e]`. -/
+structure AxisDecls where
+  /-- The extents with a name, of the axes `ix < nx`: the name and the IR term. -/
+  extents : Array (Ident × Term) := #[]
+  /-- The indices of the work item along the axes `ix < nx`: the name and the IR term. -/
+  indices : Array (Ident × Term) := #[]
+  /-- The names of the groups of axes `i[d] < e`, the indices and the extents (`id` is not set yet). -/
+  groups : Array (Ident × Elab.AxisGroup) := #[]
+
+open Elab in
+/-- **The axes of a kernel header**, in the order of the launch. Without a group the number of an axis and the number of axes
+are literals; the axes after a group of `d` axes have numbers that are Lean terms in `d`. -/
+def parseAxes (axes : Array (TSyntax ``kaxis)) : KM AxisDecls := do
+  -- the number of the axes that are listed one by one among `axes`, and the sizes of the groups, as one term
+  let count (axes : Array (TSyntax ``kaxis)) : KM Term := do
+    let sizes := axes.filterMap fun ax => match ax with
+      | `(kaxis| $_:ident[$d] < $_:ident) => some d
+      | _ => none
+    let mut n : Term := quote (axes.size - sizes.size)
+    for d in sizes do n ← `($n + $d)
+    return n
+  let r ← count axes
+  let named (n : Ident) : Bool := !n.getId.toString.startsWith "_"
+  let mut out : AxisDecls := {}
+  for (ax, j) in axes.zipIdx do
+    let k ← count (axes.extract 0 j)
+    match ax with
+    | `(kaxis| $i:ident < $n:ident) =>
+      if named n then out := { out with extents := out.extents.push (n, ← `(NumLean.KernelLang.Expr.odim $k)) }
+      out := { out with indices := out.indices.push (i, ← `(NumLean.KernelLang.Expr.gaxis $r $k)) }
+    | `(kaxis| $i:ident[$d] < $e:ident) =>
+      let indices : Elab.AxisGroup :=
+        { name := i.getId, size := d, id := 0, vector := ← `(NumLean.KernelLang.Expr.axesIn $r $k $d)
+          component := ← `(NumLean.KernelLang.Expr.axisIn $r $k $d) }
+      let extents : Elab.AxisGroup :=
+        { name := e.getId, size := d, id := 0, vector := ← `(NumLean.KernelLang.Expr.extentsIn $k $d)
+          component := ← `(NumLean.KernelLang.Expr.extentIn $k $d) }
+      out := { out with groups := out.groups.push (i, indices) }
+      if named e then out := { out with groups := out.groups.push (e, extents) }
+    | _ => Macro.throwUnsupported
+  return out
+
 open Elab in
 /-- The IR term of a kernel, with what the editor needs. -/
 def expandKernel (stx : Syntax) : KM Term := do
@@ -199,30 +241,24 @@ def expandKernel (stx : Syntax) : KM Term := do
     match outTy with
     | .real | .vec _ | .mat _ _ => pure ()
     | τ => Macro.throwError s!"an output of {tyName τ} is not supported: its elements are real, real[n] or real[m, n]"
-    if let some axes := axes? then
-      let axes := axes.getElems
-      let r := axes.size
-      let mut idxs : Array (Ident × Term) := #[]
-      for (ax, k) in axes.zipIdx do
-        match ax with
-        | `(kaxis| $i:ident < $n:ident) =>
-          unless n.getId.toString.startsWith "_" do
-            prelude := prelude.push (n, ← `(NumLean.KernelLang.Expr.odim $(quote k)))
-          idxs := idxs.push (i, ← `(NumLean.KernelLang.Expr.gaxis $(quote r) $(quote k)))
-        | _ => Macro.throwUnsupported
-      prelude := prelude ++ idxs
+    let axes ← parseAxes ((axes?.map (·.getElems)).getD #[])
+    prelude := prelude ++ axes.extents ++ axes.indices
     let mut sc : Scope :=
       { params := params, bufs := bufs, paramIds := paramIds, bufIds := bufIds, bufRanks := bufRanks }
+    let declared (sc : Scope) (x : Ident) : Bool := (findLocal sc x.getId).isSome || params.any (·.1 == x.getId) ||
+      bufs.any (·.1 == x.getId) || sc.axisGroups.any (·.name == x.getId)
+    for (x, g) in axes.groups do
+      if declared sc x then Macro.throwErrorAt x s!"'{x.getId}' is declared twice"
+      let id ← newBinder x x.getId (.ivec g.size)
+      sc := { sc with axisGroups := sc.axisGroups.push { g with id := id } }
     for (x, _) in prelude do
-      if (findLocal sc x.getId).isSome || params.any (·.1 == x.getId) || bufs.any (·.1 == x.getId) then
-        Macro.throwErrorAt x s!"'{x.getId}' is declared twice"
+      if declared sc x then Macro.throwErrorAt x s!"'{x.getId}' is declared twice"
       let id ← newBinder x x.getId .int
       sc := { sc with locals := sc.locals.push (x.getId, .int, false), localIds := sc.localIds.push id }
-    -- the indices of the work item are the last locals of the prelude
-    if let some axes := axes? then
-      let r := axes.getElems.size
-      let names := (prelude.extract (prelude.size - r) prelude.size).map (·.1.getId)
-      sc := { sc with axes := names.zipIdx.map fun (n, k) => (n, prelude.size - r + k) }
+    -- the indices of the work item are the last locals of the prelude; with a group of axes they are not all the axes
+    if axes.groups.isEmpty then
+      let first := prelude.size - axes.indices.size
+      sc := { sc with axes := axes.indices.zipIdx.map fun ((x, _), k) => (x.getId, first + k) }
     let ptys ← params.mapM fun (_, τ) => tyTerm τ
     let btys ← bufs.mapM fun (_, τ) => tyTerm τ
     let body ← anfSeq body
