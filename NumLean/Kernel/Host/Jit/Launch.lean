@@ -151,8 +151,8 @@ def noCode : USize := 1
 `Kernel.memoNameOf`. -/
 @[inline] unsafe def givenName (k : Kernel) (name : String) : String := if name.isEmpty then k.memoNameOf else name
 
-/-- **The entry that the table of the process holds for a kernel** under its key `key` (`textKey`) for the first of the targets `ts`
-that has one, `0` when none has; `body`, `entry` the pieces of the text with their holes bound. -/
+/-- **The entry that the table of the process holds for a kernel** under its key `key` (`textKey`) for the first of
+the targets `ts` that has one, `0` when none has; `body`, `entry` the pieces of the text with their holes bound. -/
 def findAt (body entry key : String) : (ts : List String) → BaseIO USize
   | [] => return 0
   | t :: ts => do

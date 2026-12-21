@@ -2237,3 +2237,27 @@ faster (a `memcpy` on one thread otherwise), strided 2.8, transposed 3.1 to 3.3,
 
 **The registered kernels** (`Kernel/Host/Precompiled/`, five modules): 93 MB of C, 43 MB of objects; the shared library of NumLean is 72 MB. In one module
 it took Lean 3 minutes and the C compiler about 10.
+
+## A launch as one call, and registrations without texts (2026-12-21, `Kernel/Host/Jit/KernelOps.lean`, `Register.lean`)
+
+`launchNewImpl` and its three siblings are neither inlined nor specialised, so a launch reads the dictionaries of its scalar at run time. The
+budget: 200 ns for a launch, as before, and nothing at large sizes. `hostKernelLaunchBench`, pinned to one core, **the machine
+shared with other work (load 6 to 19 on 20 cores), so indicative, not judged**; both rows in one binary: `host` against
+`host, launch inlined`, the same launch written into its caller. All bits equal.
+
+| `bz` | launch inlined | one call |
+|---|---|---|
+| n = 1, load 6 (six rounds) | 459 to 476 ns in five, 627 ns in one | 463 to 561 ns, **+71 to 83 ns** in four; +2 and -66 ns in the first two |
+| n = 1, load 18 (nine rounds, a slower clock) | 707 to 929 ns | 914 to 985 ns, +10 to 280 ns, median about +145 ns |
+| n = 1000, load 5 | 1.98 µs | 2.07 µs |
+| n = 1000, load 18 (four rounds) | 3.16 to 3.68 µs | 3.87 to 6.55 µs |
+| n = 10⁶, load 5 to 19 (five rounds) | 1.41, 4.72, 5.77, 6.23, 5.32 ms | 1.61, 5.17, 5.45, 4.83, 4.97 ms: the noise is larger than any difference |
+
+At n = 1 about half of the time is the tuples of the launch (`the tuples alone`), which both build. The row at 1000 under load
+differs by more than a call can cost and has to be measured again on a quiet machine. The launch on operands (`upd`) is
+unchanged code.
+
+**The digest** (`Host.Jit.sha256`, 20 to 50 ns per byte): 0.46, 0.52 and 0.88 ms of the first launch of `upd`, `bz` and `value`,
+which take 2.5, 10 and 16 ms. Later launches do not compute it.
+
+**Size**: the C of the registered kernels of NumLean 110 → 74 MB, the shared library of NumLean 86 → 47 MB.

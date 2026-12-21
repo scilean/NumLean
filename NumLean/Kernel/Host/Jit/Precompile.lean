@@ -209,7 +209,8 @@ def precompile (n : Name) (scalars : Array Syntax) (values : Array Syntax) : Ter
           while ← targets.anyM fun t => return (← getEnv).contains ((← named i t) ++ `registered) do
             i := i + 1
           let mut isNew := false
-          let noLimit {α : Type} (x : MetaM α) : MetaM α := withTheReader Core.Context (fun ctx => { ctx with maxHeartbeats := 0 }) x
+          let noLimit {α : Type} (x : MetaM α) : MetaM α :=
+            withTheReader Core.Context (fun ctx => { ctx with maxHeartbeats := 0 }) x
           let pieces ← noLimit (evalPieces k p)
           for t in builds do
             if ← noLimit do registerPieces (← named i t) pieces t then

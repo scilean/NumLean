@@ -34,10 +34,11 @@ precompiled kernels of the process call: the same bits. (`fabs`, `sqrt`, `fma` a
 The only other difference with the precompiled text is the integers: the JIT compiles the text with 64-bit
 integers only.
 
-**The key** (`hashText`, `textKey`) is the SHA-256 digest (`Host/Jit/Digest.lean`) of the text for the default target; the target
-is the other part of the key of the table of the process (`Host.Jit.tableKey`), since the texts of a kernel for two targets differ by the pragmas of
-the target only. The table maps keys to entries, the cache on disk is keyed by the digest of the key, the target, the flags and
-the compiler (`Host.Jit.diskKey`, `Host/Jit/System.lean`). Who finds an entry by it:
+**The key** (`hashText`, `textKey`) is the SHA-256 digest (`Host/Jit/Digest.lean`) of the text for the default target;
+the target is the other part of the key of the table of the process (`Host.Jit.tableKey`), since the texts of a kernel
+for two targets differ by the pragmas of the target only. The table maps keys to entries, the cache on disk is keyed
+by the digest of the key, the target, the flags and the compiler (`Host.Jit.diskKey`, `Host/Jit/System.lean`). Who
+finds an entry by it:
 
 * **an entry of the JIT** has its text beside it: a lookup in the table compares the text (`Host.Jit.find`), and a library
   holds its own text (`textSymbol`), which the load compares on the open library (`Host.Jit.loadChecked`). A text with the

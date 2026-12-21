@@ -161,7 +161,9 @@ where
     let found ← get
     set { before with seen := found.seen.fold (·.insert ·) before.seen }
     if found.launches.isEmpty && found.calls.isEmpty then return false
-    modify fun s => { s with launches := s.launches ++ found.launches, calls := s.calls ++ found.calls.filter (!s.calls.contains ·) }
+    modify fun s => { s with
+      launches := s.launches ++ found.launches
+      calls := s.calls ++ found.calls.filter (!s.calls.contains ·) }
     for a in m.alts ++ m.remaining do visit a
     return true
   /-- An argument: types, instances and proofs launch nothing. -/

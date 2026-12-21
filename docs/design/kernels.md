@@ -74,6 +74,17 @@ Consequences, accepted:
   from the function, by the translation of `compile_ofFn` (`Kernel/Map.lean`, `docs/design/kernel-launch.md`, "The maps"); a
   backend gives `KernelOps` and nothing else.
 
+**The digest and the text** (SciLeanAMR 127). A registration held the whole text, so that a lookup could compare it: 117 MB of texts for
+SciLeanAMR's 139 kernels, whose code has 11 MB. It holds the SHA-256 digest now (`Host.Jit.registerDigest`), and the trusted
+statement of a registered entry has the clause that no two texts of kernels have one digest. A digest of 64 bits would not do: a
+collision can be built, and would prove a false statement by `native_decide`. The digest is a Lean function
+(`Host/Jit/Digest.lean`), because modules are compiled where NumLean's C is not loaded, in a library of its own that is
+precompiled. Code loaded at run time keeps the comparison of texts, which costs nothing there.
+
+**One call per launch** (SciLeanAMR 126). `launchImpl`, `launchNewImpl` and their twins with preconditions are
+`@[noinline, nospecialize]`. Inlined, each module that launched at a concrete scalar had its own copy of the launch and of the
+interpreter. The launch on operands stays inlined (`Tests/Kernel/Host/LaunchCode.lean`, `CallerIR.lean`).
+
 ## `Tensor.ofFnK` and `compile_ofFn`
 
 * **A meta-program, not an `apply_rulesets` search**: it has to be fast. The extension points are the step lemmas
@@ -427,6 +438,14 @@ What SciLeanAMR's kernels needed (`NUMLEAN_GAPS.md` 29, 35, 37, 47, 63, 104) and
   (`implemented_by`, trusted, `docs/TRUSTED.md`); the host key of a cell (`Int` of a point) costs 11 ns per point,
   1.04–1.08× `(Float.floor x).toInt64` (`Benchmarks/FloorBenchmark.lean`, 10⁶ points). In a kernel the floor is `Lib.floorIn` (above).
 
+* **Groups of axes** (SciLeanAMR 31): `@[ib < nb, i[d] < e]` launches over `1 + d` axes for a Lean number `d`. `i[a]` and `e[a]` at a
+  staged index (`for% a in [0:d]`, a numeral) are the axes of the launch, `gaxis (1 + d) (1 + a)` and `odim (1 + a)`, with the
+  bounds that the analysis knows of them: the load `x[p]` of the Horner sum `p` over the group is in bounds for every `d`
+  (`cellK` in `Tests/Kernel/Notation/AxisGroups.lean`). `i` alone is the vector `int[d]`, also at an index of run time. Two other
+  forms were weighed: decoding `gid` by divisions hides the bounds and costs divisions, and a macro that writes `d` axes
+  needs a numeral. The meaning: `Expr.Lemmas.eval_axisIn`, `getFlat_eval_axesIn`, and `Axes.Lemmas.axisIndex_cons_zero`,
+  `axisIndex_cons_succ` for the position `i * es.prod + q`.
+
 ## Work-group programs that proofs read: values, independence, several outputs
 
 Lanyon's K5 wrote the minmod stage of Euler 1D as a work-group program (each face once, in shared memory: 0.98–1.14×
@@ -515,6 +534,8 @@ by `Tests/Kernel/Host/Fallbacks.lean`).
 
 ## Open
 
+* **Groups of axes**: a load `x[ib, i]` at a group (write the Horner sum), a group in `items`/`groups` of a work-group program,
+  and the check in place (`Body.ownLoads`), which knows the axes `@[i < m, j < n]` only.
 * **Fall-backs**: one attribute for every map of a namespace (SciLeanAMR 129).
 * **Reductions along an axis** (`Tensor.sumRows`): one pass of a compiled kernel in the place of a copy and a sum per
   column.

@@ -8,13 +8,13 @@ same statements, proved once from `[LawfulRealModelOps R]`, apply at `ℝ`.
 
 ## What runs
 
-* **The key of a kernel** is a hash of its C text (`Kernel/Host/Jit/Text.lean`: the body of a range of groups, with a prelude, no header, no undefined symbol), of the target
+* **The key of a kernel** is the SHA-256 digest of its C text (`Kernel/Host/Jit/Text.lean`: the body of a range of groups, with a prelude, no header, no undefined symbol), of the target
   (`avx512f`, `avx2,fma` or the default, chosen by the CPU, same bits) and of the compiler. The trusted assumption
   is that of `Host.Jit.launchWith`, read by the text: "the C compiled from the text of `k` computes `k`", so code
   compiled from a text serves every kernel with that text.
 * **A launch resolves its text** (`Jit/System.lean`, `c/numlean_jit.c`): the cell prints the text of its own kernel
-  (`Prepared.cell_eq`: the cell is the kernel's), then the table of the process (keyed by the hash, and the entry
-  holds the text, compared at every lookup; a lock per key), then the cache on disk (`$XDG_CACHE_HOME/numlean/jit`,
+  (`Prepared.cell_eq`: the cell is the kernel's), then the table of the process (keyed by the digest; the entry of
+  a library loaded at run time holds its text, compared at every lookup, that of a module has the digest alone; a lock per key), then the cache on disk (`$XDG_CACHE_HOME/numlean/jit`,
   else `~/.cache/numlean/jit`, made `0700`, with the missing directories above it, and used, by the name that `realpath` gives, only when it and the
   directories above it are private to the user, `dirPrivate`; else each text is compiled in a temporary directory of the process, removed after the load, and, under
   `NUMLEAN_JIT=warn`, one line per process names the directory that is not private and says that compiled kernels are not
@@ -52,7 +52,7 @@ same statements, proved once from `[LawfulRealModelOps R]`, apply at `ℝ`.
   one call of C (`Host.Jit.launchOne`: the context on the stack, the prepared kernel found without a lock). So is a launch whose
   numbers and tensors are arguments (`KernelOps.launchOperands`, `Host.Jit.launchOn`), for which no tuple is built: the operations
   on vectors. See `kernel-launch.md`.
-* **An entry compiled with a module** (`kernel_precompile k at Float64`, `Host/Jit/Register.lean`) is found by the text
+* **An entry compiled with a module** (`kernel_precompile k at Float64`, `Host/Jit/Register.lean`) is found by the digest of the text
   before the cache on disk and the compiler are asked, also with `NUMLEAN_JIT=off`. Its body calls the elementary functions
   of the C library that the program is linked with, the ones whose addresses a library of the JIT is handed. That the C compiler
   does not compute `__builtin_cosf(0.85f)` itself, with other bits than `cosf`, is the text's doing (`Dialect.hostElementary`).
@@ -224,7 +224,15 @@ script there is the way to give it flags or variables, of which it otherwise see
 `@[jit_precompile Float32, Float64]`: on the declarations whose launches run in a program where a
 compiler at run time is unwelcome (benchmarks, programs shipped without a toolchain); with it the module compiles
 the kernels at both scalars. Turn the linter on in a package with
-`leanOptions := #[⟨`weak.linter.numlean.jitSites, true⟩]`.
+`leanOptions := #[⟨`weak.linter.numlean.jitSites, true⟩]` in a `lakefile.lean`. In a `lakefile.toml` it is
+
+```toml
+[leanOptions]
+weak.linter.numlean.jitSites = true
+```
+
+without quotes: `"weak.linter.numlean.jitSites"` is a name of one component with dots in it, which is no option of Lean, and
+`weak.` hides the error.
 
 ## Trusted
 

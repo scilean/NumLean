@@ -11,10 +11,10 @@ module
 kernel (`Host.Jit.hashText`): a module that registers a kernel stores the digest of the text and not the text, which can
 have megabytes (`Host/Jit/Register.lean`).
 
-It is a Lean function, not C, because a module is compiled with the interpreter where the native code of NumLean is not loaded (the
-library itself), and there it has to give the same digest as in a program. That it is SHA-256 is tested against the vectors
-of the standard (`Tests/Kernel/Host/Digest.lean`), not proved; what is assumed of it is in the docstring of
-`Host.Jit.registerDigest`.
+It is a Lean function, not C, because a module is compiled with the interpreter where the native code of NumLean is
+not loaded (the library itself), and there it has to give the same digest as in a program. That it is SHA-256 is
+tested against the vectors of the standard (`Tests/Kernel/Host/Digest.lean`), not proved; what is assumed of it is in
+the docstring of `Host.Jit.registerDigest`.
 
 There are no theorems.
 -/
@@ -60,8 +60,9 @@ def pad (m : ByteArray) : ByteArray :=
   let m := zeros.fold (fun _ _ m => m.push 0) (m.push 0x80)
   (List.range 8).foldl (fun m k => m.push (bits >>> (56 - 8 * k).toUInt64).toUInt8) m
 
-/-- The rounds from `t` on, `n` of them, from the working variables `a, …, h`; `w0, …, w15` are the words `t, …, t + 15` of the
-message schedule, which is computed as the rounds go (no array: the words are arguments, so the compiled loop is on registers). -/
+/-- The rounds from `t` on, `n` of them, from the working variables `a, …, h`; `w0, …, w15` are the words `t, …, t +
+15` of the message schedule, which is computed as the rounds go (no array: the words are arguments, so the compiled
+loop is on registers). -/
 def rounds : (n t : Nat) → (a b c d e f g h : UInt32) →
     (w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 : UInt32) → State
   | 0, _, a, b, c, d, e, f, g, h, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => ⟨a, b, c, d, e, f, g, h⟩

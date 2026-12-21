@@ -21,11 +21,12 @@ kernel_precompile k₁ at Float64 (target "avx2,fma")          -- and for wider 
 
 compiles the text of a kernel (`Host.Jit.text k p t`) with the module, and puts the entry into the table of the JIT
 (`Host.Jit.register`) under the digest of that text (`Host.Jit.textKey`) when the module is initialised: the text itself is
-not kept in the program. A launch does not change: it looks the digest of the text of its kernel up in the table before the disk and the compiler (`Host.Jit.findEntry`), under every target that the CPU runs, the
-widest first, also with `NUMLEAN_JIT=off`. The targets are those of `Host.Jit.targets`; any other is refused. So a
-program whose kernels are registered needs no compiler where it runs. `Host.Jit.registerEntry` is the same for a kernel term and one
-precision, and `Host.Jit.registerPieces` for the texts of one that are made already, for a command that finds the kernels of a declaration
-and compiles each for several targets.
+not kept in the program. A launch does not change: it looks the digest of the text of its kernel up in the table
+before the disk and the compiler (`Host.Jit.findEntry`), under every target that the CPU runs, the widest first, also
+with `NUMLEAN_JIT=off`. The targets are those of `Host.Jit.targets`; any other is refused. So a program whose kernels
+are registered needs no compiler where it runs. `Host.Jit.registerEntry` is the same for a kernel term and one
+precision, and `Host.Jit.registerPieces` for the texts of one that are made already, for a command that finds the
+kernels of a declaration and compiles each for several targets.
 
 **What a module gets**, under a name `base`: the two pieces of the text as inline `extern`s, each in an exported function
 of a name of its own (`base.body`, `base.entry`), the address of the entry (`base.addr`), and the constant
