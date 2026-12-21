@@ -73,7 +73,9 @@ The abstract value of an integer expression (`Bound.BV`) is a polynomial that bo
 * a small array of integers (`Ty.iarr`) by one bound for all its components: a variable, a choice, the result
   of a primitive;
 * the result of an integer primitive by the range that its rule (`Prim.range`) gives for the literal intervals
-  of its arguments, and else by the range it gives without knowing the arguments, if it gives one.
+  of its arguments, and else by the range it gives without knowing the arguments, if it gives one, and else by the
+  bounds of the arguments that the result is made of (`Prim.picks`: a component of a small array of integers read
+  or stored).
 
 The steps: `Bound.exprBound`, `Bound.stmtBound`, `Prog.bound` bound an expression, a statement and a program,
 with the accumulator `Bound.Acc` of every integer seen on the way. `Kernel.boundIn` is the analysis for any
@@ -261,11 +263,16 @@ def loopVar : Option BV → Option BV → Option BV
 /-- **The result of an integer primitive**, an `int` or a small array of integers (one bound for all its
 components): the range that its rule (`Prim.range`) gives for the literal intervals `rs` of the arguments, and
 else the range it gives when nothing is known of the arguments; `none` when the rule gives no range. The rule is
-on intervals of integers, so an argument that is bounded by a polynomial only counts as unknown. -/
+on intervals of integers, so an argument that is bounded by a polynomial only counts as unknown to it; when it gives
+no range, a primitive whose result is made of some of its arguments (`Prim.picks`) has the join of their bounds and
+of `0`. -/
 def callBound {args : List Ty} {ret : Ty} (f : Prim args ret) (rs : Fin args.length → Option BV) : Option BV :=
   match f.range fun i => (rs i).bind (·.lit) with
   | some i => some (.ofItv i)
-  | none => (f.range fun _ => none).map .ofItv
+  | none =>
+    match f.range fun _ => none with
+    | some i => some (.ofItv i)
+    | none => f.picks.bind fun js => js.foldl (fun acc j => lift2 BV.join acc (rs j)) (some (.ofItv (.point 0)))
 
 /-- The bounds of the arguments of a call and the accumulator after them: `step j acc` is the bound of the
 argument `j` and the accumulator after it. -/
