@@ -29,6 +29,7 @@ public meta import Tests.Kernel.Host.JitPrecompile.Unexposed
 
 * equal texts are compiled once, across modules: `again` has the kernels of `scaleAdd`, and adds no entry;
 * the heartbeats of a declaration bound each choice of values, not all of them together (`manyChoices`);
+* a `match` on a listed value and a launch is decided by the value, and a launch met several times is collected once (`multiples`);
 * both builds are there, or those of `(target …)`;
 * a called declaration is a warning when it is compiled at another scalar only, also where the call is a parameter of a launch,
   when one of its values is `_`, and through a declaration without the attribute; a family of kernels is no such call; none when it is compiled, also when that call is all that the caller launches;
@@ -119,7 +120,10 @@ def loops (conv : Float → R) (bits : {n : Nat} → R^[n] → Array UInt64) : L
   let ref (f : R → R) (old : R^[n]) : R^[n] := Tensor.ofFn fun i => if i.val < n / 4 * 4 then f x[i] else old[i]
   let (u, v) := twoOutputs x
   let (u', v') := twoOutputsFrom x y ones
-  [("twoOutputs, 1", bits u, bits (ref (fun t => t * conv 2) (Tensor.replicate 0))),
+  let sc (c : Float) (z : R^[n]) : R^[n] := Tensor.ofFn fun i => conv c * z[i] + a
+  [("matchValue", bits (matchValue 1 a x), bits (sc 22 (sc 21 x))),
+    ("matchSucc", bits (matchSucc 2 a x), bits (sc 25 (sc 21 x))),
+    ("twoOutputs, 1", bits u, bits (ref (fun t => t * conv 2) (Tensor.replicate 0))),
     ("twoOutputs, 2", bits v, bits (ref (fun t => t + conv 1) (Tensor.replicate 0))),
     ("twoOutputsFrom, 1", bits u', bits (ref (fun t => t * conv 2) y)),
     ("twoOutputsFrom, 2", bits v', bits (ref (fun t => t + conv 1) ones)),
@@ -232,6 +236,23 @@ attribute [jit_precompile Float64 (e := 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1
 #guard_msgs (substring := true) in
 set_option maxHeartbeats 10 in
 attribute [jit_precompile Float32 (e := 1)] manyChoices
+
+open NumLean.KernelLang.Host.Jit in
+/-- The kernels of `n` at `Float64` with the value `d` of its parameter `d`, as the multiples `c` of `scaleAdd c false`. -/
+meta def multiples (n : Lean.Name) (d : Option Nat) : Lean.MetaM (List Nat) := do
+  let vals := d.toList.map fun d => (`d, Lean.mkNatLit d)
+  let (ks, _) ← kernelsOf n (some (Lean.mkConst ``Float64)) vals [] []
+  ks.toList.filterMapM fun (_, k) => do
+    let some e := k.find? (·.isAppOf ``scaleAdd) | return none
+    return (← Lean.Meta.evalNat e.getAppArgs[0]!)
+
+-- a listed value decides a `match` that is also on a launch, and every kernel is collected once
+#guard_msgs in
+run_meta do
+  for (n, d, want) in [(``matchValue, some 1, [21, 22]), (``matchValue, some 3, [21, 23]), (``matchSucc, some 0, [21, 22]),
+      (``matchSucc, some 2, [21, 25]), (``matchTwice, none, [21, 22])] do
+    let got ← multiples n d
+    unless (got.toArray.qsort (· < ·)).toList == want && got.length == want.length do throwError "{n} at {d}: {got}, expected {want}"
 
 /-- The target `avx2,fma` only. -/
 @[jit_precompile Float64 (target "avx2,fma")]

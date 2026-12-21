@@ -51,8 +51,10 @@ structure Found where
   /-- The calls of other declarations that launch and are not looked through: the declaration, and whether the kernels that it
   launches are compiled at the scalar of the call. -/
   calls : Array (Name × Bool) := #[]
-  /-- The terms that were read. -/
-  seen : ExprSet := {}
+  /-- The terms that were read, and whether each launches. -/
+  seen : ExprMap Bool := {}
+  /-- A launch, or a call of a declaration that launches, was met since this was last set to `false`. -/
+  met : Bool := false
 
 /-- The programs that read a declaration. -/
 abbrev CollectM : Type → Type := StateRefT Found MetaM
@@ -103,68 +105,83 @@ def reduceHead? (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
 
 /-- **Read `e`** for the launches of the declaration `root` at the scalar `R` (see the module documentation). -/
 partial def collect (root : Name) (pos : Nat × Nat) (e : Lean.Expr) : CollectM Unit := do
-  if (← get).seen.contains e then return
-  modify fun s => { s with seen := s.seen.insert e }
-  match e with
-  | .lam n t b bi => withLocalDecl n bi t fun x => collect root pos (b.instantiate1 x)
-  | .letE _ _ v b _ => collect root pos (b.instantiate1 v)
-  | .mdata _ b | .proj _ _ b => collect root pos b
-  | .const .. | .app .. => do
-    let f := e.getAppFn
-    if f.isLambda then return ← collect root pos e.headBeta
-    if ← matchOnLaunch e then return
-    if let some e' ← reduceHead? e then return ← collect root pos e'
-    let args := e.getAppArgs
-    let .const n us := f | do
-      collect root pos f
-      for a in args do visit a
-    let env ← getEnv
-    if JitUnfold.launchFields.contains n && pos.2 < args.size then
-      modify fun s => { s with launches := s.launches.push ⟨args[pos.1]!, args[pos.2]!⟩ }
-      for a in args.eraseIdx! pos.2 do visit a
-      return
-    -- a field of a structure that is made here, or the method of an instance (`KernelElem.run`)
-    if let some info := env.getProjectionFnInfo? n then
-      if h : info.numParams < args.size then
-        unless info.fromClass && !JitUnfold.isUnfolded env n do
-          -- no definition is unfolded below the projection: `(ops.launchNewPre …).1` would become the body of the instance
-          let e' ← withReducibleAndInstances do
-            match ← unfoldDefinition? e with
-            | some e' => withConfig (fun c => { c with proj := .yes }) (whnfCore e')
-            | none => return e
-          unless e' == e || e'.getAppFn.isProj do return ← collect root pos e'
-        if info.fromClass then
-          -- a method that is not looked through, of an instance that launches
-          if let .const i _ := args[info.numParams].getAppFn then
-            unless ← isPlainMethod e do call root i args[info.numParams].getAppArgs
-    if JitUnfold.isUnfolded env n || (root != n && root.isPrefixOf n) then
-      if ← pure (JitUnfold.isUnfolded env n) <||> pure (JitUnfold.coverage env n).isSome then
-        unless env.isProjectionFn n do
-          JitUnfold.checkReadable n
-          let some v := ((env.find? n).bind (·.value?)) | throwError "`{.ofConstName n}` has no definition"
-          let ci ← getConstInfo n
-          return ← collect root pos ((v.instantiateLevelParams ci.levelParams us).beta args)
-    else call root n args
-    for a in args do visit a
-  | _ => return
+  if let some b := (← get).seen[e]? then
+    if b then modify fun s => { s with met := true }
+    return
+  let before := (← get).met
+  modify fun s => { s with met := false }
+  collectNew e
+  modify fun s => { s with seen := s.seen.insert e s.met, met := before || s.met }
 where
-  /-- **A `match` whose discriminant launches**, `let (a, b, ()) := k.runAll …; …`: the discriminants and the alternatives are
-  read, and the `match` is not reduced, as every other one (`reduceHead?`): of a pair that is no constructor the reduction makes
-  its projections (the eta law of structures), after it has unfolded the launch, whose field of `KernelOps` is then no
-  call that is recognised. Whether it was such a `match`. -/
+  /-- `collect` of a term that was not read before. -/
+  collectNew (e : Lean.Expr) : CollectM Unit := do match e with
+    | .lam n t b bi => withLocalDecl n bi t fun x => collect root pos (b.instantiate1 x)
+    | .letE _ _ v b _ => collect root pos (b.instantiate1 v)
+    | .mdata _ b | .proj _ _ b => collect root pos b
+    | .const .. | .app .. => do
+      let f := e.getAppFn
+      if f.isLambda then return ← collect root pos e.headBeta
+      if ← matchOnLaunch e then return
+      if let some e' ← reduceHead? e then return ← collect root pos e'
+      let args := e.getAppArgs
+      let .const n us := f | do
+        collect root pos f
+        for a in args do visit a
+      let env ← getEnv
+      if JitUnfold.launchFields.contains n && pos.2 < args.size then
+        modify fun s => { s with launches := s.launches.push ⟨args[pos.1]!, args[pos.2]!⟩, met := true }
+        for a in args.eraseIdx! pos.2 do visit a
+        return
+      -- a field of a structure that is made here, or the method of an instance (`KernelElem.run`)
+      if let some info := env.getProjectionFnInfo? n then
+        if h : info.numParams < args.size then
+          unless info.fromClass && !JitUnfold.isUnfolded env n do
+            -- no definition is unfolded below the projection: `(ops.launchNewPre …).1` would become the body of the instance
+            let e' ← withReducibleAndInstances do
+              match ← unfoldDefinition? e with
+              | some e' => withConfig (fun c => { c with proj := .yes }) (whnfCore e')
+              | none => return e
+            unless e' == e || e'.getAppFn.isProj do return ← collect root pos e'
+          if info.fromClass then
+            -- a method that is not looked through, of an instance that launches
+            if let .const i _ := args[info.numParams].getAppFn then
+              unless ← isPlainMethod e do call root i args[info.numParams].getAppArgs
+      if JitUnfold.isUnfolded env n || (root != n && root.isPrefixOf n) then
+        if ← pure (JitUnfold.isUnfolded env n) <||> pure (JitUnfold.coverage env n).isSome then
+          unless env.isProjectionFn n do
+            JitUnfold.checkReadable n
+            let some v := ((env.find? n).bind (·.value?)) | throwError "`{.ofConstName n}` has no definition"
+            let ci ← getConstInfo n
+            return ← collect root pos ((v.instantiateLevelParams ci.levelParams us).beta args)
+      else call root n args
+      for a in args do visit a
+    | _ => return
+  /-- **A `match` with discriminants that launch**, `let (a, b, ()) := k.runAll …; …`: these discriminants are read, and the `match`
+  goes on with a variable in the place of each. So it is reduced where the others decide it (`match d, k.run … with` at a listed
+  `d`: the alternatives that are not taken are not read), or by the projections of a tuple, and read with all its
+  alternatives where nothing decides it. The launch itself is not reduced: that would unfold it to a field of `KernelOps`
+  that is no call which is recognised. Whether it was such a `match`. -/
   matchOnLaunch (e : Lean.Expr) : CollectM Bool := do
     let some m ← matchMatcherApp? e (alsoCasesOn := true) | return false
-    let before ← get
-    -- what the discriminants launch, also when they were read before
-    set ({} : Found)
-    for d in m.discrs do visit d
-    let found ← get
-    set { before with seen := found.seen.fold (·.insert ·) before.seen }
-    if found.launches.isEmpty && found.calls.isEmpty then return false
-    modify fun s => { s with
-      launches := s.launches ++ found.launches
-      calls := s.calls ++ found.calls.filter (!s.calls.contains ·) }
-    for a in m.alts ++ m.remaining do visit a
+    let before := (← get).met
+    let mut launching := #[]
+    for d in m.discrs do
+      modify fun s => { s with met := false }
+      visit d
+      launching := launching.push (← get).met
+    let some i₀ := launching.idxOf? true | do
+      modify fun s => { s with met := before }
+      return false
+    modify fun s => { s with met := true }
+    let rec go (i : Nat) (ds : Array Lean.Expr) : CollectM Unit := do
+      if h : i < ds.size then
+        if launching[i]! then
+          withLocalDeclD `x (← inferType ds[i]) fun x => go (i + 1) (ds.set i x)
+        else go (i + 1) ds
+      else
+        if let some e' ← reduceHead? { m with discrs := ds }.toExpr then return ← collect root pos e'
+        for a in m.alts ++ m.remaining do visit a
+    go i₀ m.discrs
     return true
   /-- An argument: types, instances and proofs launch nothing. -/
   visit (a : Lean.Expr) : CollectM Unit := do
@@ -184,7 +201,7 @@ where
     if n == root then return
     if let some c := JitUnfold.coverage (← getEnv) n then
       let x := (n, ← covers n c args)
-      modify fun s => if s.calls.contains x then s else { s with calls := s.calls.push x }
+      modify fun s => { s with calls := if s.calls.contains x then s.calls else s.calls.push x, met := true }
 
 /-! ### The declaration at given values -/
 
@@ -318,7 +335,7 @@ def closeKernel (n : Name) (params : Array Lean.Expr) (skip : List Name) (holes 
 
 /-- **The closed kernels of the declaration `n`** at the scalar `R` with the values `vals` (see the module documentation), each with
 its scalar (`none` for a family of kernels, which has none), and the calls of other declarations that launch (`Found.calls`):
-the kernels it launches, or the kernel itself when `n` is a family of kernels. -/
+the kernels it launches, each once, or the kernel itself when `n` is a family of kernels. -/
 def kernelsOf (n : Name) (R : Option Lean.Expr) (vals : List (Name × Lean.Expr)) (skip : List Name) (holes : List Nat) :
     MetaM (Array (Option Lean.Expr × Lean.Expr) × Array (Name × Bool)) :=
   withApplied n R vals fun params e => do
@@ -333,7 +350,8 @@ def kernelsOf (n : Name) (R : Option Lean.Expr) (vals : List (Name × Lean.Expr)
     let mut out := #[]
     for l in found.launches do
       for k in ← closeKernel n params skip holes l.kernel do
-        out := out.push (some l.scalar, k)
+        -- the launches of one kernel, on several paths or with other arguments, are one entry
+        unless out.contains (some l.scalar, k) do out := out.push (some l.scalar, k)
     return (out, found.calls)
 
 end NumLean.KernelLang.Host.Jit

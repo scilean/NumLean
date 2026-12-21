@@ -23,6 +23,7 @@ The shapes of the kernels of downstream projects, each launched by a declaration
 * `mulLayout`: an operation of NumLean whose kernel has a number computed at run time, the rank; `xpbyVec` and `sumVec`: the same
   with the number written with a parameter of the declaration;
 * `twoOutputs`, `twoOutputsFrom`: a kernel with two outputs, whose tensors a `match` takes apart (`let (u, v, ()) := …`);
+* `matchValue`, `matchSucc`: a `match` on a listed value and a launch, decided by the value; `matchTwice`: launches used several times;
 * `scaleAdd`: a family of kernels with the attribute on the family; `scaleAddTwice` two launches of it, one the operand of
   the other, through a helper with `@[jit_unfold]`.
 
@@ -239,5 +240,33 @@ def twoOutputs {n : Nat} (x : R^[n]) : R^[n] × R^[n] :=
 def twoOutputsFrom {n : Nat} (x y z : R^[n]) : R^[n] × R^[n] :=
   match MultiOut.pair.runAll (ms := [n, n]) () (AnyBuf.ofTensor x, ()) [n / 4] (y, z, ()) (MultiOut.pair_independentAll _ _ n n) with
   | (u, v, ()) => (u, v)
+
+/-! ### A `match` on a listed value and a launch -/
+
+/-- The launch of `scaleAdd c false`. -/
+@[jit_unfold]
+def launchScale (c : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] := launchOn (scaleAdd c false) rfl rfl s x
+
+/-- At `d = 1` the kernels `21`, `22`; the other alternative is not read. -/
+@[jit_precompile Float32, Float64 (d := 1)]
+def matchValue (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match d, launchScale 21 s x with
+  | 1, y => launchScale 22 s y
+  | _, y => launchScale 23 s y
+
+/-- At `d = 2` the kernels `21`, `25`: the variable of the pattern is known. -/
+@[jit_precompile Float32, Float64 (d := 2)]
+def matchSucc (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match d, launchScale 21 s x with
+  | 0, y => launchScale 22 s y
+  | k + 1, y => launchScale (k + 24) s y
+
+/-- The kernels `21` and `22`, although the launches are met on several paths and the pair is used twice. -/
+@[jit_precompile Float32, Float64]
+def matchTwice (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  let p := (launchScale 21 s x, launchScale 22 s x)
+  match p with
+  | (a, b) => match (launchScale 21 s a, p.2, b) with
+    | (c, d, e) => launchScale 22 s (Tensor.zipWith (fun u v => u + v) c (Tensor.zipWith (fun u v => u - v) d e))
 
 end NumLean.Tests.KernelLang.Host.JitPrecompile
