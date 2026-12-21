@@ -76,9 +76,11 @@ of the text. -/
 (`textKey`), its body, its entry for a body of the C name `bodyName`, and the reasons why the kernel has no text (empty: it has
 one). -/
 @[noinline] def pieces (k : Kernel) (p : Prec) : List String :=
-  let body := bodyText k p .i64
-  let entry := entryPiece k (Plan.of k) p bodyName
-  [textKey (bindHoles body) (bindHoles entry), body, entry, "; ".intercalate (textIssues k)]
+  -- the bounds analysis, once for the body, the entry and the texts that `textIssues` looks at
+  let c := k.guardedConds
+  let body := bodyText k p .i64 [] (.pure c)
+  let entry := entryPiece k (Plan.of k c) p bodyName
+  [textKey (bindHoles body) (bindHoles entry), body, entry, "; ".intercalate (textIssues k (.pure c))]
 
 end NumLean.KernelLang.Host.Jit
 
