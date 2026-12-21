@@ -114,8 +114,9 @@ istore`; the function is never printed with its head (`C.Fn.printBody`). -/
 def Kernel.lowerHostRange (k : Kernel) (istore : List (Nat × Bool) := []) : C.Fn :=
   let lo : C.Expr := .cast .int (.var Codegen.rangeLoName .uns)
   let hi : C.Expr := .cast .int (.var Codegen.rangeHiName .uns)
+  let posParams : Thunk (List Nat) := .mk fun _ => k.positiveParams
   let nest (tests fresh : Bool) : C.Stmt :=
-    let group := Codegen.hostGroup k istore tests fresh
+    let group := Codegen.hostGroup k istore posParams tests fresh
     match Codegen.gridRank k with
     -- the copy with bounds tests is the slow path: the clamped loops alone, one copy of the group
     | some r => if tests then Codegen.rangeNestClamped r lo hi group else Codegen.rangeNest r lo hi group
