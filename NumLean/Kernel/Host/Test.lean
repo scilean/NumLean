@@ -83,11 +83,11 @@ def condLaunch : InBounds.Cond → InBounds.Cond
   | .any alts => .any (alts.filter InBounds.SPoly.launch)
   | c => c
 
-/-- **The plan of a kernel.** -/
-def Plan.of (k : Kernel) : Plan where
+/-- **The plan of a kernel.** `c`: its conditions, for a caller that also prints its text (`Host.bodyText`). -/
+def Plan.of (k : Kernel) (c : k.GuardedConds := k.guardedConds) : Plan where
   pre := k.hasPre
   bound := k.bound
-  conds := (k.boundsWhen true).map (List.map condLaunch)
+  conds := c.conds.map (List.map condLaunch)
   grid := Codegen.gridRank k
   owidths := k.sig.outs.map Ty.width
 

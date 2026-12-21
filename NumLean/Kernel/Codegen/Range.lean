@@ -110,11 +110,13 @@ a range runs once (the groups of a launch may run in any order, `Host.Jit.launch
 the outermost axis that lie in the range and loops clamped to the range at its two ends (`Codegen.rangeNest`); in the
 copy with them, the clamped loops alone (`Codegen.rangeNestClamped`). `hk_lo` and `hk_hi`
 are `size_t` variables of the context (`0 ≤ hk_lo ≤ hk_hi ≤ ng`). Its arguments are those of `Kernel.launchSig k
-istore`; the function is never printed with its head (`C.Fn.printBody`). -/
-def Kernel.lowerHostRange (k : Kernel) (istore : List (Nat × Bool) := []) : C.Fn :=
+istore`; the function is never printed with its head (`C.Fn.printBody`). `conds`: as for `Kernel.lowerHost`; a caller that
+needs them too (`Host.Plan.of`) passes them. -/
+def Kernel.lowerHostRange (k : Kernel) (istore : List (Nat × Bool) := [])
+    (conds : Thunk k.GuardedConds := .mk fun _ => k.guardedConds) : C.Fn :=
   let lo : C.Expr := .cast .int (.var Codegen.rangeLoName .uns)
   let hi : C.Expr := .cast .int (.var Codegen.rangeHiName .uns)
-  let posParams : Thunk (List Nat) := .mk fun _ => k.positiveParams
+  let posParams : Thunk (List Nat) := .mk fun _ => conds.get.positiveParams
   let nest (tests fresh : Bool) : C.Stmt :=
     let group := Codegen.hostGroup k istore posParams tests fresh
     match Codegen.gridRank k with

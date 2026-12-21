@@ -44,9 +44,8 @@ The specification is `IR/Eval.lean` and `IR/Prog.lean`. The lowering follows it 
   operators for a literal divisor other than `0` and `-1`, and, in the host's copy without bounds tests, for a divisor
   that is an `int` parameter at least `1` wherever that copy runs (`Kernel.positiveParams`: the conditions that the host
   tests before it runs the copy imply it, `Kernel.Lemmas.one_le_of_mem_positiveParams`; C's operators round toward
-  zero, as `Int.tdiv` and `Int.tmod`). Without the guards a C compiler can move a residue of the outer counter of a loop out of the inner loop. The result is the
-  semantics on `Int` only for a launch
-  whose integers fit the width (`Machine/Int.lean`, `Kernel.evalGroupW`); deciding that is the caller's;
+  zero, as `Int.tdiv` and `Int.tmod`). Without the guards a C compiler can move a residue of the outer counter of a
+  loop out of the inner loop. The result is the semantics on `Int` only for a launch whose integers fit the width (`Machine/Int.lean`, `Kernel.evalGroupW`); deciding that is the caller's;
 * a load outside its buffer is zero and a store outside is dropped; a store of a small array to an output is the
   stores of its scalars, each tested on its own (`Write.scalarsAt`); a store to an output of another type than
   reals does nothing, as in the semantics;
@@ -936,9 +935,11 @@ end Codegen
 
 /-- **The kernel as a sequential C function** (see the module documentation): the groups of the launch one after
 the other in row-major order, twice under the flag. Its arguments are those of `Kernel.launchSig k istore`.
-`noAlias`: the outputs are declared `restrict` (not for a launch that stores into a buffer it reads). -/
-def Kernel.lowerHost (k : Kernel) (istore : List (Nat × Bool) := []) (noAlias : Bool := false) : C.Fn :=
-  let posParams : Thunk (List Nat) := .mk fun _ => k.positiveParams
+`noAlias`: the outputs are declared `restrict` (not for a launch that stores into a buffer it reads).
+`conds`: the conditions of the kernel, asked only when it divides by a parameter. -/
+def Kernel.lowerHost (k : Kernel) (istore : List (Nat × Bool) := []) (noAlias : Bool := false)
+    (conds : Thunk k.GuardedConds := .mk fun _ => k.guardedConds) : C.Fn :=
+  let posParams : Thunk (List Nat) := .mk fun _ => conds.get.positiveParams
   let nest (tests fresh : Bool) : C.Stmt :=
     let group := Codegen.hostGroup k istore posParams tests fresh
     match Codegen.gridRank k with

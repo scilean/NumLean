@@ -32,7 +32,8 @@ over a grid of `gdims` groups in which the conditions hold (`Kernel.condsHold`, 
   (a buffer of integers carries the proof of its range: `Ins.Lemmas.read_nonneg_of_enonneg`);
 * **`Kernel.Lemmas.one_le_of_mem_positiveParams`**, `one_le_of_inBounds`: a parameter of `Kernel.positiveParams` is at
   least `1` in a launch in which the conditions with lazy guards hold; the code of the host without bounds tests divides
-  by it without a guard (`Codegen/Lower.lean`);
+  by it without a guard (`Codegen/Lower.lean`); `Kernel.GuardedConds.Lemmas.positiveParams_eq`: also when the conditions
+  were found elsewhere and passed on;
 * the specifications compared (`Machine/GuardedLoadsLemmas.lean`): `Expr.Lemmas.gLoads_false`,
   `Stmt.Lemmas.gLoads_false` (without lazy guards, `GLoads` is `Loads`; `Prog.LoadsInBounds` is
   `Prog.GLoadsInBounds false`), and `Expr.Lemmas.gLoads_of_loads`, `Stmt.Lemmas.gLoads_of_loads` (what holds of
@@ -220,6 +221,12 @@ theorem InBounds.SPoly.Lemmas.one_le_of_paramAtLeastOne? {p : InBounds.SPoly} {j
     · simp at h
   · simp at h
 
+/-- The parameters found from conditions that were passed on are those of the kernel. -/
+theorem Kernel.GuardedConds.Lemmas.positiveParams_eq {k : Kernel} (c : k.GuardedConds) :
+    c.positiveParams = k.positiveParams := by
+  obtain ⟨_, rfl⟩ := c
+  rfl
+
 omit [ROps R] in
 /-- **A parameter of `Kernel.positiveParams` is at least `1`** in every launch in which the conditions of the kernel with
 lazy guards hold: the host tests them before it runs the code without bounds tests, which divides by such a parameter
@@ -229,7 +236,7 @@ theorem Kernel.Lemmas.one_le_of_mem_positiveParams {k : Kernel} {cs : List InBou
     {gdims osizes eranges : List Nat} {enonneg : List Bool}
     (hcs : k.condsHold cs params bufs gdims osizes eranges enonneg = true) {i : Nat} (hi : i ∈ k.positiveParams) :
     1 ≤ params.intAt i := by
-  simp only [Kernel.positiveParams, h, List.mem_eraseDups, List.mem_filterMap] at hi
+  simp only [Kernel.positiveParams, Kernel.GuardedConds.positiveParams, Kernel.guardedConds, h, List.mem_eraseDups, List.mem_filterMap] at hi
   obtain ⟨c, hc, hi⟩ := hi
   have hall := List.all_eq_true.mp hcs
   split at hi

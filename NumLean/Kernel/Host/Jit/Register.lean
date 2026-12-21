@@ -66,9 +66,11 @@ the registration. `unsafe` as `Host.Jit.add`: the address must be that of the en
 /-- What a module that compiles the text of `k` at `p` for `t` needs, each piece made once: the text, its body,
 its entry for a body of the C name `sym`, and the reasons why the kernel has no text (empty: it has one). -/
 @[noinline] def pieces (k : Kernel) (p : Prec) (t sym : String) : List String :=
-  let body := bodyText k p .i64
-  let pl := Plan.of k
-  [textOf body (entryPiece k pl p bodyName) t, body, entryPiece k pl p sym, "; ".intercalate (textIssues k)]
+  -- the bounds analysis, once for the body, the entry and the texts that `textIssues` looks at
+  let c := k.guardedConds
+  let body := bodyText k p .i64 [] (.pure c)
+  let pl := Plan.of k c
+  [textOf body (entryPiece k pl p bodyName) t, body, entryPiece k pl p sym, "; ".intercalate (textIssues k (.pure c))]
 
 end NumLean.KernelLang.Host.Jit
 

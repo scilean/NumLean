@@ -84,7 +84,8 @@ has none when it depends on something the analysis does not follow; the list is 
   (`InBounds.keepFacts`). They are dropped in the body of a loop.
 * Of `min(a, b)` and `max(a, b)`, when a lower bound of one is evidently at least an upper bound of the other
   (`InBounds.SV.geq`), the value is that one, with its bounds and those of the other that hold of it: a subtraction on
-  `ℕ`, which `compile_ofFn` writes `max(a - b, 0)`, keeps the bounds of `a - b` where a guard makes it non-negative (Lanyon's periodic neighbours
+  `ℕ`, which `compile_ofFn` writes `max(a - b, 0)`, keeps the bounds of `a - b` where a guard makes it non-negative
+  (Lanyon's periodic neighbours
   `if 1 ≤ i then i - 1 else i + n - 1`, `Tests/Kernel/Machine/Neighbours.lean`).
 * With `lz := true` the selected side of `select(c, a, b)` and the second operand of `&&` and `||` use the
   condition, and a load there is asked to be in bounds only when it is performed (`Expr.GLoads true`). With
@@ -1078,7 +1079,8 @@ bounds (the launch keeps its tests). With `lz := true` the loads are the ones pe
 conditions are those under which one of four runs holds (`InBounds.orAll`): that one, the one with the sides of a
 selection exchanged (`InBounds.St.flip`: the bound of `select(c, a, b)` is the one of `a` under `a ≥ b`, or the one of
 `b` under `b ≥ a`, their maximum, when the kernel has one such selection: the run exchanges all of them at once), the
-one without the upper bounds of `max` under a condition (`InBounds.St.condMax`), and the one without any such bound; a kernel that took none has the conditions of one run. -/
+one without the upper bounds of `max` under a condition (`InBounds.St.condMax`), and the one without any such bound;
+a kernel that took none has the conditions of one run. -/
 def Kernel.boundsWhen (k : Kernel) (lz : Bool := false) : Option (List InBounds.Cond) :=
   let s := k.boundsState lz true false
   if s.used then
@@ -1088,12 +1090,33 @@ def Kernel.boundsWhen (k : Kernel) (lz : Bool := false) : Option (List InBounds.
     if runs.isEmpty then none else some (InBounds.prune (InBounds.orAll (runs.map fun r => InBounds.prune r.conds.reverse)))
   else if s.ok then some (InBounds.prune s.conds.reverse) else none
 
+/-- The conditions of a kernel with lazy guards, found once and passed on: the test of a launch (`Host.Plan.of`) and the
+code that divides by the parameters they make positive (`Kernel.lowerHost`) both need them, and the analysis takes
+longer than the lowering. The proof keeps the conditions of another kernel out. -/
+structure Kernel.GuardedConds (k : Kernel) where
+  /-- The conditions. -/
+  conds : Option (List InBounds.Cond)
+  /-- They are those of the kernel. -/
+  conds_eq : conds = k.boundsWhen true
+
+/-- The conditions of the kernel with lazy guards. It runs the bounds analysis. -/
+def Kernel.guardedConds (k : Kernel) : k.GuardedConds := ⟨k.boundsWhen true, rfl⟩
+
 /-- The parameter `j` when the polynomial is `k p_j - c` with `k ≥ 1` and a literal `c ≥ 1`: where it is non-negative, the
 magnitude of the parameter `j` is at least `1`. -/
 def InBounds.SPoly.paramAtLeastOne? (p : InBounds.SPoly) : Option Nat :=
   match p.pos.terms, p.neg.terms with
   | [([.param j], _)], [([], c)] => if 1 ≤ c then some j else none
   | _, _ => none
+
+/-- `Kernel.positiveParams` from the conditions of the kernel. -/
+def Kernel.GuardedConds.positiveParams {k : Kernel} (c : k.GuardedConds) : List Nat :=
+  match c.conds with
+  | none => []
+  | some cs =>
+    (cs.filterMap fun c => match c with
+      | .any [p] => (p.paramAtLeastOne?).filter fun j => cs.contains (.param j)
+      | _ => none).eraseDups
 
 /-- **The `int` parameters that are at least `1` wherever the code without bounds tests runs**: those with a condition
 `k p_j ≥ c`, `c ≥ 1`, and the condition `p_j ≥ 0`, among the conditions of the kernel with lazy guards
@@ -1102,12 +1125,7 @@ residue by a parameter `n` gives the condition `n ≥ 1` (`InBounds.ibinCore`), 
 with C's operators, without the guards for `0` and `-1` (`Codegen.expr`). That they are at least `1` under these
 conditions is `Kernel.Lemmas.one_le_of_mem_positiveParams`. It runs the bounds analysis. -/
 def Kernel.positiveParams (k : Kernel) : List Nat :=
-  match k.boundsWhen true with
-  | none => []
-  | some cs =>
-    (cs.filterMap fun c => match c with
-      | .any [p] => (p.paramAtLeastOne?).filter fun j => cs.contains (.param j)
-      | _ => none).eraseDups
+  k.guardedConds.positiveParams
 
 section Atoms
 

@@ -133,7 +133,8 @@ build, `Host.pushTarget`). The body is the text of a group, so a target changes 
 arithmetic or its order: every target has the bits of the default one (nothing is contracted,
 `Dialect.hostGuards`). The entry is compiled for the default target. See the module documentation. -/
 def text (k : Kernel) (p : Prec) (t : String := "") : String :=
-  textOf (bodyText k p .i64) (entryPiece k (Plan.of k) p bodyName) t
+  let c := k.guardedConds
+  textOf (bodyText k p .i64 [] (.pure c)) (entryPiece k (Plan.of k c) p bodyName) t
 
 /-- A byte of a text as it is written in a C string literal: printable ASCII as itself, except `"`, `\\` and `?`
 (which could begin a trigraph); every other byte as three octal digits. -/

@@ -29,8 +29,9 @@ namespace NumLean.KernelLang.Host
 /-- **The text of the body of a kernel** at the precision `p` with the integers `w`: the groups `#2, …, #3 - 1` of a launch whose
 arguments are in the array at the address `#1`. It declares one C variable per argument of the launch and copies its value from the
 array; its value is `0` (an `UInt8`). `istore`: the storage of the buffers of integers (`Ins.istore`; the default of the library's
-texts). -/
-def bodyText (k : Kernel) (p : Prec) (w : IntW) (istore : List (Nat × Bool) := []) : String :=
+texts). `conds`: the conditions of the kernel (`Kernel.lowerHostRange`), for a caller that has them. -/
+def bodyText (k : Kernel) (p : Prec) (w : IntW) (istore : List (Nat × Bool) := [])
+    (conds : Thunk k.GuardedConds := .mk fun _ => k.guardedConds) : String :=
   let x : PrintCfg := { d := .hostC, prec := p, w := w }
   let sig := k.launchArgs istore
   "({\n" ++
@@ -38,17 +39,17 @@ def bodyText (k : Kernel) (p : Prec) (w : IntW) (istore : List (Nat × Bool) := 
   s!"size_t {Codegen.rangeHiName} = #3;\n" ++
   String.join (sig.zipIdx.map fun (a, i) =>
     s!"{C.Param.print x { ty := a.ty, name := a.name }}; __builtin_memcpy(&{a.name}, &hk_ctx[{i}], sizeof {a.name});\n") ++
-  k.toHostCRange p w istore ++ "(uint8_t)0;\n})"
+  k.toHostCRange p w istore conds ++ "(uint8_t)0;\n})"
 
 /-- The number of occurrences of `#` in a text. -/
 def holes (s : String) : Nat := (s.toList.filter (· == '#')).length
 
 /-- **Why the text of the kernel cannot be an inline `extern`** (empty: it can): the code generator does not
 print the kernel (`Kernel.codegenIssues`), or its text contains the character `#`, which is the placeholder of
-an inline `extern`. -/
-def textIssues (k : Kernel) : List String :=
+an inline `extern`. `conds`: as for `bodyText`. -/
+def textIssues (k : Kernel) (conds : Thunk k.GuardedConds := .mk fun _ => k.guardedConds) : List String :=
   k.codegenIssues ++
-    (if holes (k.toHostC .f64 .i64) == 0 && holes (k.toHostC .f32 .i32) == 0 then []
+    (if holes (k.toHostC .f64 .i64 [] conds) == 0 && holes (k.toHostC .f32 .i32 [] conds) == 0 then []
      else ["a text with the character `#` (the placeholder of an inline `extern`)"])
 
 end NumLean.KernelLang.Host
