@@ -126,7 +126,8 @@ theorem Lemmas.eval_osize_offLoc {ν ν' : Atom → Nat} (h : OffLoc ν ν') (cx
 omit [ROps R] in
 /-- A key without the locals at the positions `A` has the same value in an environment that has the values of `ρ`
 off `A`. -/
-theorem Lemmas.IKey.eval_frame {Γ : List Ty} {ρ ρ' : Env R Γ} {A : List Nat} (hfr : ∀ j, j ∉ A → ρ'.intAt j = ρ.intAt j) :
+theorem Lemmas.IKey.eval_frame {Γ : List Ty} {ρ ρ' : Env R Γ} {A : List Nat}
+    (hfr : ∀ j, j ∉ A → ρ'.intAt j = ρ.intAt j) :
     ∀ k : IKey, (k.vars.all fun i => !A.contains i) = true → k.eval c ρ' = k.eval c ρ
   | .var i, h => by
     have hi : i ∉ A := by simpa [IKey.vars] using h
@@ -182,7 +183,8 @@ theorem Lemmas.stmt_sound {Γ : List Ty} (st : Stmt S Γ) :
     have ga := Lemmas.stmt_good_before ν pos epos cx b _ _ _ g
     have ha := iha ν ρa ρ F s ws hc hloc hρ hF ga hpc.1
     have hoff := Lemmas.offLoc_reloc ν (a.eval c ρ)
-    have hFb : FactsOK (reloc ν (a.eval c ρ)) c (a.eval c ρ) (if a.noAssign = true then F else keepFacts Γ.length a.assigned F) := by
+    have hFb : FactsOK (reloc ν (a.eval c ρ)) c (a.eval c ρ)
+        (if a.noAssign = true then F else keepFacts Γ.length a.assigned F) := by
       split
       · rename_i hna
         rw [Stmt.Lemmas.eval_of_noAssign c a hna ρ, Lemmas.reloc_eq_self hloc]

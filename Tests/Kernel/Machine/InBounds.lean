@@ -723,7 +723,7 @@ def gatherL (n : Nat) (idx : List Int) (sx mag : Nat) (nonneg : Bool) : Bool × 
 
 Under `if g < ptr[0]`, a loop that sums into an accumulator does not assign `g`: what the condition says of `g`
 holds after the loop, so the store `y[idx[g]]` after it has the conditions of the one whose index is loaded before the
-loop (without the fact it asked `4 erange2 ≤ size1` or more of the table, a bound of `g` by the loop alone). -/
+loop. A fact of a local that the loop assigns is dropped. -/
 
 /-- The index loaded after the loop. -/
 def factAfter : Kernel := kernel% [x, idx : int, ptr : int] -> [y] items 4 =>
@@ -751,16 +751,67 @@ def factBefore : Kernel := kernel% [x, idx : int, ptr : int] -> [y] items 4 =>
 #guard match conds factAfter true, conds factBefore true with
   | some a, some b => a.isPerm b
   | _, _ => false
--- a fact of a key that the loop assigns is not kept: `g` changes in the loop, the load after it has no bound
+
+/-- `g` changes in the loop: the two sides of the guard say nothing of it after the loop, so its load has no bounds. -/
 def factAssigned : Kernel := kernel% [x, idx : int, ptr : int] -> [y] items 4 =>
   for q in [0 : ptr[0]] do
     let mut g := lid + q * 4
-    if g < ptr[0] then
+    if 0 <= g && g < ptr[0] then
       for k in [0 : 2] do
         g := g + 1000 + k
       y[idx[g]] := x[0]
 
+/-- The same guard, with a loop that leaves `g` alone: it bounds `g` on both sides, and the load has conditions. -/
+def factKept : Kernel := kernel% [x, idx : int, ptr : int] -> [y] items 4 =>
+  for q in [0 : ptr[0]] do
+    let mut g := lid + q * 4
+    let mut v : real := 0
+    if 0 <= g && g < ptr[0] then
+      for k in [0 : 2] do
+        v := v + x[k]
+      y[idx[g]] := v
+      g := g + 1
+
 #guard conds factAssigned true == none
+#guard (conds factKept true).isSome
+
+/-! ### `max` and `min` of an evidently larger side keep what the other side says
+
+`max(q, p - 1)` in a loop over `[0, p)` is `p - 1` (`SV.geq`), and it is at least `0` as `q` is: at `p = 0` the loop does
+nothing, and the launch needs no `1 ≤ p` for it. -/
+
+/-- The last entry of a row clamped from below, beside a load that is performed. -/
+def lastOfRow : ElemKernel .real := kernel% (p : int) [x] =>
+  let mut s : real := x[gid]
+  for q in [0 : p] do
+    s := s + x[max(q, p - 1)]
+  return s
+
+#guard conds lastOfRow.toKernel true = some ["groups ≤ size0", "p0 ≥ 0", "p0 ≤ size0", "groups ≤ osize0"]
+
+/-- A neighbour and two selections between `gid` and `m` that take the bounds of different sides (`upperIf`: a bound of
+one side where it is at least *some* bound of the other). -/
+def twoSides : ElemKernel .real := kernel% (n m : int) [x] =>
+  return x[select(gid + 1 < n, gid + 1, 0)] + x[select(gid < 2, gid, m)] + x[select(gid < 2, m, gid)]
+
+/-- The launches of `lastOfRow` and `twoSides` over `groups` cells of `x` of `sx`: the analysis, the brute-force check. -/
+def lastL (groups sx : Nat) (p : Int) : Bool × Bool :=
+  (lastOfRow.toKernel.inBounds (R := Float32) (p, ()) (rbuf sx, ()) [groups] [groups] [] (lz := true),
+    brute lastOfRow.toKernel (R := Float32) (p, ()) (rbuf sx, ()) [groups] [groups] (lz := true))
+
+@[inherit_doc lastL] def twoL (groups sx : Nat) (n m : Int) : Bool × Bool :=
+  (twoSides.toKernel.inBounds (R := Float32) (n, m, ()) (rbuf sx, ()) [groups] [groups] [] (lz := true),
+    brute twoSides.toKernel (R := Float32) (n, m, ()) (rbuf sx, ()) [groups] [groups] (lz := true))
+
+-- `p = 0`: an empty loop
+#guard lastL 1 1 0 = (true, true)
+#guard lastL 1 0 0 = (false, false)
+-- every launch in bounds with `p ≥ 0` is accepted, and no other
+#guard (List.range 5).all fun g => (List.range 9).all fun sx => (List.range 7).all fun p =>
+  let r := lastL (g + 1) sx p
+  r.1 == r.2
+#guard twoL 1 1 1 0 = (true, true)
+#guard twoL 1 0 1 0 = (false, false)
 
 /-! ### Clamped neighbour indices: `select`, `min`, `max`
 
@@ -783,15 +834,19 @@ def nextColumn : ElemKernel .real := kernel% (ny : int) [ez] : real @[i < _nx, j
   let jn := select(j + 1 < ny, j + 1, 0)
   return ez[i * ny + jn]
 
--- `max(gid - 2, 0) ≤ groups - 3` when `groups ≥ 3`, else `≤ groups` (the run without upper bounds under a condition,
--- `St.condHi`); `min(…, n - 1) ≥ 0` when `n ≥ 1`
+-- `max(gid - 2, 0) ≤ groups - 3` when `groups ≥ 3`, else `≤ groups` (the run without such a bound of `max`,
+-- `St.condMax`); `min(…, n - 1) ≥ 0` when `n ≥ 1`
 #guard conds clampMinMax.toKernel true = some
-  ["p0 ≥ 0", "1 ≤ p0", "(3 groups ≤ 6 + size0 or 3 p0 ≤ size0)", "groups ≤ osize0",
-    "(3 ≤ groups or 3 + 3 groups ≤ size0 or 3 p0 ≤ size0)"]
+  ["p0 ≥ 0", "1 ≤ p0", "groups ≤ osize0", "(3 ≤ groups or 3 + 3 groups ≤ size0 or 3 p0 ≤ size0)",
+    "(3 groups ≤ 6 + size0 or 3 p0 ≤ size0)"]
 #guard conds clampSel.toKernel true = some
-  ["p1 ≥ 0", "p0 ≥ 0", "2 ≤ 2 p0", "1 ≤ p0", "groups ≤ osize0", "(3 ≤ groups or 3 p0 ≤ size0)",
-    "(2 + p0 ≤ groups or groups ≤ 2 + p0 or 3 p0 ≤ size0)",
-    "(2 + p0 ≤ groups or 3 p0 ≤ size0 or 3 groups + 6 p0 ≤ 6 + size0)", "(3 groups ≤ 6 + size0 or 3 p0 ≤ size0)"]
+  ["p1 ≥ 0", "p0 ≥ 0", "2 ≤ 2 p0", "1 ≤ p0", "groups ≤ osize0",
+    "(2 ≤ groups + p0 or 3 ≤ 2 p0 or p0 ≤ 1 + groups or 2 p0 ≤ 3)",
+    "(2 ≤ groups + p0 or 3 ≤ 2 p0 or 3 + 3 groups ≤ size0 or 3 p0 ≤ size0)",
+    "(3 ≤ groups or 3 groups + 6 p0 ≤ 6 + size0 or 3 p0 ≤ size0 or 3 + 3 groups ≤ size0)",
+    "(3 groups + 6 p0 ≤ 6 + size0 or 3 p0 ≤ size0 or p0 ≤ 1 + groups or 2 p0 ≤ 3)",
+    "(2 + p0 ≤ groups or 2 p0 ≤ 0 or 3 groups + 6 p0 ≤ 6 + size0 or 3 p0 ≤ size0 or 3 + 3 groups ≤ size0)",
+    "(3 groups ≤ 6 + size0 or 3 p0 ≤ size0)"]
 -- `jn ≤ ny - 1` when `ny ≥ 1`: the flat index is below `gaxis0_2 ny`; or, without that bound, `jn ≤ gdim1`
 #guard conds nextColumn.toKernel true = some
   ["p0 ≥ 0", "(gaxis0_2 p0 ≤ size0 or 1 + gdim1 + gaxis0_2 p0 ≤ size0 + p0)", "groups ≤ osize0",
