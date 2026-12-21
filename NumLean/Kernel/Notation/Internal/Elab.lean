@@ -241,6 +241,21 @@ def findLocal (sc : Scope) (n : Name) : Option (Nat × MTy × Bool) := Id.run do
     if x == n then return some (j, τ, isMut)
   return none
 
+/-- The variable of a staged loop, sum or vector with the name `n`, innermost first, unless a local that is declared inside it has the
+name: the Lean variable and its binder. The binders are numbered in the order of their declaration, so the later one of the two is the
+inner one. It hides everything else with this name. -/
+def findStaged (sc : Scope) (n : Name) : Option (Ident × Nat) := do
+  let (_, a, id) ← sc.staged.findRev? (·.1 == n)
+  if let some (i, _, _) := findLocal sc n then
+    if sc.localIds[sc.localIds.size - 1 - i]! > id then none
+  return (a, id)
+
+/-- `findStaged` of the expression `e` when it is a name. -/
+def stagedVar? (sc : Scope) (e : TSyntax `kexpr) : Option Ident :=
+  match e with
+  | `(kexpr| $x:ident) => (findStaged sc x.getId).map (·.1)
+  | _ => none
+
 /-- The parameter with the name `n`: its position and its type. -/
 def findParam (sc : Scope) (n : Name) : Option (Nat × MTy) :=
   (sc.params.findIdx? (·.1 == n)).map fun i => (i, sc.params[i]!.2)
@@ -249,9 +264,9 @@ def findParam (sc : Scope) (n : Name) : Option (Nat × MTy) :=
 def findBuf (sc : Scope) (n : Name) : Option (Nat × MTy) :=
   (sc.bufs.findIdx? (·.1 == n)).map fun i => (i, sc.bufs[i]!.2)
 
-/-- The group of axes with the name `n`, unless a local or a parameter has that name. -/
+/-- The group of axes with the name `n`, unless a local, the variable of a staged loop or a parameter has that name. -/
 def findAxisGroup (sc : Scope) (n : Name) : Option AxisGroup :=
-  if (findLocal sc n).isSome || (findParam sc n).isSome then none else sc.axisGroups.find? (·.name == n)
+  if (findLocal sc n).isSome || (findStaged sc n).isSome || (findParam sc n).isSome then none else sc.axisGroups.find? (·.name == n)
 
 /-- The error of a type mismatch at `stx`. -/
 def mismatch {α : Type} (stx : Syntax) (got want : MTy) : MacroM α :=
@@ -261,11 +276,9 @@ def mismatch {α : Type} (stx : Syntax) (got want : MTy) : MacroM α :=
 def staticNat (sc : Scope) (e : TSyntax `kexpr) : MacroM Term :=
   match e with
   | `(kexpr| $n:num) => `($n)
-  | `(kexpr| $x:ident) =>
-    match sc.staged.find? (·.1 == x.getId) with
-    | some (_, a, _) => `(($a : Fin _).val)
+  | _ => match stagedVar? sc e with
+    | some a => `(($a : Fin _).val)
     | none => Macro.throwErrorAt e "an axis is a numeral or the variable of a staged loop"
-  | _ => Macro.throwErrorAt e "an axis is a numeral or the variable of a staged loop"
 
 /-- An exponent known when the kernel is built: a numeral, the variable of a staged loop, or `↑(n)` (a Lean `Nat`). -/
 partial def staticExp (sc : Scope) (e : TSyntax `kexpr) : MacroM Term :=
@@ -273,11 +286,9 @@ partial def staticExp (sc : Scope) (e : TSyntax `kexpr) : MacroM Term :=
   | `(kexpr| ↑($t)) => `(($t : Nat))
   | `(kexpr| ($e)) => staticExp sc e
   | `(kexpr| $n:num) => `($n)
-  | `(kexpr| $x:ident) =>
-    match sc.staged.find? (·.1 == x.getId) with
-    | some (_, a, _) => `(($a : Fin _).val)
+  | _ => match stagedVar? sc e with
+    | some a => `(($a : Fin _).val)
     | none => Macro.throwErrorAt e "an exponent is a numeral, the variable of a staged loop or ↑(n), a Lean natural"
-  | _ => Macro.throwErrorAt e "an exponent is a numeral, the variable of a staged loop or ↑(n), a Lean natural"
 
 /-- The call of a binary primitive of the unsigned library, with result type `ret`. -/
 def ucall (prim : Name) (a b : Term) (ret : MTy) : MacroM Term := do
@@ -326,6 +337,10 @@ partial def elabExpr (sc : Scope) (stx : TSyntax `kexpr) (exp : Option MTy) : KM
   | `(kexpr| ($e)) => elabExpr sc e exp
   | `(kexpr| $x:ident) => do
     let n := x.getId
+    -- the index of a staged loop: an integer known when the kernel is built
+    if let some (a, id) := findStaged sc n then
+      useBinder x id
+      return (← `(NumLean.KernelLang.Expr.litInt (($a : Fin _).val : Int)), .int)
     if let some (i, τ, _) := findLocal sc n then
       useBinder x (sc.localIds[sc.localIds.size - 1 - i]!)
       return (← `(NumLean.KernelLang.Expr.var $(← varTerm i)), τ)
@@ -347,10 +362,6 @@ partial def elabExpr (sc : Scope) (stx : TSyntax `kexpr) (exp : Option MTy) : KM
     -- an argument or a `let` of a kernel function: the expression it stands for
     if let some (_, t, τ) := sc.fnArgs.reverse.find? (·.1 == n) then
       return (← `(NumLean.KernelLang.Expr.var $(← thereN sc.locals.size t)), τ)
-    -- the index of a staged loop: an integer known when the kernel is built
-    if let some (_, a, id) := sc.staged.find? (·.1 == n) then
-      useBinder x id
-      return (← `(NumLean.KernelLang.Expr.litInt (($a : Fin _).val : Int)), .int)
     match n with
     | `gid => useBuiltin x ``NumLean.KernelLang.Builtin.gid; return (← `(NumLean.KernelLang.Expr.gid), .int)
     | `true => return (← `(NumLean.KernelLang.Expr.litBool Bool.true), .bool)
@@ -434,7 +445,7 @@ partial def elabExpr (sc : Scope) (stx : TSyntax `kexpr) (exp : Option MTy) : KM
           -- `x[i, j]` at the indices of the work item (not shadowed): on the axes of the launch
           let atAxes := idx.size == 2 && sc.axes.size == 2 &&
             (idx.zip sc.axes).all fun (i, (n, p)) => match i with
-              | `(kexpr| $y:ident) => y.getId == n &&
+              | `(kexpr| $y:ident) => y.getId == n && (findStaged sc n).isNone &&
                   (findLocal sc n).any fun (l, _, _) => sc.locals.size - 1 - l == p
               | _ => false
           if atAxes then
@@ -448,19 +459,13 @@ partial def elabExpr (sc : Scope) (stx : TSyntax `kexpr) (exp : Option MTy) : KM
       if let (some g, #[i]) := (findAxisGroup sc x.getId, idx) then
         let k? : Option Term ← match i with
           | `(kexpr| $n:num) => pure (some ⟨n⟩)
-          | `(kexpr| $y:ident) => match sc.staged.find? (·.1 == y.getId) with
-            | some (_, v, _) => some <$> `(($v : Fin _).val)
-            | none => pure none
-          | _ => pure none
+          | _ => (stagedVar? sc i).mapM fun v => `(($v : Fin _).val)
         if let some k := k? then
           useBinder x g.id
           return (← `(($(g.component) $k : NumLean.KernelLang.Expr _ _ NumLean.KernelLang.Ty.int)), .int)
     let (a', τ) ← elabExpr sc a none
     -- an index that is the variable of a staged loop or sum is known when the kernel is built: no bounds test
-    let stagedIdx (i : TSyntax `kexpr) : Option Ident :=
-      match i with
-      | `(kexpr| $x:ident) => (sc.staged.find? (·.1 == x.getId)).map (·.2.1)
-      | _ => none
+    let stagedIdx := stagedVar? sc
     match τ, idx with
     -- a component of an integer vector: the index is known when the kernel is built, or computed
     | .ivec _, #[i] =>
@@ -814,6 +819,8 @@ partial def elabStmt (sc : Scope) (stx : TSyntax `kstmt) : KM Term :=
     return ← `((($t) $as* : NumLean.KernelLang.Stmt _ _))
   let mutableLocal (x : Ident) : KM (Nat × MTy) := do
     let n := x.getId
+    if (findStaged sc n).isSome then
+      Macro.throwErrorAt x s!"'{n}' is the variable of a staged loop and cannot be assigned"
     let some (i, τ, isMut) := findLocal sc n
       | Macro.throwErrorAt x (if (findParam sc n).isSome then s!"'{n}' is a parameter and cannot be assigned"
           else if (findAxisGroup sc n).isSome then s!"'{n}' is a group of axes of the launch and cannot be assigned"
@@ -838,10 +845,7 @@ partial def elabStmt (sc : Scope) (stx : TSyntax `kstmt) : KM Term :=
     if let .ivec _ := τ then
       let xv ← `(NumLean.KernelLang.Expr.var $(← varTerm i))
       let e' ← elabChecked sc e .int
-      let staged := match k with
-        | `(kexpr| $y:ident) => (sc.staged.find? (·.1 == y.getId)).map (·.2.1)
-        | _ => none
-      let rhs : Term ← match staged with
+      let rhs : Term ← match stagedVar? sc k with
         | some a => `((NumLean.KernelLang.Lib.isetAt ($a : Fin _).val).call ($xv, $e', PUnit.unit))
         | none =>
           match k with

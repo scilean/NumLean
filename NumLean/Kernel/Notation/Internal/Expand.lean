@@ -930,7 +930,7 @@ where
           let (e2, pre) ← (anfExpr e).run #[]
           let (sc', _) ← elabLet (← preScope scT pre.toList) x ty? e2 isMut
           let τ := sc'.locals.back!.2.1
-          scT := { scT with locals := scT.locals.push (x.getId, τ, isMut), localIds := scT.localIds.push 0 }
+          scT := { scT with locals := scT.locals.push (x.getId, τ, isMut), localIds := scT.localIds.push (← newBinder x x.getId τ) }
           tys := tys.push τ
         else
           let (sc', _) ← elabLet scT x ty? e isMut
