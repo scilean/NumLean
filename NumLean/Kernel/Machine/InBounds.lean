@@ -507,6 +507,13 @@ def IKey.shift : IKey → IKey
   | .bin op a b => .bin op a.shift b.shift
   | k => k
 
+/-- The positions of the locals in the key. -/
+def IKey.vars : IKey → List Nat
+  | .var i => [i]
+  | .neg a => a.vars
+  | .bin _ a b => a.vars ++ b.vars
+  | _ => []
+
 /-- `some (k', c)` when the key is `k' + c` for a literal `c` (written `k' + c`, `c + k'` or `k' - c`). -/
 def IKey.peel : IKey → Option (IKey × Int)
   | .bin .add a (.lit c) => some (a, c)
@@ -817,11 +824,18 @@ def restrictFacts (f : Atom → Bool) (F : Facts) : Facts := F.map fun p => (p.1
 /-- The levels of the locals at the positions `js` among `n` locals. -/
 def levels (n : Nat) (js : List Nat) : List Nat := js.map fun j => n - 1 - j
 
+/-- The facts that still hold after a statement that assigns the locals at the positions `A` among `n`: those whose
+keys have none of these locals, with the bounds that do not mention their values. -/
+def keepFacts (n : Nat) (A : List Nat) (F : Facts) : Facts :=
+  restrictFacts (notLocIn (levels n A)) (F.filter fun p => p.1.vars.all fun i => !A.contains i)
+
 /-- The bounds of the variables after the statement, and the state after its loads and stores. `F` are the facts
 that hold where the statement starts. A variable assigned in a branch or in the body of a loop is unknown after
 it (and in the loop). That the other variables keep their bounds through the branches and the body is **checked**
 (`keeps`), not assumed. The facts of the condition of an `if` hold in its branches; facts pass a statement that
-assigns no local (`Stmt.noAssign`), and none enters the body of a loop.
+assigns no local (`Stmt.noAssign`), and past one that does, the facts of keys without the locals it assigns
+(`keepFacts`), so that a loop that sums into an accumulator keeps what an enclosing `if` says of an index; none
+enters the body of a loop.
 
 A bound may mention the value of a local (`Bound.Atom.loc`, by its level: its position from the outermost local,
 which no declaration inside changes). Such a bound is dropped where the local changes: at an assignment the
@@ -830,9 +844,9 @@ the new local, and for a loop and an `if` the bounds that mention a local assign
 variable of a loop keep the atoms of the locals that the body does not assign. -/
 def stmtSV (cx : Cx) : {Γ : List Ty} → Stmt S Γ → AEnv → Facts → St → AEnv × St
   | _, .skip, ρ, _, s => (ρ, s)
-  | _, .seq a b, ρ, F, s =>
+  | Γ, .seq a b, ρ, F, s =>
     let ra := stmtSV cx a ρ F s
-    stmtSV cx b ra.1 (if a.noAssign then F else []) ra.2
+    stmtSV cx b ra.1 (if a.noAssign then F else keepFacts Γ.length a.assigned F) ra.2
   | Γ, .assign v e, ρ, F, s =>
     let r := exprSV cx ρ e F s
     -- the bounds that mention the old value of the variable are dropped

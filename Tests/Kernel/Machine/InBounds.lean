@@ -719,6 +719,49 @@ def gatherL (n : Nat) (idx : List Int) (sx mag : Nat) (nonneg : Bool) : Bool × 
 #guard gatherL 3 [4, 0, 2] 5 4 false = (false, true)
 #guard gatherL 3 [4, 0, 2] 5 9 true = (false, true)
 
+/-! ### Facts past an assignment (SciLeanAMR gap 21 b)
+
+Under `if g < ptr[0]`, a loop that sums into an accumulator does not assign `g`: what the condition says of `g`
+holds after the loop, so the store `y[idx[g]]` after it has the conditions of the one whose index is loaded before the
+loop (without the fact it asked `4 erange2 ≤ size1` or more of the table, a bound of `g` by the loop alone). -/
+
+/-- The index loaded after the loop. -/
+def factAfter : Kernel := kernel% [x, idx : int, ptr : int] -> [y] items 4 =>
+  for q in [0 : ptr[0]] do
+    let g := lid + q * 4
+    if g < ptr[0] then
+      let mut v : real := 0
+      for k in [0 : 2] do
+        v := v + x[k]
+      y[idx[g]] := v
+
+/-- The index loaded before the loop. -/
+def factBefore : Kernel := kernel% [x, idx : int, ptr : int] -> [y] items 4 =>
+  for q in [0 : ptr[0]] do
+    let g := lid + q * 4
+    if g < ptr[0] then
+      let i := idx[g]
+      let mut v : real := 0
+      for k in [0 : 2] do
+        v := v + x[k]
+      y[i] := v
+
+#guard (conds factAfter true).isSome
+-- the same conditions, in another order (the loads of the loop come first)
+#guard match conds factAfter true, conds factBefore true with
+  | some a, some b => a.isPerm b
+  | _, _ => false
+-- a fact of a key that the loop assigns is not kept: `g` changes in the loop, the load after it has no bound
+def factAssigned : Kernel := kernel% [x, idx : int, ptr : int] -> [y] items 4 =>
+  for q in [0 : ptr[0]] do
+    let mut g := lid + q * 4
+    if g < ptr[0] then
+      for k in [0 : 2] do
+        g := g + 1000 + k
+      y[idx[g]] := x[0]
+
+#guard conds factAssigned true == none
+
 /-! ### Clamped neighbour indices: `select`, `min`, `max`
 
 The neighbour of a cell of Lanyon's Euler stage, periodic or clamped to the grid, and Maxwell's neighbour column on a
