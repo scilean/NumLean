@@ -23,7 +23,8 @@ The shapes of the kernels of downstream projects, each launched by a declaration
 * `mulLayout`: an operation of NumLean whose kernel has a number computed at run time, the rank; `xpbyVec` and `sumVec`: the same
   with the number written with a parameter of the declaration;
 * `twoOutputs`, `twoOutputsFrom`: a kernel with two outputs, whose tensors a `match` takes apart (`let (u, v, ()) := …`);
-* `matchValue`, `matchSucc`: a `match` on a listed value and a launch, decided by the value; `matchTwice`: launches used several times;
+* `matchValue`, `matchSucc`: a `match` on a listed value and a launch, decided by the value; `pairValue`, `pairNumber`, `levels`, `optional`,
+  `pairNested`: the value in one term with a launch; `ifValue`: an `if`; `matchTwice`: launches used several times;
 * `scaleAdd`: a family of kernels with the attribute on the family; `scaleAddTwice` two launches of it, one the operand of
   the other, through a helper with `@[jit_unfold]`.
 
@@ -268,5 +269,49 @@ def matchTwice (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
   match p with
   | (a, b) => match (launchScale 21 s a, p.2, b) with
     | (c, d, e) => launchScale 22 s (Tensor.zipWith (fun u v => u + v) c (Tensor.zipWith (fun u v => u - v) d e))
+
+/-! ### A listed value beside a launch, in one term -/
+
+/-- At `d = 1` the kernels `21`, `22`: the value decides, although it is in a pair with a launch. -/
+@[jit_precompile Float32, Float64 (d := 1)]
+def pairValue (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match (d, launchScale 21 s x) with
+  | (1, y) => launchScale 22 s y
+  | (_, y) => launchScale 23 s y
+
+/-- At `d = 21` the kernels `21`, `22`: the second one is that of a component. -/
+@[jit_precompile Float32, Float64 (d := 21)]
+def pairNumber (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  let (k, y) := (d + 1, launchScale 21 s x)
+  launchScale k s y
+
+/-- A step of a method on levels: the state is the level and the tensor. -/
+@[jit_unfold]
+def levelStep (s : R) {n : Nat} (p : Nat × R^[n]) : Nat × R^[n] := (p.1 + 1, launchScale p.1 s p.2)
+
+/-- At `d = 21` the kernels `21`, `22`, `23`, one for each level. -/
+@[jit_precompile Float32, Float64 (d := 21)]
+def levels (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match levelStep s (d, x) with
+  | (k, y) => match levelStep s (k, y) with
+    | (k, y) => launchScale k s y
+
+/-- `21`, `22` at `d = 1`, `23` at any other. -/
+@[jit_precompile Float32, Float64 (d := 1, 2)]
+def optional (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match (if d = 1 then some (launchScale 21 s x) else none) with
+  | some y => launchScale 22 s y
+  | none => launchScale 23 s x
+
+/-- One of the launches is an operand of the other; at `d = 1` the kernels `21`, `22`, `25`. -/
+@[jit_precompile Float32, Float64 (d := 1)]
+def pairNested (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match (launchScale 21 s x, d, launchScale 22 s (launchScale 21 s x)) with
+  | (y, k + 1, z) => launchScale (k + 25) s (Tensor.zipWith (fun u v => u + v) y z)
+  | (y, 0, _) => launchScale 23 s y
+
+/-- `21` at `d = 1`, `22` at any other: a plain `if`. -/
+@[jit_precompile Float32, Float64 (d := 1, 2)]
+def ifValue (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] := if d = 1 then launchScale 21 s x else launchScale 22 s x
 
 end NumLean.Tests.KernelLang.Host.JitPrecompile

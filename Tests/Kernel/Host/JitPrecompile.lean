@@ -29,12 +29,13 @@ public meta import Tests.Kernel.Host.JitPrecompile.Unexposed
 
 * equal texts are compiled once, across modules: `again` has the kernels of `scaleAdd`, and adds no entry;
 * the heartbeats of a declaration bound each choice of values, not all of them together (`manyChoices`);
-* a `match` on a listed value and a launch is decided by the value, and a launch met several times is collected once (`multiples`);
+* a `match` on a listed value and a launch is decided by the value, also when both are in one tuple or
+  `Option`, and a launch met several times is collected once (`multiples`);
 * both builds are there, or those of `(target …)`;
 * a called declaration is a warning when it is compiled at another scalar only, also where the call is a parameter of a launch,
   when one of its values is `_`, and through a declaration without the attribute; a family of kernels is no such call; none when it is compiled, also when that call is all that the caller launches;
 * the body of another module that does not expose it is refused, with what to do;
-* the messages: an unlisted parameter, a number computed at run time, a declaration that launches nothing, a recursive one, a `partial` one, an
+* the messages: an unlisted parameter, a number computed at run time, also the variable of a `fun`, a declaration that launches nothing, a recursive one, a `partial` one, an
   unknown parameter, a wrong number of values, a called declaration whose launches are not compiled;
 * `(d := _)` leaves the launches that depend on `d` to the JIT and compiles the others;
 * the linter `linter.numlean.jitSites`: a warning at a definition that launches, also through a helper that is looked
@@ -123,6 +124,13 @@ def loops (conv : Float → R) (bits : {n : Nat} → R^[n] → Array UInt64) : L
   let sc (c : Float) (z : R^[n]) : R^[n] := Tensor.ofFn fun i => conv c * z[i] + a
   [("matchValue", bits (matchValue 1 a x), bits (sc 22 (sc 21 x))),
     ("matchSucc", bits (matchSucc 2 a x), bits (sc 25 (sc 21 x))),
+    ("pairValue", bits (pairValue 1 a x), bits (sc 22 (sc 21 x))),
+    ("pairNumber", bits (pairNumber 21 a x), bits (sc 22 (sc 21 x))),
+    ("levels", bits (levels 21 a x), bits (sc 23 (sc 22 (sc 21 x)))),
+    ("optional, 1", bits (optional 1 a x), bits (sc 22 (sc 21 x))),
+    ("optional, 2", bits (optional 2 a x), bits (sc 23 x)),
+    ("pairNested", bits (pairNested 1 a x), bits (sc 25 (Tensor.zipWith (fun u v => u + v) (sc 21 x) (sc 22 (sc 21 x))))),
+    ("ifValue", bits (ifValue 2 a x), bits (sc 22 x)),
     ("twoOutputs, 1", bits u, bits (ref (fun t => t * conv 2) (Tensor.replicate 0))),
     ("twoOutputs, 2", bits v, bits (ref (fun t => t + conv 1) (Tensor.replicate 0))),
     ("twoOutputsFrom, 1", bits u', bits (ref (fun t => t * conv 2) y)),
@@ -238,21 +246,46 @@ set_option maxHeartbeats 10 in
 attribute [jit_precompile Float32 (e := 1)] manyChoices
 
 open NumLean.KernelLang.Host.Jit in
-/-- The kernels of `n` at `Float64` with the value `d` of its parameter `d`, as the multiples `c` of `scaleAdd c false`. -/
+/-- The kernels of `n` at `Float64` with the value `d` of its parameter `d`: the multiple `c` for `scaleAdd c false`, and `0` for one
+that is written in `n` itself (of a `Tensor.zipWith`). Any other is an error. -/
 meta def multiples (n : Lean.Name) (d : Option Nat) : Lean.MetaM (List Nat) := do
   let vals := d.toList.map fun d => (`d, Lean.mkNatLit d)
   let (ks, _) ← kernelsOf n (some (Lean.mkConst ``Float64)) vals [] []
-  ks.toList.filterMapM fun (_, k) => do
-    let some e := k.find? (·.isAppOf ``scaleAdd) | return none
-    return (← Lean.Meta.evalNat e.getAppArgs[0]!)
+  ks.toList.mapM fun (_, k) => do
+    let some e := k.find? (·.isAppOf ``scaleAdd) | do
+      unless k.getUsedConstants.any (n.isPrefixOf ·) do throwError "{n} launches another kernel:{Lean.indentExpr k}"
+      return 0
+    let some c ← Lean.Meta.evalNat e.getAppArgs[0]! | throwError "{n} launches{Lean.indentExpr e}"
+    return c
 
 -- a listed value decides a `match` that is also on a launch, and every kernel is collected once
 #guard_msgs in
 run_meta do
   for (n, d, want) in [(``matchValue, some 1, [21, 22]), (``matchValue, some 3, [21, 23]), (``matchSucc, some 0, [21, 22]),
-      (``matchSucc, some 2, [21, 25]), (``matchTwice, none, [21, 22])] do
+      (``matchSucc, some 2, [21, 25]), (``matchTwice, none, [0, 0, 21, 22]),
+      (``pairValue, some 1, [21, 22]), (``pairValue, some 2, [21, 23]), (``pairNumber, some 21, [21, 22]),
+      (``levels, some 21, [21, 22, 23]), (``optional, some 1, [21, 22]), (``optional, some 2, [23]),
+      (``pairNested, some 1, [0, 21, 22, 25]), (``pairNested, some 0, [21, 22, 23]), (``ifValue, some 1, [21]), (``ifValue, some 2, [22])] do
     let got ← multiples n d
     unless (got.toArray.qsort (· < ·)).toList == want && got.length == want.length do throwError "{n} at {d}: {got}, expected {want}"
+
+set_option linter.numlean.jitSites false in
+/-- The number of a kernel is the variable of a `fun`, in the scope of which the message has to be made. -/
+def folded (s : R) {n : Nat} (x : R^[n]) : R^[n] := (List.range 3).foldl (fun y k => launchScale (k + 5) s y) x
+
+/--
+error: `folded` launches the kernel
+  (scaleAdd (k + 5) false).toKernel
+which depends on the run-time number
+  k + 5
+list the values to compile, (_ := …), or give the attribute to the family of the kernel
+-/
+#guard_msgs in
+attribute [jit_precompile Float64] folded
+
+-- and the values of the number can be listed: `5`, `6`, there already
+#guard_msgs in
+attribute [jit_precompile Float64 (_ := 5, 6)] folded
 
 /-- The target `avx2,fma` only. -/
 @[jit_precompile Float64 (target "avx2,fma")]

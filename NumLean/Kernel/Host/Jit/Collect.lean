@@ -20,7 +20,8 @@ attribute that compile them with a module (`Host/Jit/Precompile.lean`):
 2. `collect`: its definition is read through the constants that are looked through (`@[jit_unfold]`, the functions local to
    the declaration, the call sites of `compile_ofFn`) down to the fields of `KernelOps`. The arguments of a launch are read
    too, since an input may be the result of another launch, and so is every branch of an `if` or a `match` that the listed
-   values do not decide. A call of another declaration that launches (`JitUnfold.coverage`) is reported, with whether its kernels
+   values do not decide. What is known beside a launch is used (`match (d + 1, k.run …) with`, a step of a method that
+   returns its level and its tensor). A call of another declaration that launches (`JitUnfold.coverage`) is reported, with whether its kernels
    are compiled at the scalar of the call;
 3. `closeKernel`: the kernel of a launch must be closed now. What it depends on otherwise is named in the message, or is the one
    number computed at run time whose values are listed (`holes`).
@@ -37,12 +38,16 @@ namespace NumLean.KernelLang.Host.Jit
 open Lean Meta
 open NumLean.KernelLang
 
-/-- A launch that was found: the scalar and the kernel. -/
+/-- A launch that was found: the scalar and the kernel, and where. -/
 structure Launch where
   /-- The scalar. -/
   scalar : Lean.Expr
   /-- The kernel, a term of type `Kernel`. -/
   kernel : Lean.Expr
+  /-- The variables of the binders around the launch, which the kernel may mention. -/
+  lctx : LocalContext
+  /-- The instances among them. -/
+  insts : LocalInstances
 
 /-- What `collect` found. -/
 structure Found where
@@ -86,22 +91,30 @@ where
   /-- Both host scalars are in the list. -/
   bothIn (ss : List Name) : Bool := ss.contains ``Float32 && ss.contains ``Float64
 
-/-- The term with a decided `if`, a `match` on a constructor or a projection of a structure at its head reduced. -/
+/-- The term with a decided `if` or a `match` on constructors at its head reduced. -/
 def reduceHead? (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
   if e.isAppOfArity ``ite 5 || e.isAppOfArity ``dite 5 then
     let args := e.getAppArgs
-    if args[1]!.hasFVar || args[1]!.hasMVar then return none
-    let d ← withAtLeastTransparency .default (whnf args[2]!)
-    if d.isAppOfArity ``Decidable.isTrue 2 then
-      return some (if e.isAppOf ``ite then args[3]! else (mkApp args[3]! d.appArg!).headBeta)
-    if d.isAppOfArity ``Decidable.isFalse 2 then
-      return some (if e.isAppOf ``ite then args[4]! else (mkApp args[4]! d.appArg!).headBeta)
-    return none
+    let (p, inst) := (args[1]!, args[2]!)
+    if p.hasFVar || p.hasMVar then return none
+    let dec := mkApp2 (mkConst ``Decidable.decide) p inst
+    let b ← withAtLeastTransparency .default (whnf dec)
+    let (branch, proof) ← if b.isConstOf ``Bool.true then pure (args[3]!, ``of_decide_eq_true)
+      else if b.isConstOf ``Bool.false then pure (args[4]!, ``of_decide_eq_false)
+      else return none
+    if e.isAppOf ``ite then return some branch
+    return some (mkApp branch (mkApp3 (mkConst proof) p inst (← mkEqRefl b))).headBeta
   if (← isMatcherApp e) then
     match ← reduceMatcher? e with
     | .reduced e' => return some e'
     | _ => return none
   return none
+
+/-- The position of the first field among the arguments of `e` when it is a constructor with all its arguments. -/
+def fieldsOfConstructor? (e : Lean.Expr) : MetaM (Option Nat) := do
+  let .const n _ := e.getAppFn | return none
+  let some (.ctorInfo c) := (← getEnv).find? n | return none
+  return if e.getAppNumArgs == c.numParams + c.numFields then some c.numParams else none
 
 /-- **Read `e`** for the launches of the declaration `root` at the scalar `R` (see the module documentation). -/
 partial def collect (root : Name) (pos : Nat × Nat) (e : Lean.Expr) : CollectM Unit := do
@@ -114,85 +127,129 @@ partial def collect (root : Name) (pos : Nat × Nat) (e : Lean.Expr) : CollectM 
   modify fun s => { s with seen := s.seen.insert e s.met, met := before || s.met }
 where
   /-- `collect` of a term that was not read before. -/
-  collectNew (e : Lean.Expr) : CollectM Unit := do match e with
+  collectNew (e : Lean.Expr) : CollectM Unit := do
+    if let some e' ← step? e then return ← collect root pos e'
+    match e with
     | .lam n t b bi => withLocalDecl n bi t fun x => collect root pos (b.instantiate1 x)
-    | .letE _ _ v b _ => collect root pos (b.instantiate1 v)
-    | .mdata _ b | .proj _ _ b => collect root pos b
+    | .proj _ _ b => collect root pos b
     | .const .. | .app .. => do
-      let f := e.getAppFn
-      if f.isLambda then return ← collect root pos e.headBeta
-      if ← matchOnLaunch e then return
-      if let some e' ← reduceHead? e then return ← collect root pos e'
       let args := e.getAppArgs
-      let .const n us := f | do
-        collect root pos f
+      let .const n _ := e.getAppFn | do
+        collect root pos e.getAppFn
         for a in args do visit a
-      let env ← getEnv
       if JitUnfold.launchFields.contains n && pos.2 < args.size then
-        modify fun s => { s with launches := s.launches.push ⟨args[pos.1]!, args[pos.2]!⟩, met := true }
+        let l : Launch := ⟨args[pos.1]!, args[pos.2]!, ← getLCtx, ← getLocalInstances⟩
+        modify fun s => { s with launches := s.launches.push l, met := true }
         for a in args.eraseIdx! pos.2 do visit a
         return
-      -- a field of a structure that is made here, or the method of an instance (`KernelElem.run`)
+      let env ← getEnv
       if let some info := env.getProjectionFnInfo? n then
-        if h : info.numParams < args.size then
-          unless info.fromClass && !JitUnfold.isUnfolded env n do
-            -- no definition is unfolded below the projection: `(ops.launchNewPre …).1` would become the body of the instance
-            let e' ← withReducibleAndInstances do
-              match ← unfoldDefinition? e with
-              | some e' => withConfig (fun c => { c with proj := .yes }) (whnfCore e')
-              | none => return e
-            unless e' == e || e'.getAppFn.isProj do return ← collect root pos e'
-          if info.fromClass then
-            -- a method that is not looked through, of an instance that launches
-            if let .const i _ := args[info.numParams].getAppFn then
-              unless ← isPlainMethod e do call root i args[info.numParams].getAppArgs
-      if JitUnfold.isUnfolded env n || (root != n && root.isPrefixOf n) then
-        if ← pure (JitUnfold.isUnfolded env n) <||> pure (JitUnfold.coverage env n).isSome then
-          unless env.isProjectionFn n do
-            JitUnfold.checkReadable n
-            let some v := ((env.find? n).bind (·.value?)) | throwError "`{.ofConstName n}` has no definition"
-            let ci ← getConstInfo n
-            return ← collect root pos ((v.instantiateLevelParams ci.levelParams us).beta args)
-      else call root n args
+        if h : info.fromClass ∧ info.numParams < args.size then
+          -- a method that is not looked through, of an instance that launches
+          if let .const i _ := args[info.numParams].getAppFn then
+            unless ← isPlainMethod e do call root i args[info.numParams].getAppArgs
+      unless isInside env n do call root n args
       for a in args do visit a
     | _ => return
-  /-- **A `match` with discriminants that launch**, `let (a, b, ()) := k.runAll …; …`: these discriminants are read, and the `match`
-  goes on with a variable in the place of each. So it is reduced where the others decide it (`match d, k.run … with` at a listed
-  `d`: the alternatives that are not taken are not read), or by the projections of a tuple, and read with all its
-  alternatives where nothing decides it. The launch itself is not reduced: that would unfold it to a field of `KernelOps`
-  that is no call which is recognised. Whether it was such a `match`. -/
-  matchOnLaunch (e : Lean.Expr) : CollectM Bool := do
-    let some m ← matchMatcherApp? e (alsoCasesOn := true) | return false
+  /-- The constant `n` is looked through, or is local to `root`. -/
+  isInside (env : Environment) (n : Name) : Bool := JitUnfold.isUnfolded env n || (root != n && root.isPrefixOf n)
+  /-- **One step at the head of `e`**: `e` without a binder of a value, a `match` or an `if` that is decided, a field of a
+  structure that is made here, the method of an instance (`KernelElem.run`), the definition of a constant that is
+  looked through. `none` when there is none, also at a launch, which is never unfolded. -/
+  step? (e : Lean.Expr) : CollectM (Option Lean.Expr) := do
+    match e with
+    | .letE _ _ v b _ => return some (b.instantiate1 v)
+    | .mdata _ b => return some b
+    | .const .. | .app .. => do
+      let f := e.getAppFn
+      if f.isLambda then return some e.headBeta
+      if let some e' ← stepMatch? e then return some e'
+      if let some e' ← reduceHead? e then return some e'
+      let args := e.getAppArgs
+      let .const n us := f | return none
+      let env ← getEnv
+      if JitUnfold.launchFields.contains n && pos.2 < args.size then return none
+      if let some info := env.getProjectionFnInfo? n then
+        if info.numParams < args.size && !(info.fromClass && !JitUnfold.isUnfolded env n) then
+          -- no definition is unfolded below the projection: `(ops.launchNewPre …).1` would become the body of the instance
+          let e' ← unfoldMethod e
+          unless e' == e || e'.getAppFn.isProj do return some e'
+      if isInside env n && (JitUnfold.isUnfolded env n || (JitUnfold.coverage env n).isSome) && !env.isProjectionFn n then
+        JitUnfold.checkReadable n
+        let some v := ((env.find? n).bind (·.value?)) | throwError "`{.ofConstName n}` has no definition"
+        let ci ← getConstInfo n
+        return some ((v.instantiateLevelParams ci.levelParams us).beta args)
+      return none
+    | _ => return none
+  /-- **A `match` with discriminants that launch**, `let (a, b, ()) := k.runAll …; …` or `match d, k.run … with`, reduced where what is
+  known beside the launches decides it. These discriminants are read, and brought to constructors as far as they go
+  (`expose`). What still launches in them is hidden in variables while the `match` is reduced, since the reduction would unfold a
+  launch to a field of `KernelOps` that is no call which is recognised; then it is put back, so no variable is left in the
+  result. `none` for every other `match`, and for one that is not decided, of which all alternatives are read. -/
+  stepMatch? (e : Lean.Expr) : CollectM (Option Lean.Expr) := do
+    let some m ← matchMatcherApp? e | return none
+    unless ← m.discrs.anyM launches do return none
+    let discrs ← m.discrs.mapM fun d => do if ← launches d then expose d else return d
+    let hidden := (← discrs.mapM parts).flatten.toList.eraseDups.toArray
+    let decls : Array (Name × (Array Lean.Expr → CollectM Lean.Expr)) := hidden.map fun t => (`x, fun _ => inferType t)
+    withLocalDeclsD decls fun xs => do
+      -- all at once: one of them may be an operand of another
+      let discrs := discrs.map (·.replace fun s => (hidden.idxOf? s).map (xs[·]!))
+      return (← reduceHead? { m with discrs }.toExpr).map (·.replaceFVars xs hidden)
+  /-- Read the argument `a`; whether it launches. -/
+  launches (a : Lean.Expr) : CollectM Bool := do
     let before := (← get).met
-    let mut launching := #[]
-    for d in m.discrs do
-      modify fun s => { s with met := false }
-      visit d
-      launching := launching.push (← get).met
-    let some i₀ := launching.idxOf? true | do
-      modify fun s => { s with met := before }
-      return false
-    modify fun s => { s with met := true }
-    let rec go (i : Nat) (ds : Array Lean.Expr) : CollectM Unit := do
-      if h : i < ds.size then
-        if launching[i]! then
-          withLocalDeclD `x (← inferType ds[i]) fun x => go (i + 1) (ds.set i x)
-        else go (i + 1) ds
-      else
-        if let some e' ← reduceHead? { m with discrs := ds }.toExpr then return ← collect root pos e'
-        for a in m.alts ++ m.remaining do visit a
-    go i₀ m.discrs
-    return true
+    modify fun s => { s with met := false }
+    visit a
+    modifyGet fun s => (s.met, { s with met := before || s.met })
+  /-- **The value of the term `e`, which launches, as far as it is known**: the steps of `step?` at its head, and in the fields of the
+  constructor that they lead to. A launch is left as it is. -/
+  expose (e : Lean.Expr) : CollectM Lean.Expr := do
+    if let some e' ← step? e then return ← again e'
+    if let some k ← fieldsOfConstructor? e then
+      let mut args := e.getAppArgs
+      for i in [k:args.size] do
+        if ← launches args[i]! then args := args.set! i (← expose args[i]!)
+      return mkAppN e.getAppFn args
+    -- a field of a structure
+    let field (s : Lean.Expr) (i : Nat) (rest : Array Lean.Expr) : CollectM (Option Lean.Expr) := do
+      let s' ← if ← launches s then expose s else pure s
+      let some k ← fieldsOfConstructor? s' | return none
+      return some ((s'.getAppArgs[k + i]!).beta rest)
+    if let .proj _ i s := e.getAppFn then
+      if let some e' ← field s i e.getAppArgs then return ← again e'
+    if let .const n _ := e.getAppFn then
+      let env ← getEnv
+      if JitUnfold.launchFields.contains n || (JitUnfold.coverage env n).isSome || (← isMatcherApp e) then return e
+      if let some info := env.getProjectionFnInfo? n then
+        let args := e.getAppArgs
+        if h : info.numParams < args.size then
+          if !info.fromClass then
+            if let some e' ← field args[info.numParams] info.i (args.extract (info.numParams + 1) args.size) then return ← again e'
+          else if ← isPlainMethod e then return ← again (← unfoldMethod e)
+      else if let some e' ← withReducible (unfoldDefinition? e) then return ← again e'
+    return e
+  /-- `expose` after a step to `e`, which need not launch any more. -/
+  again (e : Lean.Expr) : CollectM Lean.Expr := do if ← launches e then expose e else return e
+  /-- The parts of a term from `expose` that launch, below its constructors. -/
+  parts (e : Lean.Expr) : CollectM (Array Lean.Expr) := do
+    unless ← launches e do return #[]
+    let some k ← fieldsOfConstructor? e | return #[e]
+    let args := e.getAppArgs
+    return (← (args.extract k args.size).mapM parts).flatten
   /-- An argument: types, instances and proofs launch nothing. -/
   visit (a : Lean.Expr) : CollectM Unit := do
     unless a.isApp || a.isLambda || a.isLet || a.isConst || a.isMData || a.isProj do return
     let ty ← inferType a
     unless ty.isSort || (← isProp ty) || (← isClass? ty).isSome do collect root pos a
+  /-- The method or field `e` with its instance or structure unfolded, as far as instances go; `e` itself, or a projection, when that is
+  no value. -/
+  unfoldMethod (e : Lean.Expr) : MetaM Lean.Expr := withReducibleAndInstances do
+    let some e' ← unfoldDefinition? e | return e
+    withConfig (fun c => { c with proj := .yes }) (whnfCore e')
   /-- The method `e` of an instance has, in that instance, a value that mentions no launch (`KernelElem.bufSize`). -/
   isPlainMethod (e : Lean.Expr) : CollectM Bool := do
-    let e' ← withReducibleAndInstances do
-      let some e' ← unfoldDefinition? e | return e
-      withConfig (fun c => { c with proj := .yes }) (whnfCore e')
+    let e' ← unfoldMethod e
     if e' == e || e'.getAppFn.isProj then return false
     let env ← getEnv
     return e'.getUsedConstants.all fun n => !JitUnfold.launchFields.contains n && (JitUnfold.coverage env n).isNone
@@ -349,7 +406,7 @@ def kernelsOf (n : Name) (R : Option Lean.Expr) (vals : List (Name × Lean.Expr)
     let ((), found) ← (collect n (← launchPositions) e'.headBeta).run {}
     let mut out := #[]
     for l in found.launches do
-      for k in ← closeKernel n params skip holes l.kernel do
+      for k in ← withLCtx l.lctx l.insts <| closeKernel n params skip holes l.kernel do
         -- the launches of one kernel, on several paths or with other arguments, are one entry
         unless out.contains (some l.scalar, k) do out := out.push (some l.scalar, k)
     return (out, found.calls)
