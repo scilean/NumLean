@@ -295,7 +295,10 @@ storage that someone else holds is copied first. -/
 @[extern "numlean_jit_finish"] unsafe def finish {β γ : Type} (_ctx : @& ByteArray) (_ins : β) (outs : γ)
     (_shared : @& List Nat) (_team : USize) : γ := outs
 
-/-- An array of `n` bytes without contents. -/
+/-- An array of `n` bytes without contents. From 16 MB on its contents start at an offset modulo 64 KB that cycles over
+32 values, so that the output of a launch does not share the offset modulo 2 MB of its input on huge pages (`jit_alloc_bytes` in
+`c/numlean_jit.c`). Trusted: that Lean's runtime frees such a block, which mimalloc allocates aligned, as it frees any
+other large array (`mi_free`). -/
 @[extern "numlean_jit_new_bytes"] unsafe opaque newBytes (n : USize) : ByteArray
 
 /-- The context of a launch without code: the verdict `0`. -/

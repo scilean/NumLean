@@ -516,8 +516,49 @@ LEAN_EXPORT lean_obj_res numlean_jit_prepare(size_t entry, size_t words, b_lean_
   return ctx;
 }
 
-/* `Host.Jit.newBytes (n : USize) : ByteArray`: `n` bytes without contents. */
-LEAN_EXPORT lean_obj_res numlean_jit_new_bytes(size_t n) { return lean_alloc_sarray(1, n, n); }
+/* **The storage of an output of a launch**: `n` bytes without contents, a `ByteArray` as `lean_alloc_sarray(1, n, n)`
+   makes it. From `JIT_STAGGER_MIN` bytes on, where mimalloc places the block on transparent huge pages, the data
+   start at an offset modulo 64 KB that cycles over 32 values, 2048 + 256 j bytes. So two such outputs made one after
+   the other never share their offset modulo 64 KB, nor (hence) modulo 2 MB, and neither does one share it with a large
+   block that mimalloc places as it comes, whose data start 24 bytes after a multiple of 64 KB. A stencil whose input
+   and output share that offset loads, on huge pages, about 3x slower (Lanyon's Burgers, `docs/design/kernels.md`,
+   "Outputs on huge pages"); 64 bytes of difference remove the effect. mimalloc (3.4) takes an offset with an alignment
+   of at most 64 KB: above it `mi_malloc_aligned_at` gives `NULL`, so the offset is chosen modulo 64 KB.
+
+   The block is mimalloc's `mi_malloc_aligned_at` (the allocator of Lean's runtime, `LEAN_MIMALLOC`), with the header
+   that `lean_alloc_sarray` writes and `m_cs_sz = 0`, as `lean_alloc_object` leaves it for an object that is not small.
+   Trusted: that Lean's runtime frees it as it frees a large scalar array, by `mi_free` (`lean_free_object`), which
+   frees a block of `mi_malloc_aligned_at` from the pointer it returned (mimalloc's contract). Without mimalloc, or
+   when mimalloc refuses, it is `lean_alloc_sarray`. */
+#define JIT_STAGGER_MIN ((size_t)16 << 20)
+#define JIT_STAGGER_ALIGN ((size_t)64 << 10)
+static atomic_size_t g_stagger;
+
+static lean_object* jit_alloc_bytes(size_t n) {
+#ifdef LEAN_MIMALLOC
+  if (n >= JIT_STAGGER_MIN && n < SIZE_MAX / 2) {
+    size_t j = atomic_fetch_add_explicit(&g_stagger, 1, memory_order_relaxed) % 32;
+    size_t head = sizeof(lean_sarray_object);
+    size_t d = 2048 + 256 * j;
+    /* the block `p` has `p + offset` aligned at 64 KB, so the data `p + head` are at `d` modulo 64 KB */
+    lean_sarray_object* o =
+        (lean_sarray_object*)mi_malloc_aligned_at(head + n, JIT_STAGGER_ALIGN, JIT_STAGGER_ALIGN + head - d);
+    if (o != NULL) {
+      lean_inc_heartbeat();
+      lean_object* h = (lean_object*)o;
+      h->m_cs_sz = 0;
+      lean_set_st_header(h, LeanScalarArray, 1);
+      o->m_size = n;
+      o->m_capacity = n;
+      return h;
+    }
+  }
+#endif
+  return lean_alloc_sarray(1, n, n);
+}
+
+/* `Host.Jit.newBytes (n : USize) : ByteArray`: `n` bytes without contents (`jit_alloc_bytes`). */
+LEAN_EXPORT lean_obj_res numlean_jit_new_bytes(size_t n) { return jit_alloc_bytes(n); }
 
 /* `Host.Jit.ctxWord (ctx : @& ByteArray) (i : USize) : USize`: a word of the head of a context. */
 LEAN_EXPORT size_t numlean_jit_ctx_word(b_lean_obj_arg ctx, size_t i) {
@@ -683,7 +724,7 @@ LEAN_EXPORT lean_obj_res numlean_jit_launch_one(b_lean_obj_arg k, size_t slot, u
   if (!(fl & FLAG_SET) || (fl & FLAG_SMALL) || ((fl & FLAG_PRE) && !proved) || entry == 0 || words > ONE_WORDS || n >> 60)
     return lean_box(0);
   n *= slot == 0 ? 4 : 8;
-  lean_object* o = lean_alloc_sarray(1, n, n);
+  lean_object* o = jit_alloc_bytes(n);
   one_output outs = {{.m_rc = 1, .m_cs_sz = 0, .m_other = 2, .m_tag = 0}, {o, lean_box(0)}};
   uint64_t c[ONE_WORDS];
   uint64_t a[7] = {(size_t)c, (size_t)params, (size_t)ins, (size_t)gdims, (size_t)&outs, 0, (size_t)&numlean_jit_big};
