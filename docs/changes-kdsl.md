@@ -19,7 +19,7 @@ recorded. All of it builds on the kernel launch of `main` (the JIT, `@[jit_preco
 | `codegen-small-loops` | range loops in blocks (no recomputed bounds per row), direct stores into an output that no input shares, bounds of clamped and wrapping neighbours | kernels.md, "The loops of a host launch" | (none) |
 | `kdsl-bounds` | natural subtraction under a guard, residues by a parameter without guards, `Prim.picks`, facts kept past an assignment, independence by groups, outputs of 1 MB and more staggered on huge pages, `Tensor.sumRows` | kernels.md, "Tables, natural subtraction, residues, huge pages" | (additive) |
 | `kdsl-jit` | groups of axes `@[ib < nb, i[d] < e]`; a launch is one call (not inlined); registrations by SHA-256 digest; the `@[jit_precompile]` collector decides matches and conditions on known values, with a time limit per value | kernels.md, "Finding compiled code", "Groups of axes"; `host-jit.md` | `2026-12-kdsl-jit.md` |
-| `kdsl-polish` | corrections of the docs (what was measured, the analysis of four runs, the expression `if%`), two tests that could not fail made to, this summary | — | — |
+| `kdsl-polish` | corrections of the docs (what was measured, the analysis of four runs, the expression `if%`), a test that could not fail made to (Vcgen), a random test that did not reach `2⁶³` made to (ExactFloor), this summary | — | — |
 
 ## Gaps closed, with their tests
 
@@ -88,7 +88,8 @@ The migration notes, in the order of the branch: `2026-12-kdsl-fix.md`, `2026-12
 (codegen-small-loops); the scratch copy then patched the three places, so the exact cause of each was not isolated:
 
 * `Lanyon/Euler/Internal/Impl/StageFns.lean`, `vzip_mul_const`: the `simp` call leaves `c * y[…] = c * y[…]`, which
-  `rfl` closes (the extent of a small tensor is no longer rewritten inside implicit arguments, `2026-12-kdsl-fix.md`).
+  `rfl` closes (probably because the extent of a small tensor is no longer rewritten inside implicit arguments,
+  `2026-12-kdsl-fix.md`; not checked).
   `SmallTensor.Lemmas.ext_nat` is the extensionality that Lanyon's `vec_ext'` stands in for.
 * The `evalAt_*` theorems of `Euler/Internal/Spec/StageKernel.lean`, `StagePositive.lean` and
   `Euler2D/Internal/Spec/StageKernel.lean`: `Env R k.sig.params` no longer matches the unfolded signature in the
