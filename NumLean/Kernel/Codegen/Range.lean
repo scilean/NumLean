@@ -71,9 +71,9 @@ them for both parts. `hk_F` is `lo / hk_B` rounded up (`0` without a division wh
 rounded down (`gd0` without a division when `hi` is the number of groups, as for a launch on one thread); the divisor
 is not `0`, because the whole runs only for `lo < hi`. Every group of the range runs once: the parts
 `lo, …, hk_F hk_B - 1` (`hk_p = 0`) and `hk_L hk_B, …, hi - 1` (`hk_p = 1`), then the blocks, when `hk_F < hk_L`; the
-range itself otherwise (the part `hk_p = 0`, an empty one, and no block). Not in the order of the grid: the groups of a
-launch may run in any order (`Host.Jit.launchWith`), and the blocks after both ends were the faster in the quiet
-rounds on `stage3` (`docs/design/kernels.md`). -/
+range itself otherwise (the part `hk_p = 0`, an empty one, and no block). This is not the order of the grid: the groups
+of a launch may run in any order (`Host.Jit.launchWith`), and the measurements do not tell the two orders apart
+(`docs/design/kernels.md`). -/
 def Codegen.rangeNest (r : Nat) (lo hi : C.Expr) (group : C.Stmt) : C.Stmt :=
   let v (n : String) : C.Expr := .var n .int
   let const (n : String) (e : C.Expr) : C.Stmt := .decl true .priv .int n [] (.expr e)

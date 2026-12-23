@@ -123,21 +123,21 @@ kernel_fn idK {Rt : Nat} (x : real[Rt]) : real[Rt] where
     intro R' _ Rt' _ S Γ c ρ xs d
     rfl
 
-/--
-error: Invalid field `spec_apply`: The environment does not contain `NumLean.KernelLang.KFun.spec_apply`, so it is not possible to project the field `spec_apply` from an expression
-  negK
-of type `KFun [Ty.real] Ty.real`
--/
-#guard_msgs in
-#check negK.spec_apply
+/-- The twin of `idK` whose static binder has another name: it has its `spec_apply`. -/
+kernel_fn idDimK {m : Nat} (x : real[m]) : real[m] where
+  spec := x
+  impl := return x
+  correct := by
+    intro R' _ Rt' _ S Γ c ρ xs d
+    rfl
 
-/--
-error: Invalid field `spec_apply`: The environment does not contain `NumLean.KernelLang.KFun.spec_apply`, so it is not possible to project the field `spec_apply` from an expression
-  idK
-of type `KFun [Ty.vec 3] (Ty.vec 3)`
--/
-#guard_msgs in
-#check (idK (Rt := 3)).spec_apply
+-- the environment is asked: `f.spec_apply` in a term may be read as a field of the type `KFun` of `f`
+run_meta do
+  let env ← Lean.getEnv
+  for f in [``twiceK, ``idDimK] do
+    unless env.contains (f ++ `spec_apply) do throwError "{f}.spec_apply is not declared"
+  for f in [``negK, ``idK] do
+    if env.contains (f ++ `spec_apply) then throwError "{f}.spec_apply is declared"
 
 /-- A per-element kernel with a call: `2 a u[gid]`, as `twiceK(a) * u[gid]`. -/
 @[kernel_body] def scaleK : ElemKernel .real := kernel% (a : real) [u] =>

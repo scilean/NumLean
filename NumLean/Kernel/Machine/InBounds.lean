@@ -239,9 +239,9 @@ structure St where
   the other order: a second run of the analysis, in which the bound of a wrapping neighbour is the one of the first side
   (`Kernel.boundsWhen`). -/
   flip : Bool := false
-  /-- Whether such a bound was taken and its condition asked (`Kernel.boundsWhen` then also runs the analysis with the
-  sides of a selection exchanged and without these bounds, so that a launch that fails one condition keeps the verdict
-  of another run). -/
+  /-- Whether such a bound was taken and its condition asked (`Kernel.boundsWhen` then also runs the analysis without those of
+  `max`, with the sides of a selection exchanged, and without any of these bounds, so that a launch that fails one
+  condition keeps the verdict of another run). -/
   used : Bool := false
 
 /-- The polynomials of a list without the ones that another polynomial of the list is evidently at least. -/

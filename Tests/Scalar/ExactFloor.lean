@@ -286,21 +286,22 @@ def edges32 : List Float32 := [0.0, -0.0, 0.5, -0.5, 1.0, -1.0, 8388607.5, -8388
 #guard edges64.all fun x => Float64.floorInt x == Float64.floorIntModel x
 #guard edges32.all fun x => Float32.floorInt x == Float32.floorIntModel x
 
-/-- `floorInt` and `floorIntModel` on `2 n` bit patterns, half with exponents `1019 … 1082` (around `2⁶³`). -/
+/-- `floorInt` and `floorIntModel` on `2 n` bit patterns, half with exponents `1019 … 1090` (`2⁻⁴` to `2⁶⁷`, so on both sides of
+`2⁶³`). -/
 def floorIntNativeAgrees64 (n : Nat) : Bool := Id.run do
   for i in [0:n] do
     let b := sample i
-    let ex : UInt64 := (1019 : UInt64) + (b >>> (52 : UInt64)) % (64 : UInt64)
+    let ex : UInt64 := (1019 : UInt64) + (b >>> (52 : UInt64)) % (72 : UInt64)
     let b' : UInt64 := (b &&& (0x800FFFFFFFFFFFFF : UInt64)) ||| (ex <<< (52 : UInt64))
     for y in [Float.ofBits b, Float.ofBits b'] do
       unless Float64.floorInt y == Float64.floorIntModel y do return false
   return true
 
-/-- As `floorIntNativeAgrees64` at `Float32`, exponents `123 … 186` (around `2⁶³`). -/
+/-- As `floorIntNativeAgrees64` at `Float32`, exponents `123 … 194` (the same span). -/
 def floorIntNativeAgrees32 (n : Nat) : Bool := Id.run do
   for i in [0:n] do
     let b := (sample i).toUInt32
-    let ex : UInt32 := (123 : UInt32) + (b >>> (23 : UInt32)) % (64 : UInt32)
+    let ex : UInt32 := (123 : UInt32) + (b >>> (23 : UInt32)) % (72 : UInt32)
     let b' : UInt32 := (b &&& (0x807FFFFF : UInt32)) ||| (ex <<< (23 : UInt32))
     for y in [Float32.ofBits b, Float32.ofBits b'] do
       unless Float32.floorInt y == Float32.floorIntModel y do return false

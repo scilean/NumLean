@@ -18,7 +18,8 @@ written by hand: the IR is the same term (`rfl`) and the results agree bit for b
 
 * `degK p`: the statement form, a straight-line formula per degree `p`, and the body form (the last statement, each
   branch ending in `return`);
-* `exprK p`: the expression form;
+* `exprK p`: the expression form; `exprCallK c`, `stmtCallK c`: a call of a kernel function in a branch, which the
+  expression form keeps when the branch is not chosen and the statement form does not;
 * `stagedK d`: a condition on the variable of a staged loop (a `Fin d` in the Lean term);
 * `pickFn`: a kernel function whose implementation ends in `if%`, with its proof;
 * `wgK two`: a work-group program with a `syncgroup` inside one branch.
@@ -113,6 +114,25 @@ def callK : ElemKernel .real := kernel% [u] =>
 
 def callH : ElemKernel .real := kernel% [u] =>
   return u[gid] * u[gid] + 1.0
+
+/-- A call with a load in a branch of the expression form: it is computed before the choice, in both cases. -/
+def exprCallK (c : Bool) : ElemKernel .real := kernel% [u] =>
+  return if% c then pickSq(u[gid + 1]) else 2.0
+
+/-- The same choice as a statement: the call is in its branch. -/
+def stmtCallK (c : Bool) : ElemKernel .real := kernel% [u] =>
+  if% c then
+    return pickSq(u[gid + 1])
+  else
+    return 2.0
+
+def twoH : ElemKernel .real := kernel% [u] =>
+  return 2.0
+
+example : (stmtCallK false).body = twoH.body := rfl
+#guard (stmtCallK false).toKernel.boundsWhen == twoH.toKernel.boundsWhen
+-- the bounds analysis still sees the load of the branch that is not chosen
+#guard (exprCallK false).toKernel.boundsWhen != twoH.toKernel.boundsWhen
 
 def N : Nat := 9
 

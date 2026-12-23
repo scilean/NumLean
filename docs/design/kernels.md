@@ -156,8 +156,8 @@ interpreter. The launch on operands stays inlined (`Tests/Kernel/Host/LaunchCode
   `[lo, hi)`. The blocks `F … L - 1` of the outermost axis that lie inside the range (one block is a product of the
   inner extents) run in plain loops `0 … gd<a>`, with bounds that do not depend on the block; the parts before and after
   (each less than a block, or the whole range when no block lies in it) run in the clamped nest
-  (`rangeNestClamped`), one copy for both ends, then the blocks (not the grid's order: the groups may run in any order; head, blocks,
-  tail measured slower on `stage3` in the one quiet round of the second review, 0.93–1.06 of the base). A whole range, as on one
+  (`rangeNestClamped`), one copy for both ends, then the blocks (not the grid's order: the groups may run in any order; the
+  measurements do not tell this order from head, blocks, tail). A whole range, as on one
   thread, computes `F` and `L` without a division. Before, every row recomputed its first and last index of the inner
   axes, which on an inner axis of 3 cost as much as the body. The C of the group appears twice in each copy without
   bounds tests; the copy with them, the slow path, keeps the clamped nest alone.
@@ -173,27 +173,32 @@ interpreter. The launch on operands stays inlined (`Tests/Kernel/Host/LaunchCode
 * **Bounds of clamped and wrapping neighbours** (`Machine/InBounds.lean`; proofs in `Internal/InBoundsValues.lean`):
   * `upperOfBoth`: the positive parts of a bound of each side when neither bound is evidently the larger;
   * `lowerIf`: a literal lower bound of `min` and `select` under a condition of the launch;
-  * `upperIf`: in a `select`, a bound of one side under the condition that it is at least a literal of the other, or the far end of the axis for a
-    wrapping neighbour.
+  * `upperIf`: in a `select` or a `max`, a bound of one side, where the other side has a literal bound, or the far end of the axis
+    for a wrapping neighbour; under the condition that it is at least *some* bound of the other side (alternatives of one
+    condition).
 
   Lanyon's Euler stage index `select(per == 1, (gid - 2 + 2n) % n, min(max(gid - 2, 0), n - 1))` and Maxwell's flat
   neighbour `ez[i * ny + jn]`, `jn := select(j + 1 < ny, j + 1, 0)` (and `select(0 < j, j - 1, ny - 1 - (ny - 1) w)`)
   now have conditions, so they run without bounds tests. The conditions are pinned in
   `Tests/Kernel/Machine/InBounds.lean`, which also checks 5664 small launches against the brute-force semantics.
 * **A condition of the launch is never the only way in** (`Kernel.boundsWhen`): when the analysis took a bound under a
-  condition (`St.used`), it runs again with the sides of a selection exchanged (`St.flip`) and once without such bounds
-  (`St.cond`), and the conditions of the kernel are those under which one of the runs holds (`orAll`: the conditions
+  condition (`St.used`), it runs three more times: with those of selections only (not of `max`, `St.condMax`), with these and
+  the sides of a selection exchanged (`St.flip`), and without any such bound (`St.cond`). The conditions of the kernel are
+  those under which one of the four runs holds (`orAll`: the conditions
   common to the runs, and the disjunctions of one other condition of each run). So a launch that fails the condition of one run keeps the
-  verdict of another. With the two runs of a selection, the bound of a kernel's one such selection is the maximum of its sides
+  verdict of another; what the bounds of `max` changed, and the few launches that they lose, is in "Tables, natural
+  subtraction, residues, huge pages" below. With the two orders of a selection, the bound of a kernel's one such selection is the maximum of its sides
   (with several, `St.flip` exchanges all of them at once; the mixed combinations are not tried): `x[select(gid < p, gid,
   p - 4)]` with `p = 4` over ten work items of ten scalars runs without bounds tests (one bound would be `groups`, one
   too large). A kernel that takes no such bound is analysed once, with the conditions it had.
 * Measured (`Benchmarks/OfFnKBench.lean`, one thread, the base `142fc09b` against this, alternated three times on an idle
   P-core pair, load 5–8 of 20, minimum of three). The rows split by whether their C changed (`--text`); the rows whose C is the same are
   the control:
-  * `stage3` (inner axis 3): 0.82–0.84 from 1000 rows on (this order: blocks after both ends; a re-measure against
-    head, blocks, tail ran at load 10–22 and could not tell them apart);
-  * `gather X[obs.get i, j]` (inner axis 3): 0.80–0.85;
+  * `stage3` (inner axis 3): **no gain is shown for the code as it is now**. An earlier form of it (no shortcut for a whole
+    range, the blocks also in the copy with bounds tests) measured 0.82–0.84 from 1000 rows on. The present code in five later
+    rounds: 0.82–0.88, but the control (`ofFn`, the same code on both sides) moved as much; divided by it within each
+    run the ratio is 1.00 at 1000, 1e5 and 1e6 rows, and 0.96–1.03 for the order head, blocks, tail;
+  * `gather X[obs.get i, j]` (inner axis 3): 0.80–0.85, of the same earlier form and not divided by the control;
   * `diff14`: 1.01–1.07, the direct stores gain nothing measurable at `R^⟦14⟧`;
   * the other changed rows from 64 elements on: 0.86–1.07;
   * the one-element launches: 1.08–1.22, against 0.84–1.14 for the control rows of one element.
@@ -410,12 +415,16 @@ downstream code: `docs/migrations/2026-12-kdsl-fix.md`):
 What SciLeanAMR's kernels needed (`NUMLEAN_GAPS.md` 29, 35, 37, 47, 63, 104) and what the notation does:
 
 * **`if% c then … else …`**: a choice made when the kernel is built, on a Lean `Prop` `c` (a degree, a flag of the
-  caller): the Lean `ite` of two IR terms, so the IR has one branch only and the proofs `cases`/`decide` on `c`. An
+  caller): the Lean `ite` of two IR terms, on which the proofs `cases`/`decide`. The IR of a statement `if%` has one branch
+  only; that of an expression `if%` too, except for calls of kernel functions (below). An
   expression, a statement (the `else` optional), the last statement of a kernel or of a kernel function (the `else`
   needed), and around steps of a work-group program. There, as a loop of the group, an `if%` that holds a `syncgroup`
   ends the step before it and the step after it, whichever branch is taken: it is not its branch written in its place
-  when the statements around it would share a step. The calls of kernel functions in the branches of an expression
-  `if%` are lowered before it, so both run when it is built (`Tests/Kernel/Notation/StagedIf.lean`).
+  when the statements around it would share a step (`Tests/Kernel/Notation/StagedIf.lean`).
+  **An expression `if%` keeps the calls of kernel functions of both branches**, with their arguments and the loads in them:
+  they are lowered to statements before the choice. `return if% c then f(u[gid + 1]) else 0.0` at a false `c` still loads
+  `u[gid + 1]` and calls `f`, and the bounds analysis sees the load. To leave out a load at a boundary that is an argument
+  of a call, write the statement `if%`, whose branches keep their calls inside.
 * **`x ^ k`** with `k` a numeral, the variable of a staged loop or `↑(n)`: `RUn.npow k`, the power of the model
   (products for `k ≤ 3`, C `pow` above, as `Float64.powNat`), on reals and by component on vectors. **`prodPow(x, k)`**:
   `k` products from `1` at every `k`, the IR `Expr.prodPow`, whose meaning is `KernelLang.prodPow` (`x ^ k` at `ℝ`:
@@ -463,7 +472,10 @@ C at 1 thread) and proved its independence, but not its value: the only route to
   safety of that step is the same `Stmt.StepSafe` that the independence proof needs. The pattern is that of the lane
   programs of `Lib/Reduce.lean` (`Lemmas.lanes_out`, `Lib/ReduceLemmas.lean`), made generic. A `WP` for `Prog` was the alternative:
   it is the general tool, but a `vcgen` over the vector of all work items is what made the hand proof slow; the shape
-  lemma covers the stencils and tilings of the downstream projects, and longer programs compose it.
+  lemma covers programs of the shape *compute, share, use*. One is proved with it, the reduced minmod stage of K5
+  (`stageG`); whether the other stencils and tilings of the downstream projects have the shape was not tried. A
+  longer program does not compose from it: the lemma gives the stores to the outputs, not the shared arrays and private
+  variables after the three steps ("Open").
 * **The independence of a tile program from its keys** (`Kernel.Lemmas.independent_of_tileKeys`): a group `g` that
   stores the `w` scalars of the cells `g (L - 1) + lid` for `lid < L - 1` is independent, given race-free steps. The
   keys come from the same group equation as the value, so the value proof gives the independence in a few lines.
@@ -471,8 +483,10 @@ C at 1 thread) and proved its independence, but not its value: the only route to
   across `m` outputs (`ElemKernel.toKernelSplit`, `ElemKernel.runSplit`, `runSplitInPlace`): the work item `i` stores
   component `c` at position `i` of output `c`. Independence is free as for one output, in place is the check
   `Body.ownLoads` per output buffer, and the value is `evalAt` component by component. Rejected: a tuple type in the
-  IR (a new type everywhere for one launch shape), and three launches (Lanyon's Maxwell, one launch overhead each and
-  the shared reads loaded three times).
+  IR (a new type everywhere for one launch shape), and three launches as Lanyon's Maxwell has them, for the API: one
+  launch has one specification, and one check that it may run in place. It is not chosen for its speed: at `10^6` cells
+  and 1 thread, one launch with three outputs took 0.97× and 1.24× the time of three launches in two runs, 0.87× and
+  1.09× in two others, all on a loaded machine ("Open", K5 leftovers).
 * **A kernel of a family, launched in O(1)**: `Kernel.memo fam a` (already there) keys the memo by the family and
   its argument, so `(Kernel.memo stageG L).runNew …` is the launch of `stageG L` that does not walk the kernel at
   every call (7.8 µs against 132 µs at 256 cells, 17×, at 1 thread and a load below half the cores,
@@ -578,8 +592,11 @@ by `Tests/Kernel/Host/Fallbacks.lean`).
   for a step that stores to a neighbour's entry; nothing reports the shared memory the copies add (`sharedSizes`), which
   a device backend should check against the local memory of a group.
 * **`pairLet?`**: a `let` of a structure other than `Prod` is not split into its fields; it is substituted.
-* **Expression `if%`**: the calls of kernel functions in both branches are lowered before the choice, so both run;
-  hoisting them into each branch (`anfSyn`) is the fix if a caller pays for it.
+* **Expression `if%`**: the calls of kernel functions in both branches, with the loads in their arguments, are lowered before
+  the choice, so both run and both are seen by the bounds analysis. The fix is to lower a branch's calls inside the
+  branch. It is not local to `anfSyn`: the value of the branch needs a temporary, whose type is known only where the
+  scopes are (`elabBody`, `elabPre`, `preScope`), so it is a statement of its own there, as `kcall%` is. Until then the
+  statement `if%` does it.
 * **NumLeanAD on a device**: its device test imports the former `NumLeanKernelOpenCL` and is not ported.
 * **K5 leftovers**:
   * the kernel functions K5 could not write (buffer arguments, several results, the axis as an argument, function

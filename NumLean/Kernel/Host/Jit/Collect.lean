@@ -22,9 +22,14 @@ attribute that compile them with a module (`Host/Jit/Precompile.lean`):
    too, since an input may be the result of another launch, and so is every branch of an `if` or a `match` that the listed
    values do not decide. What is known beside a launch is used (`match (d + 1, k.run …) with`, a step of a method that
    returns its level and its tensor): a number, a `Bool` or an enumeration that a `match`, an `if` or a kernel needs is
-   computed (`valueOf?`), through any function and through several steps. Not computed, so that all branches are read, are a number
-   that needs a recursion deeper than `maxRecDepth` or more than a hundredth of `maxHeartbeats`, a comparison with a number that is not known, one behind an irreducible definition, and an `Option` or another
-   inductive type that a function makes which is not looked through. A call of another declaration that launches (`JitUnfold.coverage`) is reported, with whether its kernels
+   computed (`valueOf?`), through any function and through several steps. Not computed, so that all branches are read, are
+   * a number that needs a recursion deeper than `maxRecDepth` or more than a hundredth of `maxHeartbeats`;
+   * arithmetic and comparisons with a number that is not known, also where the result does not depend on it (`m * 0`, `m - m`,
+     `m ≤ m` for a size `m`);
+   * a number behind an irreducible definition;
+   * an `Option` or another inductive type that a function makes which is not looked through.
+
+   A call of another declaration that launches (`JitUnfold.coverage`) is reported, with whether its kernels
    are compiled at the scalar of the call;
 3. `closeKernel`: the kernel of a launch must be closed now. What it depends on otherwise is named in the message, or is the one
    number computed at run time whose values are listed (`holes`).

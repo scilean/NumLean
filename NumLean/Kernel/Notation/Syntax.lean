@@ -164,7 +164,9 @@ syntax:max "sum% " ident " in " "[" num ":" term "]" ", " kexpr:66 : kexpr
 syntax:max "vec% " ident " in " "[" num ":" term "]" " => " kexpr : kexpr
 syntax:max "mat% " ident " in " "[" num ":" term "]" ", " ident " in " "[" num ":" term "]" " => " kexpr : kexpr
 /-- A staged conditional expression: `if% c then a else b` is `a` or `b`, chosen when the kernel is built; `c` is a Lean
-term of type `Bool` or a decidable `Prop` (the variable of a staged loop is a `Fin d` there). -/
+term of type `Bool` or a decidable `Prop` (the variable of a staged loop is a `Fin d` there). The calls of kernel
+functions in both branches, with the loads in their arguments, are computed before the choice and stay in the kernel;
+the statement `if%` keeps those of the chosen branch only. -/
 syntax:max (name := kexprIfStaged) "if% " term " then " kexpr " else " kexpr : kexpr
 syntax:max "!" kexpr:max : kexpr
 syntax:75 "-" kexpr:75 : kexpr
