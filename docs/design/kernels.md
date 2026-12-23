@@ -203,6 +203,8 @@ interpreter. The launch on operands stays inlined (`Tests/Kernel/Host/LaunchCode
   * the other changed rows from 64 elements on: 0.86–1.07;
   * the one-element launches: 1.08–1.22, against 0.84–1.14 for the control rows of one element.
 
+  The rows after `stage3` are of the same earlier form and were not measured again on the present code.
+
   `Benchmarks/EulerStageBenchmark.lean`, 64² and 512², at load 8–22, so indicative: K5's Euler and Heun stages take 0.70–0.92 of their base time; the short forms
   take 0.51–0.61. The base launched four of them with bounds tests (the periodic neighbour); now none.
 
@@ -486,7 +488,7 @@ C at 1 thread) and proved its independence, but not its value: the only route to
   IR (a new type everywhere for one launch shape), and three launches as Lanyon's Maxwell has them, for the API: one
   launch has one specification, and one check that it may run in place. It is not chosen for its speed: at `10^6` cells
   and 1 thread, one launch with three outputs took 0.97× and 1.24× the time of three launches in two runs, 0.87× and
-  1.09× in two others, all on a loaded machine ("Open", K5 leftovers).
+  1.09× in another, all on a loaded machine ("Open", K5 leftovers).
 * **A kernel of a family, launched in O(1)**: `Kernel.memo fam a` (already there) keys the memo by the family and
   its argument, so `(Kernel.memo stageG L).runNew …` is the launch of `stageG L` that does not walk the kernel at
   every call (7.8 µs against 132 µs at 256 cells, 17×, at 1 thread and a load below half the cores,
