@@ -10,6 +10,7 @@ public import NumLean.Kernel.Host.Precompiled
 public import NumLean.Kernel.Ops.Gemv
 public import NumLean.Kernel.Ops.Ger
 public import NumLean.Kernel.Ops.ReduceDense
+public import NumLean.Kernel.Ops.ReduceBlocks
 public import NumLean.Kernel.Ring.TensorRingOps
 
 /-!
@@ -25,7 +26,7 @@ method the two sides of the host:
 
 | method | `Host.tensorRingOpsSpec` | `Host.tensorRingOps t` |
 |---|---|---|
-| `tensorSum`, `tensorDot` | `Ops.sumByChunksDense`, `Ops.dotByChunksDense`, entry `0` | the same |
+| `tensorSum`, `tensorDot` | `Ops.sumByBlocksDense`, `Ops.dotByBlocksDense` (threaded blocks of a row-major layout from `2^18` entries, else `Ops.sumByChunksDense`, `Ops.dotByChunksDense`), entry `0` | the same |
 | `tensorAxpy`, `tensorAxpySelf`, `tensorScal`, `tensorMul` | `Ops.axpy`, `axpySelf`, `scal`, `mul` | the same |
 | `tensorGemvNew`, `tensorGemv` | `Ops.gemvNewByChunks`, `Ops.gemvByChunks` | the same |
 | `tensorGer` | `Ops.gerByEntry` | `Ops.gerByRows` (the same tensor: `Ops.Lemmas.gerByEntry_eq_gerByRows`) |
@@ -62,13 +63,13 @@ set_option linter.numlean.jitSites false in
 /-- **The specification of the tensor algebra of the host**: every method an operation of `Kernel/Ops/`, a launch
 through `KernelOps`. The updates and `tensorGer` are those of `tensorRingOpsByLanes` (`Ops.axpy`, `axpySelf`,
 `scal`, `mul`, `gerByEntry`); `tensorSum`, `tensorDot`, `tensorGemv` and `tensorGemvNew` are the reductions in
-the order of the host (`Ops.sumByChunksDense`, `dotByChunksDense`, `gemvByChunks`, `gemvNewByChunks`); the matrix
+the order of the host (`Ops.sumByBlocksDense`, `dotByBlocksDense`, `gemvByChunks`, `gemvNewByChunks`); the matrix
 product is the plain one (`Ops.gemm`, `Ops.gemmNew`). What `Host.tensorRingOps` is equal to
 (`Host.Lemmas.tensorRingOps_eq`). Not an instance. -/
 @[instance_reducible] def tensorRingOpsSpec [KernelOps R] : TensorRingOps Rs R :=
   { tensorRingOpsByLanes with
-    tensorSum := fun xs xmap => (KernelLang.Ops.sumByChunksDense xs xmap)[(0 : Fin 1)]
-    tensorDot := fun xs xmap ys ymap => (KernelLang.Ops.dotByChunksDense xs xmap ys ymap)[(0 : Fin 1)]
+    tensorSum := fun xs xmap => (KernelLang.Ops.sumByBlocksDense xs xmap)[(0 : Fin 1)]
+    tensorDot := fun xs xmap ys ymap => (KernelLang.Ops.dotByBlocksDense xs xmap ys ymap)[(0 : Fin 1)]
     tensorGemv := fun _ alpha beta A amap x xmap y ymap hymap =>
       KernelLang.Ops.gemvByChunks alpha beta A amap x xmap y ymap hymap
     tensorGemvNew := fun _ alpha A amap x xmap => KernelLang.Ops.gemvNewByChunks alpha A amap x xmap
@@ -79,11 +80,11 @@ product is the plain one (`Ops.gemm`, `Ops.gemmNew`). What `Host.tensorRingOps` 
 /-- **The tensor algebra of a real scalar on the host**: every method an operation of `Kernel/Ops/` (the table of the module
 docstring), the matrix product by the tiles `t`. Not an instance. -/
 @[instance_reducible, inline, jit_unfold] def tensorRingOps [KernelOps R] (t : Ops.GemmTune) : TensorRingOps Rs R :=
-  { tensorSum := fun xs xmap => (KernelLang.Ops.sumByChunksDense xs xmap)[(0 : Fin 1)]
+  { tensorSum := fun xs xmap => (KernelLang.Ops.sumByBlocksDense xs xmap)[(0 : Fin 1)]
     tensorAxpy := fun a xs xmap ys ymap hymap => KernelLang.Ops.axpy a xs xmap ys ymap hymap
     tensorAxpySelf := fun a data srcMap dstMap hdst h => KernelLang.Ops.axpySelf a data srcMap dstMap hdst h
     tensorScal := fun a xs xmap hxmap => KernelLang.Ops.scal a xs xmap hxmap
-    tensorDot := fun xs xmap ys ymap => (KernelLang.Ops.dotByChunksDense xs xmap ys ymap)[(0 : Fin 1)]
+    tensorDot := fun xs xmap ys ymap => (KernelLang.Ops.dotByBlocksDense xs xmap ys ymap)[(0 : Fin 1)]
     tensorMul := fun xs xmap ys ymap hymap => KernelLang.Ops.mul xs xmap ys ymap hymap
     tensorGemv := fun _ alpha beta A amap x xmap y ymap hymap =>
       KernelLang.Ops.gemvByChunks alpha beta A amap x xmap y ymap hymap

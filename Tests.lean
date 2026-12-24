@@ -360,6 +360,8 @@ public import Tests.Sparse.BlockProductKernelsRun
 public import Tests.Sparse.DiagonalRun
 public import Tests.Sparse.SymmetryRun
 public import Tests.Sparse.SubmatrixRun
+public import Tests.Kernel.Scan
+public import Tests.Tensor.Counts
 
 @[expose] public section
 
@@ -478,7 +480,9 @@ def groups : List (String × IO Unit) := [
   ("KernelLang.Host.SemanticsStop.run", NumLean.Tests.KernelLang.Host.SemanticsStop.run),
   ("KernelLang.Host.Floor.run", NumLean.Tests.KernelLang.Host.Floor.run),
   ("KernelLang.Host.Fallbacks.run", NumLean.Tests.KernelLang.Host.Fallbacks.run),
-  ("KernelLang.Host.OutputOffsets.run", unsafe NumLean.Tests.KernelLang.Host.OutputOffsets.run)]
+  ("KernelLang.Host.OutputOffsets.run", unsafe NumLean.Tests.KernelLang.Host.OutputOffsets.run),
+  ("Scan.run", NumLean.Tests.KernelLang.Scan.run),
+  ("Counts.run", NumLean.Tests.Counts.run)]
 
 /-- **The groups that run the reference semantics on purpose** (a launch without compiled code, which stops a
 program unless `NUMLEAN_ALLOW_SEMANTICS=1`, `NumLean/Kernel/Run/Semantics.lean`): each runs in a child process with
@@ -526,6 +530,10 @@ def main : IO UInt32 := do
   -- a child of the group without the JIT (`Tests/Kernel/Host/JitOff.lean`)
   if let some c ← IO.getEnv "NUMLEAN_TEST_JITOFF_CHILD" then
     NumLean.Tests.KernelLang.Host.JitOff.child c
+    return 0
+  -- a child of the thread test of the prefix sums (`Tests/Kernel/Scan.lean`)
+  if let some c ← IO.getEnv "NUMLEAN_TEST_SCAN_CHILD" then
+    NumLean.Tests.KernelLang.Scan.child c
     return 0
   if let some g ← IO.getEnv "NUMLEAN_TEST_GROUP" then
     match groups.lookup g with

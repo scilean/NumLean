@@ -8,6 +8,7 @@ public import NumLean.Index.FinHTuple
 public import NumLean.Index.FinHTupleLemmas
 public import NumLean.Index.FinHTuple.Map
 public import NumLean.Index.FinHTuple.MapLemmas
+public import NumLean.Index.FinHTuple.Permute
 public import NumLean.Index.HTuple
 public import NumLean.Index.HTuple.Algebra
 public import NumLean.Index.HTuple.AlgebraLemmas
@@ -29,6 +30,7 @@ public import NumLean.Index.IndexTypeLemmas
 public import NumLean.Index.Internal.Descriptor
 public import NumLean.Index.Internal.FlatPosition
 public import NumLean.Index.Internal.LayoutInjective
+public import NumLean.Index.Internal.LayoutPermute
 public import NumLean.Index.Internal.LayoutRange
 public import NumLean.Index.Internal.Pretty
 public import NumLean.Index.Internal.RowMajor
@@ -60,7 +62,8 @@ How tensor entries are addressed. The theorems about the index types are in the 
   maps (`Map`), operations and algebra (`Algebra`), orders (`Order`), the refinement of profiles
   (`Refines`) and ranges (`Range`).
 * `FinHTuple.lean`: bounded tuples; `FinHTuple/Map.lean`: bounded affine maps between tuples and
-  their constructors.
+  their constructors; `FinHTuple/Permute.lean`: the associators, with which (and the swap, `pair`, `comp`) every
+  permutation of the axes is a layout and a bijection by its parts.
 * `Idx.lean`: integer indices `Idx lo hi` with bounds, and their equivalence with `Fin n`;
   `Idx/Machine.lean`: machine-integer indices `Idx64 lo hi` and `Idx32 lo hi` (one structure `IdxOf`);
   `Idx/Instances.lean`: their index-type instances.

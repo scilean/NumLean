@@ -8,6 +8,7 @@ public import NumLean.Kernel.Codegen
 public import NumLean.Kernel.Complex
 public import NumLean.Kernel.Host
 public import NumLean.Kernel.IR
+public import NumLean.Kernel.Internal.Scan
 public import NumLean.Kernel.Lib
 public import NumLean.Kernel.Machine
 public import NumLean.Kernel.Map
@@ -31,6 +32,8 @@ public import NumLean.Kernel.Ops
 public import NumLean.Kernel.Relation
 public import NumLean.Kernel.Ring
 public import NumLean.Kernel.Run
+public import NumLean.Kernel.Scan
+public import NumLean.Kernel.ScanLemmas
 public import NumLean.Kernel.Softmax
 public import NumLean.Kernel.SoftmaxLemmas
 public import NumLean.Kernel.TuningFiles
@@ -86,6 +89,8 @@ On the side:
   the tactic `compile_ofFn` translates from the body of a lambda.
 * `Kernel/Map.lean`, `Kernel/Map/`: `Tensor.map`, `zipWith`, `mapSum`, `mapMax`, the launches of a kernel that `compile_map`
   translates from a function of entries; `Kernel/Softmax.lean`: `maxEntry`, `logSumExp`, `softmax`, written with them.
+* `Kernel/Scan.lean`: `Tensor.scan`, the prefix sums over the axes a layout selects, by `ofFnK` launches over blocks of
+  `4` (`docs/design/scan.md`); its law over `ℝ` in `Kernel/ScanLemmas.lean`.
 * `Kernel/Relation/`: index maps given with their transpose (`Rel`) and as expressions (`AccessPattern`), for
   the reverse mode of NumLeanAD.
 * `Kernel/TuningFiles.lean`: how the tuning table of a backend is chosen when the library is built.

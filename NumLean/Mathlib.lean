@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import NumLean.Mathlib.AdjointSpace
+public import NumLean.Mathlib.Algebra.BigOperators.Blocks
 public import NumLean.Mathlib.Algebra.Star.StarIf
 public import NumLean.Mathlib.Analysis.Backward
 public import NumLean.Mathlib.Analysis.Complex.ListSum

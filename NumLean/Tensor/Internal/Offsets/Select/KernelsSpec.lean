@@ -67,7 +67,7 @@ def selectSegmentFillStep (sx : Store κ) (ranks : Buffer UInt64) (ni : USize) (
 /-- The pointer pass appends one entry per counter to the first pointer. -/
 theorem size_selectPointers (counts : Buffer UInt64) (m : USize) (hm : m.toNat ≤ counts.size) (cap : Nat) :
     size (selectPointers μ counts m hm cap) = m.toNat + 1 := by
-  have := congrArg List.length (toList_prefixLoop (μ := μ) counts m hm 0
+  have := congrArg List.length (toList_prefixLoop (μ := μ) (κ := UInt64) counts m hm 0
     (push (emptyWithCapacity (ι := μ) cap) (ofNatUSize 0 0)) (by rw [size_push, size_emptyWithCapacity]; rfl))
   simp only [length_toList, List.length_append, List.length_map, List.length_range, size_push,
     size_emptyWithCapacity] at this
