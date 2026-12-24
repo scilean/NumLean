@@ -234,7 +234,7 @@ def poly (elems : Nat → M String) (ts : List (Mono × Nat)) : M String := do
     s ← add s t
   return s
 
-/-- A condition (`Kernel.condsHold`). -/
+/-- A condition (`InBounds.Cond.holds`). -/
 def cond (elems : Nat → M String) : InBounds.Cond → M String
   | .any alts => do
     let xs ← alts.mapM fun s => do return s!"{← poly elems s.neg.terms} <= {← poly elems s.pos.terms}"
@@ -251,7 +251,14 @@ def elems (widths : List Nat) (up : Bool) (j : Nat) : M String :=
   | some 1 => return s!"hk_o{j}"
   | some w => word (if up then s!"(hk_o{j} + {w - 1}) / {w}" else s!"hk_o{j} / {w}")
 
-/-- **The test** (see the module documentation): `hk_res` is the verdict. -/
+/-- The statements of `x` for the inside of a block of C: the names they make are not used after it. -/
+def inBlock (x : M Unit) : M Unit := do
+  let names := (← get).names
+  x
+  modify fun c => { c with names := names }
+
+/-- **The test** (see the module documentation): `hk_res` is the verdict. The lists of conditions are tried one after the
+other until one holds (`Kernel.condsHold`); what only a later list reads is computed when the ones before it failed. -/
 def test (pl : Plan) : M Unit := do
   match pl.bound with
   | none => say "hk_res = 0;\n"
@@ -261,9 +268,17 @@ def test (pl : Plan) : M Unit := do
     say s!"hk_ok &= !hk_ov && (uint64_t){b} >> 63 == 0;\n"
     match pl.conds with
     | none => say "hk_res = hk_ok;\n"
-    | some cs =>
-      let cs ← cs.mapM (cond (elems pl.owidths false))
-      say s!"hk_res = !hk_ok ? 0 : ({" && ".intercalate ("!hk_ov" :: cs)}) ? 2 : 1;\n"
+    | some [] => say "hk_res = hk_ok;\n"
+    | some (cs :: alts) =>
+      -- a number read for a later list may itself fail the test (`hk_ok`)
+      let holds (cs : List InBounds.Cond) : M Unit := do
+        let xs ← cs.mapM (cond (elems pl.owidths false))
+        say s!"hk_res = !hk_ok ? 0 : ({" && ".intercalate ("!hk_ov" :: xs)}) ? 2 : 1;\n"
+      holds cs
+      for cs in alts do
+        say "if (hk_res == 1) {\n"
+        inBlock (holds cs)
+        say "}\n"
 
 /-- About how many operations the launch is (`Kernel.work`), as an expression of C of type `double`. The numbers of the launch are
 those that the test read. -/

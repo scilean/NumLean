@@ -111,8 +111,9 @@ def showCond : Cond → String
   | .param j => s!"p{j} ≥ 0"
   | .elems b => s!"elems{b} ≥ 0"
 
-/-- The conditions of a kernel as text. -/
-def conds (k : Kernel) (lz : Bool := false) : Option (List String) := (k.boundsWhen lz).map (·.map showCond)
+/-- The conditions of a kernel as text, the lists of which one must hold with `or all of` between them. -/
+def conds (k : Kernel) (lz : Bool := false) : Option (List String) :=
+  (k.boundsWhen lz).map fun alts => ["or all of"].intercalate (alts.map (·.map showCond))
 
 /-! ### The conditions found -/
 

@@ -236,7 +236,7 @@ def parts (reps : Nat) (nm : String) (k : Kernel) : IO Unit := do
   let txt := Host.Jit.textOf body entry t
   IO.println s!"parts of the first launch of {nm}"
   part reps "Kernel.bound" k (·.bound) fun b => (b.map (·.terms.length)).getD 0
-  part reps "Kernel.boundsWhen" k (·.boundsWhen true) fun b => (b.map (·.length)).getD 0
+  part reps "Kernel.boundsWhen" k (·.boundsWhen true) fun b => (b.map (·.flatten.length)).getD 0
   part reps "the body" k (Host.bodyText · .f64 .i64) (·.length)
   part reps "the entry, plan given" k (Host.Jit.entryPiece · pl .f64 Host.Jit.bodyName) (·.length)
   part reps "the text from its pieces" k (fun k => Host.Jit.textOf body (entry ++ toString k.groupSize) t) (·.length)

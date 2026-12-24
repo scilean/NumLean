@@ -183,9 +183,12 @@ interpreter. The launch on operands stays inlined (`Tests/Kernel/Host/LaunchCode
   `Tests/Kernel/Machine/InBounds.lean`, which also checks 5664 small launches against the brute-force semantics.
 * **A condition of the launch is never the only way in** (`Kernel.boundsWhen`): when the analysis took a bound under a
   condition (`St.used`), it runs three more times: with those of selections only (not of `max`, `St.condMax`), with these and
-  the sides of a selection exchanged (`St.flip`), and without any such bound (`St.cond`). The conditions of the kernel are
-  those under which one of the four runs holds (`orAll`: the conditions
-  common to the runs, and the disjunctions of one other condition of each run). So a launch that fails the condition of one run keeps the
+  the sides of a selection exchanged (`St.flip`), and without any such bound (`St.cond`). The conditions of
+  the kernel are kept as alternatives, a list for each run (`Option (List (List Cond))`): the launch is in bounds when all the
+  conditions of one list hold (`Kernel.condsHold`). A list that evidently implies another one is dropped
+  (`InBounds.weakest`; no launch is lost by it, `InBounds.Lemmas.weakest_holds_iff`). The lists were first joined into one
+  conjunction, which has a disjunction for each choice of one condition from every list: see "The conditions as
+  alternatives" below. So a launch that fails the condition of one run keeps the
   verdict of another; what the bounds of `max` changed, and the few launches that they lose, is in "Tables, natural
   subtraction, residues, huge pages" below. With the two orders of a selection, the bound of a kernel's one such selection is the maximum of its sides
   (with several, `St.flip` exchanges all of them at once; the mixed combinations are not tried): `x[select(gid < p, gid,
@@ -245,7 +248,7 @@ What Lanyon and SciLeanAMR met in table-driven and stencil kernels, and what the
 * **Residues by a parameter** (`Kernel.positiveParams`, `Cfg.posParam`, `Codegen/Lower.lean`): `%` and `/` keep their
   guards for `0` and `-1` (`b == 0 ? a : (b == -1 ? 0 : a % b)`), and clang does not move a division out of a branch: in a
   scalar inner loop the `idiv` of `(i + (n - 1)) % n` ran once per entry. A parameter that the conditions of the bounds
-  make at least `1` (a residue by `n` asks `n ≥ 1`, and `n ≥ 0` is asked of every parameter that bounds an index) is
+  make at least `1`, in every one of their lists (a residue by `n` asks `n ≥ 1`, and `n ≥ 0` is asked of every parameter that bounds an index) is
   divided with C's operators in the host copy without tests, which runs only under those conditions (the entry tests
   them before it sets `all_in`; that they imply it is `Kernel.Lemmas.one_le_of_mem_positiveParams`; that the entry in C
   tests them is listed in the trusted part of `Codegen/Lower.lean`). The bounds analysis is slower than the

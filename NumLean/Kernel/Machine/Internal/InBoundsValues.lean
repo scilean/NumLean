@@ -23,7 +23,8 @@ The domain of the soundness proof of `Kernel.boundsWhen` (`Machine/InBounds.lean
   in the launch; `Lemmas.need_good`, `Lemmas.ask_good`: what a good state after asking says;
 * `Lemmas.ibin_sound`: the bounds of a binary operation hold of its value, when the state after it is good (from
   `Lemmas.ibinCore_sound`, the operation on all the bounds, and `Lemmas.holds_trim`);
-* `Lemmas.prune_sound`: the conditions that `prune` keeps imply all of them;
+* `Lemmas.prune_sound`: the conditions that `prune` keeps imply all of them; `Lemmas.weakest_holds_iff`: one of the lists
+  of conditions that `weakest` keeps holds exactly when one of all does;
 * `InBounds.IKey.eval`, `InBounds.FactsOK`: the value of a key and the facts that hold in an environment
   (`Lemmas.key?_eval`, `factsOK_cmpFacts`, `holds_tighten`, `factsOK_shift`);
 * `InBounds.EnvOK`: the bounds of the variables hold of the values of the environment (`AbsEnv.EnvOK` for
@@ -1185,46 +1186,69 @@ theorem Lemmas.prune_sound (cs : List Cond) (h : ∀ c ∈ prune cs, c.holds ν 
   have := Lemmas.pruneFwd_sound ν pos epos (pruneFwd cs).reverse (fun c hc => h c (by simpa [prune] using hc))
   exact this c (by simpa using hc)
 
-/-- The condition `Cond.or c d` holds only when `c` or `d` holds. -/
-theorem Lemmas.or_holds {c d : Cond} (h : (c.or d).holds ν pos epos = true) :
-    c.holds ν pos epos = true ∨ d.holds ν pos epos = true := by
-  cases c <;> cases d
-  case any.any cs ds =>
-    simp only [Cond.or, Cond.holds, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
-    obtain ⟨p, hp, hl, h0⟩ := h
-    rcases List.mem_append.mp (Lemmas.mem_of_mem_maxima hp) with hp | hp
-    · exact Or.inl ⟨p, hp, hl, h0⟩
-    · exact Or.inr ⟨p, hp, hl, h0⟩
-  all_goals exact Or.inl h
+/-- Where all of `cs` hold, so do the conditions `ds` that they imply evidently (`allImplied`). -/
+theorem Lemmas.holds_of_allImplied {cs ds : List Cond} (h : allImplied ds cs = true)
+    (hcs : ∀ c ∈ cs, c.holds ν pos epos = true) : ∀ d ∈ ds, d.holds ν pos epos = true := by
+  intro d hd
+  obtain ⟨c, hc, hdc⟩ := List.any_eq_true.mp (List.all_eq_true.mp h d hd)
+  exact Lemmas.holds_of_impliedBy ν pos epos hdc (hcs c hc)
 
-/-- **The conditions of `orConds cs ds` hold only when all of `cs` hold or all of `ds` hold.** -/
-theorem Lemmas.orConds_sound {cs ds : List Cond} (h : ∀ c ∈ orConds cs ds, c.holds ν pos epos = true) :
-    (∀ c ∈ cs, c.holds ν pos epos = true) ∨ (∀ c ∈ ds, c.holds ν pos epos = true) := by
-  by_contra hn
-  simp only [not_or, not_forall] at hn
-  obtain ⟨⟨a, ha, hna⟩, ⟨b, hb, hnb⟩⟩ := hn
-  by_cases hads : a ∈ ds
-  · exact hna (h a (List.mem_append_left _ (List.mem_filter.mpr ⟨ha, by simpa using hads⟩)))
-  by_cases hbcs : b ∈ cs
-  · exact hnb (h b (List.mem_append_left _ (List.mem_filter.mpr ⟨hbcs, by simpa using hb⟩)))
-  have hab := h (a.or b) (List.mem_append_right _ (List.mem_flatMap.mpr
-    ⟨a, List.mem_filter.mpr ⟨ha, by simpa using hads⟩,
-      List.mem_map.mpr ⟨b, List.mem_filter.mpr ⟨hb, by simpa using hbcs⟩, rfl⟩⟩))
-  rcases Lemmas.or_holds ν pos epos hab with h1 | h1
-  · exact hna h1
-  · exact hnb h1
+/-- The lists that `weakest` keeps are lists it was given. -/
+theorem Lemmas.mem_of_mem_weakest {alts : List (List Cond)} {cs : List Cond} (h : cs ∈ weakest alts) : cs ∈ alts := by
+  have key : ∀ (alts kept : List (List Cond)), cs ∈ alts.foldl (fun kept cs =>
+      if kept.any (allImplied · cs) then kept else kept.filter (fun ds => !allImplied cs ds) ++ [cs]) kept →
+      cs ∈ kept ∨ cs ∈ alts := by
+    intro alts
+    induction alts with
+    | nil => intro kept h; exact Or.inl h
+    | cons a alts ih =>
+      intro kept h
+      rcases ih _ h with h | h
+      · beta_reduce at h
+        split at h
+        · exact Or.inl h
+        · rcases List.mem_append.mp h with h | h
+          · exact Or.inl (List.mem_filter.mp h).1
+          · exact Or.inr (List.mem_cons.mpr (Or.inl (List.mem_singleton.mp h)))
+      · exact Or.inr (List.mem_cons_of_mem _ h)
+  exact (key alts [] h).resolve_left List.not_mem_nil
 
-/-- **The conditions of `orAll L` hold only when all the conditions of one list of `L` hold**, for `L` not empty. -/
-theorem Lemmas.orAll_sound : ∀ {L : List (List Cond)}, L ≠ [] → (∀ c ∈ orAll L, c.holds ν pos epos = true) →
-    ∃ cs ∈ L, ∀ c ∈ cs, c.holds ν pos epos = true
-  | [], hne, _ => absurd rfl hne
-  | [cs], _, h => ⟨cs, List.mem_singleton_self _, h⟩
-  | cs :: d :: rest, _, h => by
-    have h' : ∀ c ∈ orConds cs (orAll (d :: rest)), c.holds ν pos epos = true := h
-    rcases Lemmas.orConds_sound ν pos epos h' with h1 | h1
-    · exact ⟨cs, List.mem_cons_self .., h1⟩
-    · obtain ⟨e, he, he'⟩ := Lemmas.orAll_sound (L := d :: rest) (by simp) h1
-      exact ⟨e, List.mem_cons_of_mem _ he, he'⟩
+/-- **One of the lists that `weakest` keeps holds exactly when one of all does**: no launch is lost. -/
+theorem Lemmas.weakest_holds_iff (alts : List (List Cond)) :
+    (∃ cs ∈ weakest alts, ∀ c ∈ cs, c.holds ν pos epos = true) ↔ ∃ cs ∈ alts, ∀ c ∈ cs, c.holds ν pos epos = true := by
+  refine ⟨fun ⟨cs, h, hh⟩ => ⟨cs, Lemmas.mem_of_mem_weakest h, hh⟩, fun ⟨cs, h, hh⟩ => ?_⟩
+  have key : ∀ (alts kept : List (List Cond)),
+      ((∃ cs ∈ kept, ∀ c ∈ cs, c.holds ν pos epos = true) ∨ ∃ cs ∈ alts, ∀ c ∈ cs, c.holds ν pos epos = true) →
+      ∃ cs ∈ alts.foldl (fun kept cs =>
+        if kept.any (allImplied · cs) then kept else kept.filter (fun ds => !allImplied cs ds) ++ [cs]) kept,
+        ∀ c ∈ cs, c.holds ν pos epos = true := by
+    intro alts
+    induction alts with
+    | nil => intro kept h; exact h.resolve_right (by simp)
+    | cons a alts ih =>
+      intro kept h
+      -- the list `a` holds: a kept list does after its step
+      have ha : (∀ c ∈ a, c.holds ν pos epos = true) → ∃ cs ∈ (if kept.any (allImplied · a) then kept else
+          kept.filter (fun ds => !allImplied a ds) ++ [a]), ∀ c ∈ cs, c.holds ν pos epos = true := by
+        intro ha
+        split
+        · rename_i hk
+          obtain ⟨ds, hds, hi⟩ := List.any_eq_true.mp hk
+          exact ⟨ds, hds, Lemmas.holds_of_allImplied ν pos epos hi ha⟩
+        · exact ⟨a, by simp, ha⟩
+      refine ih _ ?_
+      rcases h with ⟨ds, hds, hh⟩ | ⟨ds, hds, hh⟩
+      · by_cases hi : allImplied a ds = true
+        · exact Or.inl (ha (Lemmas.holds_of_allImplied ν pos epos hi hh))
+        · refine Or.inl ⟨ds, ?_, hh⟩
+          beta_reduce
+          split
+          · exact hds
+          · exact List.mem_append_left _ (List.mem_filter.mpr ⟨hds, by simpa using hi⟩)
+      · rcases List.mem_cons.mp hds with rfl | hds
+        · exact Or.inl (ha hh)
+        · exact Or.inr ⟨ds, hds, hh⟩
+  exact key alts [] (Or.inr ⟨cs, h, hh⟩)
 
 /-! ### Keys and facts -/
 
