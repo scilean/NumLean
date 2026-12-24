@@ -204,6 +204,11 @@ interpreter. The launch on operands stays inlined (`Tests/Kernel/Host/LaunchCode
   (`Tests/Kernel/Host/HaloFill/Registered.lean`). `hostStepBench` against the parent, one thread, six rounds in
   alternating order, the least time of a step: `burgers 100` 3.52 against 3.55 µs, `euler 100` 3.31 against 3.30,
   `maxwell 1024` 7.66 against 7.62, `axpb 1` 145 against 134 ns (the runs of each side spread over 134–236 ns).
+  A launch that no list accepts evaluates all of them and runs with bounds tests; every launch of `fill` and `fill2` is one
+  (`hostKernelLaunchBench tested`, a later launch at `Float64`, the least of three runs): `fill` 0.64 µs over 1 cell, 1.5 µs over
+  100, 169 µs over 10⁵; `fill2` 1.6 µs over 1 × 1, 19 µs over 32 × 32, 252 µs over 300 × 300. With one conjunction (one run, more
+  load) `fill` took 1.5, 4.1 and 510 µs after a first launch of 282 s (now 0.10 to 0.15 s), and the first launch of `fill2` did not
+  end in 300 s.
 * Measured (`Benchmarks/OfFnKBench.lean`, one thread, the base `142fc09b` against this, alternated three times on an idle
   P-core pair, load 5–8 of 20, minimum of three). The rows split by whether their C changed (`--text`); the rows whose C is the same are
   the control:
