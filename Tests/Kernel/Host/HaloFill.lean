@@ -27,7 +27,8 @@ The four runs of the bounds analysis find different conditions for the halo fill
     selection (`InBounds.IKey`). So they run with bounds tests, and the entry in C says so;
   * **the entry in C tries every list**: on launches of the periodic neighbour `prev` (`Tests/Kernel/Machine/Neighbours.lean`,
     four lists of conditions), its verdict is that of `Host.verdict`; the first list that holds is the first, the second or
-    the third for some launch (the fourth holds only where one of these does).
+    the third for some launch (the fourth holds only where one of these does). On numbers beyond `2^31`, `2^63` and `2^64`
+    (`prev` and `next2`, `checkBig`) it is that verdict or a safer one.
 -/
 
 -- the checks below are functions of `Unit`, not constants: a constant is computed when the test program starts
@@ -39,7 +40,7 @@ namespace NumLean.Tests.KernelLang.Host.HaloFill
 
 open NumLean NumLean.Tensor NumLean.KernelLang
 open NumLean.Tests.KernelLang.Host.JitCore (vecF vecF32 same)
-open NumLean.Tests.KernelLang.MachineNeighbours (prev)
+open NumLean.Tests.KernelLang.MachineNeighbours (prev next2)
 
 /-- The number of conditions of each alternative of a kernel. -/
 def sizes (k : Kernel) : Option (List Nat) := (k.boundsWhen true).map (·.map List.length)
@@ -135,6 +136,39 @@ def checkPrev : IO (List (List Bool × Nat)) := do
       throw <| IO.userError s!"prev: the list {i} of its conditions is the first that holds for no launch: {seen}"
   return seen
 
+/-- Integers up to and beyond `2^31`, `2^63` and `2^64`, of either sign. -/
+def bigInts : List Int :=
+  [0, 1, 2, 3, 2 ^ 20, 2 ^ 31 - 1, 2 ^ 31, 2 ^ 40, 2 ^ 62, 2 ^ 63 - 1, 2 ^ 63, 2 ^ 64 - 1, 2 ^ 64, 2 ^ 70, -1, -(2 ^ 31),
+    -(2 ^ 63)]
+
+/-- **The entry of a kernel with several lists of conditions on great numbers**: `k` with the parameters of `launches` over the
+grids `0`, `1`, `3`, `2^31`, `2^40`, `2^63`, `2^64` and `2^31 × 2^40`, with a buffer of 3 and of 8 scalars and an output of 3. The
+entry is `Host.verdict` or safer (`JitCore.agree`), and equal to it when every number is at most `2^40`. Returns how often each
+pair (entry, `Host.verdict`) occurred, and how many launches with a number from `2^31` on the entry accepted by a list after the
+first. -/
+def checkBig (what : String) (k : Kernel) (hb : k.sig.bufs = [.real]) (launches : List (List Int × Env Float k.sig.params)) :
+    IO (JitCore.Seen × Nat) := do
+  let c := Host.Jit.Prepared.ofKernel k what
+  let alts := (k.boundsWhen true).getD []
+  let mut seen : JitCore.Seen := {}
+  let mut later := 0
+  for (ints, params) in launches do
+    for g in ([[0], [1], [3], [2 ^ 31], [2 ^ 40], [2 ^ 63], [2 ^ 64], [2 ^ 31, 2 ^ 40]] : List (List Nat)) do
+      for sx in [3, 8] do
+        let x : Float^[sx] := vecF 1
+        let ins : Ins Float k.sig.bufs := hb ▸ ((AnyBuf.ofTensor x, ()) : Ins Float [.real])
+        let v := JitCore.verdicts c hostScalar64 params ins g (ms := [3]) ((Tensor.replicate 0 : Float^[3]), ()) false
+        let name := s!"{what} {ints} over {g}, {sx} scalars"
+        seen ← JitCore.agree name seen [v]
+        let great := (g.map Int.ofNat ++ ints).foldl (fun m a => max m a.natAbs) 0
+        if great ≤ 2 ^ 40 && g.length == 1 && v.1 != v.2 then
+          throw <| IO.userError s!"{name}: the entry gives {v.1}, Host.verdict {v.2}"
+        if great ≥ 2 ^ 31 && v.1 == 2 then
+          let first := (alts.take 1).any fun cs =>
+            k.condsHold [cs] params (Ins.views _ ins) g [3] (Ins.emags _ ins) (Ins.enonneg _ ins)
+          unless first do later := later + 1
+  return (seen, later)
+
 /-- **The group** (see the module documentation). -/
 def run : IO Unit := do
   let t0 ← IO.monoMsNow
@@ -149,6 +183,12 @@ def run : IO Unit := do
   checkFill2 4 3
   let t3 ← IO.monoMsNow
   IO.println s!"periodic neighbour: the lists of conditions that hold, and how often: {← checkPrev}"
+  let (seen, _) ← checkBig "prev" prev.toKernel rfl (bigInts.map fun n => ([n], (n, ())))
+  IO.println s!"periodic neighbour on great numbers: (entry, Host.verdict) and how often: {seen.toList}"
+  let (seen, later) ← checkBig "next2" next2.toKernel rfl
+    (bigInts.flatMap fun a => bigInts.map fun b => ([a, b], (a, b, ())))
+  IO.println s!"second neighbour on great numbers: (entry, Host.verdict) and how often: {seen.toList}; accepted by a later list: {later}"
+  if later == 0 then throw <| IO.userError "next2: no launch with a great number is accepted by a later list"
   IO.println s!"halo fill: the conditions {t1 - t0} ms, the launches {t2 - t1} ms, those of the plane fill {t3 - t2} ms"
 
 end NumLean.Tests.KernelLang.Host.HaloFill

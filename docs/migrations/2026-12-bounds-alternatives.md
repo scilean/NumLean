@@ -2,7 +2,7 @@
 
 `Kernel.boundsWhen` runs the bounds analysis up to four times and used to join the conditions of the runs into one
 conjunction, which could have tens of thousands of conditions. It now returns the list of each run; a launch is in bounds
-when all the conditions of one list hold (`docs/design/kernels.md`, "The conditions as alternatives").
+when all the conditions of one list hold (`docs/design/kernels.md`, "Alternatives, not one conjunction").
 
 | Before | Now |
 |---|---|

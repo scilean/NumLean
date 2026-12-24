@@ -267,8 +267,7 @@ def test (pl : Plan) : M Unit := do
     if let some r := pl.grid then say s!"hk_ok &= hk_gn <= {r};\n"
     say s!"hk_ok &= !hk_ov && (uint64_t){b} >> 63 == 0;\n"
     match pl.conds with
-    | none => say "hk_res = hk_ok;\n"
-    | some [] => say "hk_res = hk_ok;\n"
+    | none | some [] => say "hk_res = hk_ok;\n"
     | some (cs :: alts) =>
       -- a number read for a later list may itself fail the test (`hk_ok`)
       let holds (cs : List InBounds.Cond) : M Unit := do

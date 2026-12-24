@@ -93,7 +93,8 @@ of what is trusted shows as a change of that file.
   `JitGeneric.lean` (generic code at both scalars bit for bit; the statements at `ℝ`; the logical definitions free
   of the certificate; the special values), `JitAttacks.lean` (the certificate cannot be made or reused at another
   scalar, storage, precision or instance; every reader refuses a model whose `mul` adds; the unsafe externs; at run time such a model gets the logical value on every path; the
-  attribute's errors; the linter), `JitOff.lean` (no compiler: the loop, not the interpreter).
+  attribute's errors; the linter), `JitOff.lean` (no compiler: the loop, not the interpreter), `HaloFill.lean` (the entry of a
+  kernel with several lists of conditions against `Host.verdict`, on small numbers and beyond `2^31`, `2^63` and `2^64`).
 
 ## The pool of threads of the compiled kernels
 

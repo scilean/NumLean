@@ -7,6 +7,7 @@ module
 public import Benchmarks.Kernel.Host.Common
 public import Benchmarks.Kernel.Host.KernelLaunchBench.Kernels
 public import Benchmarks.Kernel.Host.KernelLaunchBench.Registered
+public import Tests.Kernel.Host.HaloFill.Kernel
 
 /-!
 # The launch of `KernelOps` at the host: its fixed cost, its bodies, its first launch
@@ -23,6 +24,8 @@ Not a test: `lake build hostKernelLaunchBench && taskset -c CPU .lake/build/bin/
 * `large`: `bz` and `value` on many points by the launch of the host, to be run with several `NUMLEAN_THREADS` and no
   `taskset` (a launch chooses its team);
 * `first`: the first and the second launch of each kernel in the process, and what the first one computes;
+* `tested`: launches that no list of conditions accepts, which evaluate every list and run with bounds tests: the halo fills
+  of `Tests/Kernel/Host/HaloFill/Kernel.lean`, on one axis (95 conditions) and on two (170), the first launch and a later one;
 * `check`, run with `NUMLEAN_JIT=off`: the registered entries serve launches that the interpreter would refuse.
 -/
 
@@ -267,6 +270,35 @@ def first (reps : Nat) : IO Unit := do
   parts reps "upd" (updN .axpy 1).toKernel
   parts reps "value" (pointValue.built 2)
 
+/-! ### Launches that no list of conditions accepts -/
+
+open NumLean.Tests.KernelLang.Host in
+/-- The launches of the halo fill of an axis (`plane := false`) or of a plane, periodic: the first one, a later one, and a hash of
+the bits. -/
+def testedRows (reps : Nat) (plane : Bool) : IO Unit := do
+  let row {J : Type} {nJ : Nat} [IndexType J nJ] (nm : String) (f : Float → Tensor (Float^⟦3⟧) J) : IO Unit := do
+    let t0 ← IO.monoNanosNow
+    let y ← IO.lazyPure fun _ => f 0.5
+    let t1 ← IO.monoNanosNow
+    let hash := (Array.finRange nJ).foldl (init := (1469598103934665603 : UInt64)) fun h j =>
+      (List.finRange 3).foldl (init := h) fun h k => (h ^^^ y[IndexType.fromFin (I := J) j][k].toBits) * 1099511628211
+    -- the state is a number computed from the result, so that every launch runs
+    let (t, _, _) ← timeCall reps 0.5 fun a =>
+      let y := f a
+      if h : 0 < nJ then y[IndexType.fromFin (I := J) ⟨0, h⟩][(0 : Fin 3)] else a
+    IO.println s!"{nm}: first {showNs (t1 - t0).toFloat}, later {showNs t}, bits {hash}"
+    (← IO.getStdout).flush
+  if plane then
+    let g : Float^[2, 2, 3] := (Host.mk id 12 5 : Float^[12]).reindex rfl
+    for (n, m) in [(1, 1), (32, 32), (300, 300)] do
+      let u : Float^[n, m, 3] := (Host.mk id (n * (m * 3)) 9 : Float^[n * (m * 3)]).reindex rfl
+      row s!"fill2 {n} x {m}" fun a => HaloFill.fill2At64 (if a == a then 3 else 0) 3 3 3 g u
+  else
+    let g : Float^[1, 2, 3] := (Host.mk id 6 5 : Float^[6]).reindex rfl
+    for n in [1, 100, 100000] do
+      let u : Float^[n, 3] := (Host.mk id (n * 3) 9 : Float^[n * 3]).reindex rfl
+      row s!"fill {n}" fun a => HaloFill.fill64 (if a == a then 3 else 0) 3 g u
+
 /-- **The registered entries serve the launches** (`hostKernelLaunchBench check`, run with `NUMLEAN_JIT=off`): launches
 so large that the interpreter would stop the program, with the bits of other compiled code or of a loop, and no kernel
 that the JIT compiled or loaded. Fails (exit code `1`) otherwise. -/
@@ -311,6 +343,10 @@ def main (args : List String) : IO Unit := do
     return
   if args.head? == some "first" then
     first reps
+    return
+  if args.head? == some "tested" then
+    testedRows reps false
+    testedRows reps true
     return
   if args.head? == some "check" then
     check
