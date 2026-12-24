@@ -18,6 +18,7 @@ A kernel written with `kernel%` is one term. `derive_steps k` gives every step o
 
 A proof about `k` then rewrites with `k.body_eq` and proves a lemma per step, stated about `k.stepI …`: every
 step is a constant with a name instead of a subterm of one large term, and each lemma is elaborated on its own.
+`simp only [k.stepI]` unfolds a step, also in the module of `derive_steps`.
 -/
 
 public meta section
@@ -43,6 +44,8 @@ partial def nameSteps (kernel : Name) (lvls : List Name) (params : Array Lean.Ex
     let decl : Declaration := .defnDecl { name := name, levelParams := lvls, type := type, value := value,
                                           hints := .regular 0, safety := .safe }
     withExporting (addDecl decl)
+    -- so that `simp [k.stepI]` builds its equation lemmas in this module too
+    enableRealizationsForConst name
     return mkAppN fn (args.pop.push (mkAppN (mkConst name (lvls.map Level.param)) params))
   else if e.isAppOf ``Prog.seq then
     let a ← nameSteps kernel lvls params args[args.size - 2]!

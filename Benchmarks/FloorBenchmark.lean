@@ -349,11 +349,9 @@ def runDist (label : String) (xs : FloatArray) (runs order : Nat) : IO Unit := d
     (fun t => pure (gf (sumFloat Float.floor n get) t))
     (fun t => pure (gf (sumFloorG n get) t))
   -- informational: the exact integer floor and the clamped cell index against the `Int`-returning floor
-  -- `floorInt` is model code (about 2 µs per element), so this row uses `n / 100` elements
-  let nInfo := n / 100
-  timePair s!"info floorInt  (vs old floor, n/100)" nInfo runs order
-    (fun t => pure (gi (sumIntOld oldFloor nInfo get) t))
-    (fun t => pure (gi (sumFloorIntG nInfo get) t))
+  timePair "info floorInt  (vs old floor)" n runs order
+    (fun t => pure (gi (sumIntOld oldFloor n get) t))
+    (fun t => pure (gi (sumFloorIntG n get) t))
   timePair "info cellIndex (vs old floor)" n runs order
     (fun t => pure (gi (sumIntOld oldFloor n get) t))
     (fun t => pure (gf (sumCellIndexG n get).toFloat t))

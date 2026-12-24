@@ -41,6 +41,7 @@ public import Tests.SmallTensor.Axioms
 public import Tests.SmallTensor.FmmMigration
 public import Tests.SmallTensor.Set
 public import Tests.SmallTensor.SimpNF
+public import Tests.SmallTensor.RowsGeneric
 public import Tests.SmallTensor.Sum
 public import Tests.Scalar.ComplexFunctions
 public import Tests.Tensor.ComplexTensorMapEval
@@ -102,16 +103,37 @@ public import Tests.Tensor.NestedTensorElaboration
 public import Tests.Scalar.InverseTrig
 public import Tests.Kernel.OfFn.Compile
 public import Tests.Kernel.OfFn.Pow
+public import Tests.Kernel.OfFn.PairLet
 public import Tests.Kernel.OfFn.ScalarCapture
+public import Tests.Kernel.OfFn.FrontEnd
 public import Tests.Kernel.IR.Examples
 public import Tests.Kernel.IR.PublicImports
 public import Tests.Kernel.IR.SubstAt
 public import Tests.Kernel.IR.SubstAtOf
+public import Tests.Kernel.IR.KProc
 public import Tests.Kernel.IR.Vcgen
+public import Tests.Kernel.IR.VcgenEuler
+public import Tests.Kernel.IR.VcgenEulerFns
+public import Tests.Kernel.Notation.AxisGroups
+public import Tests.Kernel.Notation.Delab
 public import Tests.Kernel.Notation.EditorInfo
 public import Tests.Kernel.Notation.Errors
+public import Tests.Kernel.Notation.EulerStage
+public import Tests.Kernel.Notation.FnArgNames
+public import Tests.Kernel.Notation.Fragments
+public import Tests.Kernel.Notation.LeanBuiltIR
+public import Tests.Kernel.Notation.ModelSpecs
+public import Tests.Kernel.Notation.Procs
 public import Tests.Kernel.Notation.Programs
+public import Tests.Kernel.Notation.StagedCalls
+public import Tests.Kernel.Notation.StagedIf
+public import Tests.Kernel.Notation.Powers
+public import Tests.Kernel.Notation.PosShapes
+public import Tests.Kernel.Notation.StagedShadow
+public import Tests.Kernel.Notation.VecLocals
+public import Tests.Kernel.Notation.StaticFns
 public import Tests.Kernel.Notation.Tokens
+public import Tests.Kernel.Notation.VecTerms
 public import Tests.Kernel.Notation.WorkgroupCalls
 public import Tests.Kernel.Util
 public import Tests.Kernel.IR.Vectors
@@ -124,8 +146,12 @@ public import Tests.Kernel.Run.PDE
 public import Tests.Kernel.Run.PDETheorems
 public import Tests.Kernel.Run.WorkGroups
 public import Tests.Kernel.Run.ElemInPlace
+public import Tests.Kernel.Run.InPlaceAxes
 public import Tests.Kernel.Run.InPlace
+public import Tests.Kernel.Run.LaunchLemmas
 public import Tests.Kernel.Run.MultiOut
+public import Tests.Kernel.Run.GroupStage
+public import Tests.Kernel.Run.ElemSplit
 public import Tests.Kernel.Run.Fresh
 public import Tests.Kernel.Run.Built
 public import Tests.Kernel.Run.StoreArr
@@ -158,6 +184,7 @@ public import Tests.Kernel.Ops.ReduceRank
 public import Tests.Kernel.Machine.Bound
 public import Tests.Kernel.Machine.InBounds
 public import Tests.Kernel.Machine.InBoundsOps
+public import Tests.Kernel.Machine.Neighbours
 public import Tests.Kernel.Machine.IntRange
 public import Tests.Kernel.Machine.Util
 public import Tests.Kernel.Codegen.Floor
@@ -175,6 +202,7 @@ public import Tests.Kernel.Host.Par
 public import Tests.Kernel.Host.Util
 public import Tests.Kernel.Host.Kernels
 public import Tests.Kernel.Host.Launch
+public import Tests.Kernel.Host.LaunchCode
 public import Tests.Kernel.Host.OpsRun
 public import Tests.Kernel.Host.Errors
 public import Tests.Kernel.Host.Forged
@@ -182,6 +210,7 @@ public import Tests.Kernel.Host.MapCompile
 public import Tests.Kernel.OfFn.MapChain
 public import Tests.Kernel.Host.ComplexMapCompile
 public import Tests.Kernel.Host.Concurrent
+public import Tests.Kernel.Host.Digest
 public import Tests.Kernel.Host.JitCore
 public import Tests.Kernel.Host.JitGeneric
 public import Tests.Kernel.Host.JitLayout
@@ -189,6 +218,7 @@ public import Tests.Kernel.Host.JitOne
 public import Tests.Kernel.Host.JitOperands
 public import Tests.Kernel.Host.JitRegister
 public import Tests.Kernel.Host.JitPrecompile
+public import Tests.Kernel.Host.JitPrecompile.KFunCall
 public import Tests.Kernel.Host.JitOff
 public import Tests.Kernel.Host.JitAttacks
 public import Tests.Kernel.Host.StoreOrder
@@ -200,6 +230,8 @@ public import Tests.Kernel.Host.Copy
 public import Tests.Kernel.Host.GemvMatRun
 public import Tests.Kernel.Host.Tuning
 public import Tests.Kernel.Host.SemanticsStop
+public import Tests.Kernel.Host.Fallbacks
+public import Tests.Kernel.Host.OutputOffsets
 public import Tests.Kernel.Host.Floor
 public import Tests.Kernel.Host.CallerIR
 public import Tests.Kernel.Host.EvalCompiled
@@ -341,6 +373,8 @@ def groups : List (String × IO Unit) := [
   ("ComplexMapCompile.run", NumLean.Tests.ComplexMapCompile.run),
   ("Concurrent.run", NumLean.Tests.Concurrent.run),
   ("Scalar.ElementaryCalls.run", NumLean.Tests.ElementaryCalls.run),
+  ("KernelLang.Host.Digest.run", NumLean.Tests.KernelLang.Host.Digest.run),
+  ("KernelLang.AxisGroups.run", NumLean.Tests.KernelLang.AxisGroups.run),
   ("KernelLang.Host.JitCore.run", NumLean.Tests.KernelLang.Host.JitCore.run),
   ("KernelLang.Host.JitLayout.run", NumLean.Tests.KernelLang.Host.JitLayout.run),
   ("KernelLang.Host.JitOne.run", NumLean.Tests.KernelLang.Host.JitOne.run),
@@ -348,6 +382,16 @@ def groups : List (String × IO Unit) := [
   ("PlatformIR.run", NumLean.Tests.PlatformIR.run),
   ("KernelLang.Host.JitRegister.run", NumLean.Tests.KernelLang.Host.JitRegister.run),
   ("KernelLang.Host.JitPrecompile.run", NumLean.Tests.KernelLang.Host.JitPrecompile.run),
+  ("KernelLang.Host.JitPrecompile.KFunCall.run", NumLean.Tests.KernelLang.Host.JitPrecompile.KFunCall.run),
+  ("KernelLang.NotationProcs.run", NumLean.Tests.KernelLang.NotationProcs.run),
+  ("KernelLang.NotationStaticFns.run", NumLean.Tests.KernelLang.NotationStaticFns.run),
+  ("KernelLang.NotationFragments.run", NumLean.Tests.KernelLang.NotationFragments.run),
+  ("KernelLang.NotationLeanBuiltIR.run", NumLean.Tests.KernelLang.NotationLeanBuiltIR.run),
+  ("KernelLang.EulerStage.run", NumLean.Tests.KernelLang.EulerStage.run),
+  ("KernelLang.NotationModelSpecs.run", NumLean.Tests.KernelLang.NotationModelSpecs.run),
+  ("KernelLang.InPlaceAxes.run", NumLean.Tests.KernelLang.InPlaceAxes.run),
+  ("KernelLang.GroupStage.run", NumLean.Tests.KernelLang.GroupStage.run),
+  ("KernelLang.ElemSplit.run", NumLean.Tests.KernelLang.ElemSplit.run),
   ("KernelLang.Host.JitGeneric.run", NumLean.Tests.KernelLang.Host.JitGeneric.run),
   ("Scalar.HostScalar.run", NumLean.Tests.Scalar.HostScalar.run),
   ("Scalar.ModelKernelOps.run", NumLean.Tests.Scalar.ModelKernelOps.run),
@@ -380,6 +424,8 @@ def groups : List (String × IO Unit) := [
   ("ComplexPow.run", NumLean.Tests.ComplexPow.run),
   ("OfFnPow.run", NumLean.Tests.KernelLang.OfFnPow.run),
   ("OfFnScalarCapture.run", NumLean.Tests.KernelLang.OfFnScalarCapture.run),
+  ("OfFnFrontEnd.run", NumLean.Tests.KernelLang.OfFnFrontEnd.run),
+  ("OfFnFrontEnd.runInPlace", unsafe NumLean.Tests.KernelLang.OfFnFrontEnd.runInPlace),
   ("MachinePrec.run", NumLean.Tests.MachinePrec.run),
   ("ScalarRoundingEval.run", NumLean.Tests.ScalarRoundingEval.run),
   ("Lookup.run", NumLean.Tests.Lookup.run),
@@ -433,6 +479,8 @@ def groups : List (String × IO Unit) := [
   ("KernelLang.Host.Copy.run", NumLean.Tests.KernelLang.Host.Copy.run),
   ("KernelLang.Host.SemanticsStop.run", NumLean.Tests.KernelLang.Host.SemanticsStop.run),
   ("KernelLang.Host.Floor.run", NumLean.Tests.KernelLang.Host.Floor.run),
+  ("KernelLang.Host.Fallbacks.run", NumLean.Tests.KernelLang.Host.Fallbacks.run),
+  ("KernelLang.Host.OutputOffsets.run", unsafe NumLean.Tests.KernelLang.Host.OutputOffsets.run),
   ("Scan.run", NumLean.Tests.KernelLang.Scan.run),
   ("Counts.run", NumLean.Tests.Counts.run)]
 
@@ -474,6 +522,10 @@ def main : IO UInt32 := do
   -- a case of `@[jit_precompile]` (`Tests/Kernel/Host/JitPrecompile.lean`)
   if let some c ← IO.getEnv "NUMLEAN_TEST_JITPRE_CHILD" then
     NumLean.Tests.KernelLang.Host.JitPrecompile.child c
+    return 0
+  -- a case of the reported fall-backs (`Tests/Kernel/Host/Fallbacks.lean`)
+  if let some c ← IO.getEnv "NUMLEAN_TEST_FALLBACK_CHILD" then
+    NumLean.Tests.KernelLang.Host.Fallbacks.child c
     return 0
   -- a child of the group without the JIT (`Tests/Kernel/Host/JitOff.lean`)
   if let some c ← IO.getEnv "NUMLEAN_TEST_JITOFF_CHILD" then

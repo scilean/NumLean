@@ -123,6 +123,40 @@ theorem Lemmas.eval_osize_offLoc {ν ν' : Atom → Nat} (h : OffLoc ν ν') (cx
   · rw [Lemmas.SPoly.eval_const, Lemmas.SPoly.eval_const]
   · rw [Lemmas.SPoly.eval_atom, Lemmas.SPoly.eval_atom, h _ rfl]
 
+omit [ROps R] in
+/-- A key without the locals at the positions `A` has the same value in an environment that has the values of `ρ`
+off `A`. -/
+theorem Lemmas.IKey.eval_frame {Γ : List Ty} {ρ ρ' : Env R Γ} {A : List Nat}
+    (hfr : ∀ j, j ∉ A → ρ'.intAt j = ρ.intAt j) :
+    ∀ k : IKey, (k.vars.all fun i => !A.contains i) = true → k.eval c ρ' = k.eval c ρ
+  | .var i, h => by
+    have hi : i ∉ A := by simpa [IKey.vars] using h
+    exact hfr i hi
+  | .neg a, h => by simp only [IKey.eval, Lemmas.IKey.eval_frame hfr a h]
+  | .bin op a b, h => by
+    simp only [IKey.vars, List.all_append, Bool.and_eq_true] at h
+    simp only [IKey.eval, Lemmas.IKey.eval_frame hfr a h.1, Lemmas.IKey.eval_frame hfr b h.2]
+  | .param _, _ => rfl
+  | .gid, _ => rfl
+  | .lit _, _ => rfl
+  | .gaxis _ _, _ => rfl
+  | .odim _, _ => rfl
+  | .len _, _ => rfl
+  | .dim _ _, _ => rfl
+
+omit [ROps R] in
+/-- **The facts that a statement keeps hold after it** (`keepFacts`): their keys have the same values, and their bounds do
+not mention the locals that changed. -/
+theorem Lemmas.factsOK_keep {Γ : List Ty} {ρ ρ' : Env R Γ} {A : List Nat} {F : Facts} (hloc : LocOK ν Γ ρ)
+    (hfr : ∀ j, j ∉ A → ρ'.intAt j = ρ.intAt j) (hF : FactsOK ν c ρ F) :
+    FactsOK (reloc ν ρ') c ρ' (keepFacts Γ.length A F) := by
+  intro p hp
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
+  obtain ⟨hqF, hqv⟩ := List.mem_filter.mp hq
+  show (q.2.restrict _).Holds _ (q.1.eval c ρ')
+  rw [Lemmas.IKey.eval_frame hfr q.1 hqv]
+  exact Lemmas.holds_restrict (Lemmas.reloc_of_frame hloc A hfr) (hF q hqF)
+
 /-- **Soundness for statements.** The numbers `ν` are those of the work item with the values of its locals
 (`LocOK`), and describe its context whatever these values are. When the state after the statement is good, and
 the facts and the bounds of the variables hold before it and every call of its run satisfies its precondition,
@@ -143,18 +177,19 @@ theorem Lemmas.stmt_sound {Γ : List Ty} (st : Stmt S Γ) :
     show EnvOK (reloc ν ρ) _ ρa ρ
     rw [Lemmas.reloc_eq_self hloc]
     exact hρ
-  | seq a b iha ihb =>
+  | @seq Γ a b iha ihb =>
     intro ν ρa ρ F s ws hc hloc hρ hF g hpc
     simp only [stmtSV] at g ⊢
     have ga := Lemmas.stmt_good_before ν pos epos cx b _ _ _ g
     have ha := iha ν ρa ρ F s ws hc hloc hρ hF ga hpc.1
     have hoff := Lemmas.offLoc_reloc ν (a.eval c ρ)
-    have hFb : FactsOK (reloc ν (a.eval c ρ)) c (a.eval c ρ) (if a.noAssign = true then F else []) := by
+    have hFb : FactsOK (reloc ν (a.eval c ρ)) c (a.eval c ρ)
+        (if a.noAssign = true then F else keepFacts Γ.length a.assigned F) := by
       split
       · rename_i hna
         rw [Stmt.Lemmas.eval_of_noAssign c a hna ρ, Lemmas.reloc_eq_self hloc]
         exact hF
-      · exact Lemmas.factsOK_nil _
+      · exact Lemmas.factsOK_keep ν hloc (fun j hj => Stmt.Lemmas.intAt_eval c a ρ j hj) hF
     have hb := ihb (reloc ν (a.eval c ρ)) _ _ _ _ (ws ++ a.writes c ρ)
       (fun ν' h => hc ν' (Lemmas.OffLoc.trans hoff h)) (Lemmas.locOK_reloc _ _) ha.2.1 hFb
       (Lemmas.good_offLoc pos epos hoff g) hpc.2

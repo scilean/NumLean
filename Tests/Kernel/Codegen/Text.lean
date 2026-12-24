@@ -1742,4 +1742,34 @@ __kernel __attribute__((reqd_work_group_size(2, 1, 1))) void kmain_in(__global c
 #guard_msgs in
 #eval IO.print (deviceText (gemmReg 1 2 1 1 1 2))
 
+/-! ## The copy of the host code for outputs that no input shares
+
+`all_in = 2` (`Codegen.flagOwn`): a third copy when it differs (`Codegen.ownCopy`). `swapPairs` has it: its components load
+what, in place, the others are stored to, so the copy for `all_in = 1` loads them first and this one does not. `axpyK`, of
+scalars, and `rows3`, of scalars on two axes, do not. -/
+
+#guard Codegen.ownCopy NumLean.Tests.KernelLang.Codegen.swapPairs.toKernel []
+#guard Codegen.ownCopy NumLean.Tests.KernelLang.Codegen.rotateTriples.toKernel []
+#guard !Codegen.ownCopy axpyK.toKernel []
+#guard !Codegen.ownCopy NumLean.Tests.KernelLang.Codegen.rows3.toKernel []
+
+/-! ## A residue by a parameter that the conditions make positive
+
+`prevRow` reads `x[(i + (n - 1)) % n, c]`: its bounds ask `n ≥ 0` and `n ≥ 1` (`Kernel.positiveParams`), which the host tests
+before it runs the copy without bounds tests, so that copy prints the residue as C's `%`, which a compiler moves out of
+the inner loop. Its quotient `c / d` keeps the guards for `0` and `-1` in both copies (no condition is about `d`), and so
+does the residue in the copy with tests. -/
+
+/-- The number of times `pat` occurs in `s`. -/
+def occurrences (s pat : String) : Nat := (s.splitOn pat).length - 1
+
+#guard NumLean.Tests.KernelLang.Codegen.prevRow.toKernel.positiveParams == [0]
+#guard NumLean.Tests.KernelLang.Codegen.zooInt.toKernel.positiveParams == []
+-- the guards of the residue (copy with tests) and of the quotient (both copies)
+#guard occurrences (NumLean.Tests.KernelLang.Codegen.prevRow.toKernel.toHostC .f64 .i64) "b_ == -1" == 3
+#guard occurrences (NumLean.Tests.KernelLang.Codegen.prevRow.toKernel.toHostC .f64 .i64) " % q0)" == 1
+#guard occurrences (NumLean.Tests.KernelLang.Codegen.prevRow.toKernel.toHostCRange .f64 .i64) " % q0)" ≥ 1
+-- on a device the guards stay (`Cfg.posParam` is the host's)
+#guard occurrences (deviceText NumLean.Tests.KernelLang.Codegen.prevRow.toKernel) " % q0)" == 0
+
 end NumLean.Tests.KernelLang.Codegen.Text

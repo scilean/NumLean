@@ -95,7 +95,7 @@ x (use) : Hover.buffer Hover.real
 gid (built-in) -> NumLean.KernelLang.Builtin.gid : {R : Type} →
   {Rt : {r : Tensor.Rank} → Tensor.Shape r → Type} → [inst : SmallTensorOps R fun {r} => Rt] → {S : Sig} → Ctx R S → ℤ
 k (use) : Hover.int
-sqrt (built-in) -> NumLean.ROps.sqrt : {R : Type ?u.13} → [self : ROps R] → R → R
+sqrt (built-in) -> NumLean.ROps.sqrt : {R : Type ?u.14} → [self : ROps R] → R → R
 s (use) : Hover.real
 -/
 #guard_msgs in

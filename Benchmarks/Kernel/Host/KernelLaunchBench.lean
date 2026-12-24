@@ -17,7 +17,7 @@ Not a test: `lake build hostKernelLaunchBench && taskset -c CPU .lake/build/bin/
 * `launch` (the default): the launches of `KernelLaunchBench/Kernels.lean` at `n = 1, 1000, 10^6`. On one core:
   `ofFnK`, `ofFnK generic`,
   a `Tensor.ofFnK`, concrete, and generic, both with `@[jit_precompile Float64]`; `host`, the launch by the
-  `KernelOps` of the host; `algebra`, the update by `Host.tensorRingOps64`; `memo`, the same of a kernel that `Kernel.memo` gives. Every row of a kernel has the bits of the
+  `KernelOps` of the host; `launch inlined`, `axes given` without the call of `launchNewImpl`; `algebra`, the update by `Host.tensorRingOps64`; `memo`, the same of a kernel that `Kernel.memo` gives. Every row of a kernel has the bits of the
   first one (`bits`);
 * `one`: the rows at `n = 1`, three times;
 * `large`: `bz` and `value` on many points by the launch of the host, to be run with several `NUMLEAN_THREADS` and no
@@ -35,7 +35,7 @@ open NumLean NumLean.Tensor NumLean.KernelLang NumLean.Benchmarks.Host
 /-! ### `bz` -/
 
 /-- The parameters of the kernel of `bz`. -/
-@[inline] def bzParams (nx ny : Nat) (ax ay : Float) : Env Float bz.ofFnK_1.sig.params := ((ny : Int), ax, (nx : Int), ay, ())
+@[inline] def bzParams (nx ny : Nat) (ax ay : Float) : Env Float bz.ofFnK_1.sig.params := (ax, (nx : Int), (ny : Int), ay, ())
 
 /-- The buffers of the kernel of `bz`. -/
 @[inline] def bzIns {nx ny : Nat} (Ex Ey Bz : Float^[nx, ny]) : Ins Float bz.ofFnK_1.sig.bufs :=
@@ -50,6 +50,15 @@ open NumLean NumLean.Tensor NumLean.KernelLang NumLean.Benchmarks.Host
   (bz.ofFnK_1.toKernel.runNewCovered (bzParams nx ny ax ay) (bzIns Ex Ey Bz) [nx, ny] _
     (ElemKernel.Lemmas.independent_toKernel bz.ofFnK_1 _ _ _ _)
     (ElemKernel.Lemmas.covers_toKernel bz.ofFnK_1 _ _ _)).reindex (J := Fin nx × Fin ny) (by simp [axesSize, Ty.outWidth])
+
+/-- `bzHostAxes` with the launch written into this function (`Host.Jit.launchNewWith`, whose compiled code is inlined), in the place
+of the call of `Host.Jit.launchNewImpl`: what the call costs. -/
+@[noinline] def bzHostInlined {nx ny : Nat} (ax ay : Float) (Ex Ey Bz : Float^[nx, ny]) : Float^[nx, ny] :=
+  let k := bz.ofFnK_1.toKernel
+  (Host.Jit.launchNewWith HasHostScalar.hostScalar k (bzParams nx ny ax ay) (bzIns Ex Ey Bz) [nx, ny] [axesSize [nx, ny] * 1] true
+    (ElemKernel.Lemmas.independent_toKernel bz.ofFnK_1 _ _ _ _)
+    (fun _ => Kernel.Lemmas.covers_single k _ _ _ (ElemKernel.Lemmas.covers_toKernel bz.ofFnK_1 _ _ _)) false nofun).1.reindex
+      (J := Fin nx × Fin ny) (by simp [axesSize])
 
 /-! ### `upd` -/
 
@@ -146,6 +155,7 @@ def bzRows (reps nx ny : Nat) : IO Unit := do
   go "ofFnK generic" bzGeneric
   go "host" bzHost
   go "host, axes given" bzHostAxes
+  go "host, launch inlined" bzHostInlined
   if nx * ny ≤ 1000 then
     let params := bzParams nx ny 0.1 0.2
     let ins := bzIns ex ey bz0
@@ -230,7 +240,7 @@ def parts (reps : Nat) (nm : String) (k : Kernel) : IO Unit := do
   part reps "the body" k (Host.bodyText · .f64 .i64) (·.length)
   part reps "the entry, plan given" k (Host.Jit.entryPiece · pl .f64 Host.Jit.bodyName) (·.length)
   part reps "the text from its pieces" k (fun k => Host.Jit.textOf body (entry ++ toString k.groupSize) t) (·.length)
-  part reps "the hash of the text" k (fun k => Host.Jit.hashText (txt ++ toString k.groupSize)) (·.length)
+  part reps "the digest of the text" k (fun k => Host.Jit.hashText (txt ++ toString k.groupSize)) (·.length)
   part reps "the facts" k Host.Jit.Facts.of (·.words.toNat)
 
 /-- The time of the first and of the second launch of each kernel in this process (`hostKernelLaunchBench first`): the

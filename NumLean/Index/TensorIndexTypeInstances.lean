@@ -123,7 +123,7 @@ instance {r} {shape : HTuple Nat r} : RowMajor (FinHTuple shape) shape.numel r s
 instance {n : Nat} : RowMajor (Fin n) n .leaf (.leaf n) where
   toFin_eq_rowMajorIndex i := by
     simp [TensorIndexTypeOfRank.tensorEquiv, FinHTuple.equivFin, IndexType.equivFin,
-      HTuple.rowMajorIndex]
+      HTuple.rowMajorIndex, HTuple.numel]
 
 instance : RowMajor Unit 1 .unit h() where
   toFin_eq_rowMajorIndex i := by

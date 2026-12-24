@@ -180,9 +180,9 @@ theorem cgemmStrip_evalAt_get (conjA conjB : Bool) (tn : Nat) (I J K : Nat) (A B
       NumLean.KernelLang.Expr.Lemmas.eval_matGet]
     exact fold Cx.conj Cx.conj RUn.neg.eval (fun _ => Cx.Lemmas.re_mk _ _) im_conj_neg _
 
-/-- The pair of two expressions, as the evaluation of `vec(e₀, e₁)` writes it. -/
+/-- The pair of two expressions: the value of `vec(e₀, e₁)`. -/
 theorem ofFlat_eval_pair {S : Sig} {Γ : List Ty} (c : Ctx R S) (ρ : Env R Γ) (e₀ e₁ : Expr S Γ .real) :
-    (SmallTensor.ofFlat fun j => (![e₀, e₁] j).eval c ρ : SmallTensor R h(2)) = Cx.mk (e₀.eval c ρ) (e₁.eval c ρ) :=
+    (Expr.ofFn1 ![e₀, e₁]).eval c ρ = Cx.mk (e₀.eval c ρ) (e₁.eval c ρ) :=
   Expr.Lemmas.eval_cmk c ρ e₀ e₁
 
 /-- **What a work item of `cuntile` computes**: for the entry `(r, j)` of a launch over `Rn x J`, `alpha` times

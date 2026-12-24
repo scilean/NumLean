@@ -22,7 +22,7 @@ is computed from the kernel or proved to be: the cell is `Cell.new name k` (`Pre
 kernel of `k` cannot hold the cell of another kernel. `Prepared.ofKernelMemo k` is the prepared kernel of the kernel
 object `k`, made once per object (by the memo of the runtime, `memoForImpl`).
 
-**Where an entry comes from** (`Prepared.resolveCell`): the table of the process under the text for each target that the
+**Where an entry comes from** (`Prepared.resolveCell`): the table of the process under the digest of the text for each target that the
 CPU runs (`cpuTargets`), the best first (a kernel that a module registered, `Host/Jit/Register.lean`: found before the
 disk and the compiler, also with `NUMLEAN_JIT=off`), then the JIT (`Host.Jit.resolve`).
 
@@ -50,7 +50,8 @@ opaque CellPointed : NonemptyType
 
 /-- **A cell**: the code of a kernel by precision, `0` until resolved (an external object of `c/numlean_jit.c`):
 slots `0`, `1` the entries of `f32`, `f64`; `2`, `3` the mark `noCode` of a precision whose resolution found no
-code; `4` to `7` what a launch reads of the facts of the kernel (`Prepared.flags`). A prepared
+code; `4` to `7` what a launch reads of the facts of the kernel (`Prepared.flags`); `8` the number of its launches that
+ran with bounds tests (`testedLaunches`). A prepared
 kernel holds the cell `Cell.new name k` of its kernel (`Prepared.cell_eq`). -/
 def Cell : Type := CellPointed.type
 
@@ -68,6 +69,11 @@ cell, which holds the code of their (one) text. -/
 /-- Set the slot `i` of a cell. `unsafe`: code that is not the code of the text of the kernel of the cell would be
 run by its launches; only `Prepared.resolveCell` sets a slot. -/
 @[extern "numlean_jit_cell_set"] unsafe opaque Cell.set (c : @& Cell) (i code : USize) : BaseIO Unit
+
+/-- Count a launch of the kernel of the cell that runs with bounds tests (slot `8`); the count before. Safe: the slot
+decides nothing of a launch but whether a fast path of C leaves a launch to the general way (`c/numlean_jit.c`,
+`tested_fast`), which computes the same; a count added by another caller only changes what `testedLaunches` reports. -/
+@[extern "numlean_jit_cell_tested_add"] opaque Cell.testedAdd (c : @& Cell) : BaseIO USize
 
 /-! ### Prepared kernels -/
 
@@ -145,14 +151,13 @@ def noCode : USize := 1
 `Kernel.memoNameOf`. -/
 @[inline] unsafe def givenName (k : Kernel) (name : String) : String := if name.isEmpty then k.memoNameOf else name
 
-/-- **The entry that the table of the process holds for a kernel** under its text for the first of the targets `ts` that has
-one, `0` when none has; `body`, `entry` the pieces of the text with their holes bound. -/
-def findAt (body entry : String) : (ts : List String) → BaseIO USize
+/-- **The entry that the table of the process holds for a kernel** under its key `key` (`textKey`) for the first of
+the targets `ts` that has one, `0` when none has; `body`, `entry` the pieces of the text with their holes bound. -/
+def findAt (body entry key : String) : (ts : List String) → BaseIO USize
   | [] => return 0
   | t :: ts => do
-    let txt := textOfBound body entry t
-    let e ← find (tableKey (hashText txt) t) txt
-    if e != 0 then return e else findAt body entry ts
+    let e ← find (tableKey key t) (textOfBound body entry t)
+    if e != 0 then return e else findAt body entry key ts
 
 /-- **The entry of the kernel `k` at the precision `p`**, `ts` the targets of the CPU, the widest first (`cpuTargets`): the
 one in the table of the process for the widest target that has one, so that code which a module registered for any of them is
@@ -163,13 +168,15 @@ interpreter runs it. `Host.textIssues`, which `kernel_precompile` asks, also ref
 library's primitives could bring one, and none does. -/
 unsafe def findEntry (k : Kernel) (name : String) (p : Prec) (ts : List String) : BaseIO USize := do
   unless k.codegenIssues.isEmpty do return 0
-  -- the pieces are the same for all targets
-  let body := bindHoles (bodyText k p .i64)
-  let entry := bindHoles (entryPiece k (Plan.of k) p bodyName)
-  let e ← findAt body entry ts
+  -- the pieces are the same for all targets; the bounds analysis runs once for both
+  let c := k.guardedConds
+  let body := bindHoles (bodyText k p .i64 [] (.pure c))
+  let entry := bindHoles (entryPiece k (Plan.of k c) p bodyName)
+  let key := textKey body entry
+  let e ← findAt body entry key ts
   if e != 0 then return e
   let t := ts.headD ""
-  match ← (resolve name p t (textOfBound body entry t)).toBaseIO with
+  match ← (resolveKeyed name p t (textOfBound body entry t) key).toBaseIO with
   | .ok e => return e
   | .error _ => return 0
 
@@ -289,7 +296,11 @@ storage that someone else holds is copied first. -/
 @[extern "numlean_jit_finish"] unsafe def finish {β γ : Type} (_ctx : @& ByteArray) (_ins : β) (outs : γ)
     (_shared : @& List Nat) (_team : USize) : γ := outs
 
-/-- An array of `n` bytes without contents. -/
+/-- An array of `n` bytes without contents. From 1 MB on its contents start at an offset modulo 64 KB that cycles over
+32 values, so that the output of a launch does not share the offset modulo 2 MB of its input on huge pages
+(`jit_alloc_bytes` in `c/numlean_jit.c`). Trusted: that Lean's runtime frees such a block, which mimalloc
+allocates aligned, as it frees any other large array (`mi_free`); that it has the header of an array which Lean allocates
+is tested (`Tests/Kernel/Host/OutputOffsets.lean`). -/
 @[extern "numlean_jit_new_bytes"] unsafe opaque newBytes (n : USize) : ByteArray
 
 /-- The context of a launch without code: the verdict `0`. -/
@@ -355,24 +366,43 @@ set_option linter.numlean.jitSites false in
   (if !issues.isEmpty then s!"it has no compiled code, because the code generator does not print {"; ".intercalate issues}"
     else if !coded then "it has no compiled code: no module of the program registered it, and NUMLEAN_JIT=off, no C " ++
       "compiler, or its compilation failed"
-    else whySemantics k params ins gdims ms proved) ++
-  s!"; and the launch has {axesSize gdims * k.groupSize} work items, more than {semanticsSmall} (`semanticsSmall`), " ++
-    "which the interpreter runs silently"
+    else whySemantics k params ins gdims ms proved)
+
+/-- The number of texts that `describeText` built in this process (for a test: once per kernel object, not per launch). -/
+initialize describedRef : IO.Ref Nat ← IO.mkRef 0
+
+/-- **How many kernels were described by their C** in this process (`describe`): a test asserts that the text of a kernel
+that runs the interpreter many times is built once. -/
+def describedCount : BaseIO Nat := describedRef.get
+
+/-- The description of a kernel object that nothing names: the end of its C, where the formula and the stores are, and a
+hash of the whole C, so that two kernels with one end are two descriptions. It prints the C of the kernel, as costly as
+an interpreted launch: `describe` keeps it per kernel object. Counted in `describedCount`; the value is the result of the
+action, so that the compiler keeps the count. -/
+@[noinline, nospecialize] unsafe def describeText (k : Kernel) : String := unsafeBaseIO do
+  describedRef.modify (· + 1)
+  let full := k.toHostCRange .f64 .i64 []
+  let words := (full.split Char.isWhitespace).toStringList.filter (!·.isEmpty)
+  let c := " ".intercalate words
+  return s!"with {k.sig.bufs.length} buffers, {k.sig.params.length} parameters and the C `" ++
+    (if c.length > 400 then "… " else "") ++ s!"{c.takeEnd 400}` (hash {hash full})"
 
 /-- **The kernel `k` in a message**: the name it has in the program (`name`, or the one of `Kernel.memo`), or else, for a
-kernel object that nothing names, the end of its C, where the formula and the stores are. `unsafe`: it reads
-`Kernel.memoNameOf`. -/
+kernel object that nothing names, `describeText`, computed once per kernel object (the memo of the runtime, tag `3`: by
+the address of a lasting object, else by its structure), so that the count of an interpreted launch
+(`interpretedLaunches`), which asks it at every launch, does not print the C each time. `unsafe`: it reads
+`Kernel.memoNameOf` and the memo. -/
 @[noinline, nospecialize] unsafe def describe (k : Kernel) (name : String) : String :=
   let given := givenName k name
   if !given.isEmpty then s!"`{given}`"
-  else
-    let words := ((k.toHostCRange .f64 .i64 []).split Char.isWhitespace).toStringList.filter (!·.isEmpty)
-    let c := " ".intercalate words
-    s!"with {k.sig.bufs.length} buffers, {k.sig.params.length} parameters and the C `" ++
-      (if c.length > 400 then "… " else "") ++ s!"{c.takeEnd 400}`"
+  else memoForImpl k 3 describeText
+
+-- the default `KernelOps` names a kernel as the host does (`setKernelLabel`), from the start of a program that has the JIT
+initialize setKernelLabel (unsafe fun k => describe k "")
 
 /-- **The launch that does not run compiled code**, from the contents `outs` of the outputs: the interpreter, which
-stops the program above `semanticsSmall` work items (`runSemanticsLarge`), naming the kernel and the reason. -/
+stops the program above `semanticsSmall` work items and is counted below (`runSemanticsLarge`), naming the kernel and the
+reason. -/
 @[noinline, nospecialize] unsafe def Prepared.refused {k : Kernel} (c : Prepared k) (hs : HostScalar R Rs)
     (params : Env R k.sig.params) (ins : Ins R k.sig.bufs) (gdims : List Nat) {ms : List Nat}
     (outs : Outs R ms) (proved : Bool) : Outs R ms :=
@@ -402,6 +432,37 @@ objects in the tuple. -/
   c.beginWith (precOf hs.prec) proved params ins gdims outs
     (if c.flags &&& flagSmall == 0 then ByteArray.empty else c.smallOf hs params)
 
+/-- **The kernels whose launches ran with bounds tests**: the cell of each, and its description (`describe`, in the form of
+`Prepared.refused`), in the order of their first such launch. The cells stay alive while the process runs: one entry per
+kernel object that ever ran with bounds tests, as the table of prepared kernels keeps them anyway for constant kernels. -/
+initialize testedRef : IO.Ref (Array (Cell × String)) ← IO.mkRef #[]
+
+/-- Count a launch of `c` that runs with bounds tests (verdict `1`); at the first one of the cell, register the kernel and
+report it under `NUMLEAN_JIT=warn` (`note`). The fast paths of `c/numlean_jit.c` count the later ones. -/
+@[noinline, nospecialize] unsafe def Prepared.noteTested {k : Kernel} (c : Prepared k) : BaseIO Unit := do
+  if (← c.cell.testedAdd) == 0 then
+    let d := s!"the kernel {describe c.kern c.name} (host)"
+    testedRef.modify (·.push (c.cell, d))
+    note s!"NumLean: {d} runs with bounds tests: the conditions under which its loads and stores are in bounds \
+      (`Kernel.boundsWhen`) fail at this launch; counted in `Host.Jit.testedLaunches`"
+
+/-- `x ()`, after `Prepared.noteTested`: the value is the result of the action, so that the compiler keeps the action. -/
+@[noinline, nospecialize] unsafe def Prepared.testedThen {k : Kernel} {α : Type} (c : Prepared k) (x : Unit → α) : α :=
+  unsafeBaseIO do
+    c.noteTested
+    return x ()
+
+/-- The run-time body of `testedLaunches`. -/
+unsafe def testedLaunchesImpl : BaseIO (List (String × Nat)) := do
+  return (← testedRef.get).toList.map fun (cell, d) => (d, (cell.peek 8).toNat)
+
+/-- **The launches of compiled kernels that ran with bounds tests** since the start of the process, because the conditions
+of their bounds (`Kernel.boundsWhen`) failed at their numbers (the verdict `Host.Verdict.i64`): each kernel by its
+description, with the number of its launches, in the order of the first. A test or a benchmark asserts it empty after a run
+of kernels meant to run without bounds tests. An action: the counts are a state of the process. -/
+@[implemented_by testedLaunchesImpl]
+opaque testedLaunches : BaseIO (List (String × Nat))
+
 /-- **A launch through the entry of the kernel** from the contents `outs` of the outputs (`finish`), `refused` when it
 has none or the test refuses the launch. `unsafe`: nothing here asks for what the code relies on (`launchWith`).
 Every use of the kernel is of the one kept in `c`, so that a caller that computes `k` at each launch does not; and
@@ -411,6 +472,7 @@ nothing is taken out of `c`, which is shared between the threads, on the path of
     (shared : List Nat) (proved : Bool) : Outs R ms :=
   let ctx := c.begin_ hs (unsafeCast params) (unsafeCast ins) gdims outs proved
   if ctxWord ctx 1 == 0 then c.refused hs params ins gdims outs proved
+  else if ctxWord ctx 1 == 1 then c.testedThen fun _ => finish ctx ins outs shared (c.team hs.prec (ctxWord ctx 3))
   else finish ctx ins outs shared (c.team hs.prec (ctxWord ctx 3))
 
 /-- Per declared output, the number of the input whose storage it is plus one, or `0` (`finish`). -/
@@ -538,6 +600,10 @@ the storages of the launch, leaves in the storages of the outputs the bits of `K
   `storesInBounds_of_launchInBounds`).
 * **An update in place may store into what it reads**: reading a buffer while the launch stores into it gives what reading its
   contents before the launch gives. From `_hs`.
+* **An output that is no input's storage is stored as it is computed**: the code under `all_in = 2` (`Codegen.flagOwn`) stores the
+  components of an element of a small array one by one, before it loads the others. The phase `1` of the entry sets the flag so
+  only when no output is the storage of an input (`Host.Jit.Entry.finish`, from the list `shared`), after `finish` made every
+  storage of an output exclusive: a storage that an input also holds is copied, so no input points into an output.
 * **The preconditions of the primitives hold** (`Kernel.CallsPre`). From `_hp`, or the kernel has none: the verdict is `0` otherwise.
 * **The groups may run in any order, on any of the threads of a team.** From `_h` (`Stores.Lemmas.run_perm`). Of the pool
   (`c/numlean_par.c`, `Host/Par.lean`) this is assumed: every group runs exactly once, by one thread, with its steps in order on that
@@ -548,12 +614,12 @@ the storages of the launch, leaves in the storages of the outputs the bits of `K
 What is believed beyond the C of a kernel:
 
 1. **The entry is the entry of the text of the kernel.** The cell holds the entry that the table of the process or the
-   JIT gave for the text computed from the kernel itself. The table compares the whole text at every lookup
-   (`Host.Jit.find`); a library that is loaded holds its own text, compared on the open library
-   (`Host.Jit.loadChecked`); and a module registers an address with the text it was compiled from
-   (`Host/Jit/Register.lean`). So two texts with one key (a collision of the hash) each get their own code
-   (`Tests/Kernel/Host/JitCore.lean`, `caseCollision`). What is believed: a library of the private cache whose
-   `numlean_jit_text` is a text was compiled from that text; the memo of `Prepared.ofKernelMemo` returns a prepared
+   JIT gave for the text computed from the kernel itself. Of an entry of the JIT the whole text is compared: at every lookup in
+   the table (`Host.Jit.find`), and at the load of a library, which holds its own text (`Host.Jit.loadChecked`). So two
+   texts with one key each get their own code (`Tests/Kernel/Host/JitCore.lean`, `caseCollision`). An entry that a module
+   registered is found by the key alone, the SHA-256 digest of the text it was compiled from, and the target
+   (`Host.Jit.registerDigest`). What is believed: no two texts of kernels have one SHA-256 digest; a library of the private
+   cache whose `numlean_jit_text` is a text was compiled from that text; the memo of `Prepared.ofKernelMemo` returns a prepared
    kernel of an equal kernel.
 2. **The entry reads the objects of the launch**: the tuples, the lists, `AnyBuf`, `IntStore`, `Range.Itv` and the
    numbers by their layout in the runtime of Lean (`Host/Jit/Entry.lean`; pinned by `Tests/Kernel/Host/JitLayout.lean`),

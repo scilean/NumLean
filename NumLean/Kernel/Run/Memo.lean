@@ -30,7 +30,8 @@ closure is an object that the memo cannot compare, so the kernel may be built at
 A launch that stops the program names the kernel by the family and the argument (`Kernel.MemoName`).
 
 `memoForImpl` is the memo of the runtime (`c/numlean_jit.c`), used here and by `Host.Jit.Prepared.ofKernelMemo`. Its tags:
-`0` a prepared kernel of a kernel object, `1` a kernel of a family and an argument, `2` the name of a kernel object. There
+`0` a prepared kernel of a kernel object, `1` a kernel of a family and an argument, `2` the name of a kernel object, `3` the
+description of a kernel object in messages and counts (`Host.Jit.describe`, a `String`). There
 are no theorems here.
 -/
 

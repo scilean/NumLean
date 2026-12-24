@@ -25,6 +25,9 @@ interpreter.
   launches, by literals, `min`/`max`), a loop, an integer as a real;
 * `zooVec`: small arrays: a parameter, a buffer and an output of vectors, a component set and read at a computed
   index, the dot product, componentwise arithmetic;
+* `rows3`: a stencil on a grid of two axes (a short inner axis);
+* `prevRow`: the periodic row before, `x[(i + (n - 1)) % n, c]`, as `compile_ofFn` writes it: a residue by a parameter
+  that the conditions of the bounds make at least `1`, the plain C `%` in the copy without tests;
 * `swapPairs`, `normPairs`, `rotateTriples`: elements whose components load scalars that the others are stored to, when the launch is
   in place;
 * `spmv`, `hashed`, `meshK`: buffers of integers (loop bounds and indices read from them), a buffer of `u32` with
@@ -94,6 +97,17 @@ def zooVec : ElemKernel (.vec 3) := kernel% (s : real[3]) (j : int) [p : real[3]
   let w := sqrt(abs(v)) - s
   v[gid % 3] := v[(gid + 1) % 3] + w[2]
   return v
+
+/-- A stencil on a grid of two axes, `x[i, c] - x[i - 1, c] / 2` (the row `0` copied): on a grid `n × 3` the inner axis is
+short, as Euler's `R^[n, 3]`; its ranges run full rows in plain loops and the two ends clamped (`Codegen.rangeNest`). -/
+def rows3 : ElemKernel .real := kernel% [x] @[i < _n, c < m] =>
+  return select(i == 0, x[i * m + c], x[i * m + c] - 0.5 * x[max(i - 1, 0) * m + c])
+
+/-- The periodic row before, `x[i, c] - x[(i + (n - 1)) % n, c] / 2` on a grid `n × m`, the Nat subtraction as `compile_ofFn`
+writes it (`max(n - 1, 0)`); the residue by `n`, whose bounds ask `n ≥ 1`, and a quotient by `d`, which no bound asks
+about. -/
+def prevRow : ElemKernel .real := kernel% (n d : int) [x] @[i < _n, c < m] =>
+  return x[i * m + c] - 0.5 * x[((i + max(n - 1, 0)) % n) * m + c] + real(c / d)
 
 /-- Pairs exchanged, in a flat buffer: in place, each component loads the scalar that the other one is stored to. -/
 def swapPairs : ElemKernel (.vec 2) := kernel% [x] : real[2] => return vec(x[2 * gid + 1], x[2 * gid + 0])

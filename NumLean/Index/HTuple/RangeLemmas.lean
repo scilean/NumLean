@@ -24,17 +24,24 @@ namespace NumLean
 
 namespace HTuple
 
+/-- The number of indices of one axis is its extent. Proved by a rewrite, not `rfl`, on purpose: `simp` then
+rewrites `h(n).numel` where it stands alone, but not inside the implicit arguments of a term whose instances mention
+it (as `Tensor.ofFn f : Tensor (R^⟦n⟧) I` does through `HasFlatRepr (R^⟦n⟧) Ks h(n).numel`); a rewrite there would
+leave a term that is type-correct only at default transparency, on which `rw` and `simp` find no lemma. -/
 @[simp]
-theorem Lemmas.numel_leaf (n : Nat) : (h(n) : HTuple Nat .leaf).numel = n := rfl
+theorem Lemmas.numel_leaf (n : Nat) : (h(n) : HTuple Nat .leaf).numel = n := by rw [HTuple.numel]
 
 open NumLean.HTuple.Lemmas
 
+/-- The number of indices of no axis. A rewrite, not `rfl`, as `numel_leaf`. -/
 @[simp]
-theorem Lemmas.numel_unit : (h() : HTuple Nat .unit).numel = 1 := rfl
+theorem Lemmas.numel_unit : (h() : HTuple Nat .unit).numel = 1 := by rw [HTuple.numel]
 
+/-- The number of indices of a product of shapes. A rewrite, not `rfl`, as `numel_leaf`: `simp` leaves the extent
+`h(m, p).numel` inside the implicit arguments of `Tensor.ofFn f : Tensor (R^⟦m, p⟧) I`. -/
 @[simp]
 theorem Lemmas.numel_prod {p q : Profile} (ns : HTuple Nat p) (ms : HTuple Nat q) :
-    (HTuple.prod ns ms).numel = ns.numel * ms.numel := rfl
+    (HTuple.prod ns ms).numel = ns.numel * ms.numel := by rw [HTuple.numel]
 
 /-- The number of indices of a shape is the product of its leaves. -/
 theorem Lemmas.numel_eq_prod {p : Profile} (s : HTuple Nat p) : s.numel = s.toList.prod := by

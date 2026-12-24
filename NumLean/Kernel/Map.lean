@@ -26,6 +26,10 @@ Each is **a Lean loop and a launch of equal value**, and `KernelOps.loopOr` (`Ke
   launched into a fresh tensor;
 * `ReduceKernel R v`: a per-element kernel whose one work item computes the number `v`, a fold;
 
+`Tensor.updateK u f` is the update of `u` by `f j u[j]` at every index `j` of `u`, one launch of the `MapKernel` of
+`fun j => f j u[j]`: in place when the kernel reads `u` at its own entry only, so `f` may read other tensors at any entry (a
+stencil step `B ← B - a (E[i, j + 1] - E[i, j])`). It needs no loop: its kernel is over the index type of `u`.
+
 The Lean loops are `Tensor.updateLoop`, `foldLoop` and `foldTailLoop` (`Tensor/Internal/EntryLoop.lean`).
 
 The entries are in the flat order of the storage, so a map needs no shape.
@@ -151,5 +155,15 @@ kernel `c` is one work item that runs the fold. -/
   KernelOps.loopOr R .max n c.toOfFn.kernel.toKernel
     (fun _ => foldTailLoop (fun m v => ROps.max m (f v)) (f x[(0 : Fin (n + 1))]) x)
     (fun _ => c.run) (by rw [Lemmas.foldTailLoop_eq, ReduceKernel.Lemmas.run_eq])
+
+/-- **`ofFn fun j => f j u[j]`, stored into the storage of `u`** when the kernel reads `u` at the entry it writes only and
+nothing else holds `u`, else into a fresh tensor (`Tensor.Lemmas.getElem_updateK`). `f` may read other tensors at any entry,
+and `u` through its argument (a read of `u` at another entry is allowed too, and the launch then stores into a fresh tensor). The
+kernel `c` is translated by `compile_map` from `fun j => f j u[j]` for every `u`, as for `Tensor.map`; what `f` may use is listed at
+`compile_ofFn` (`Kernel/OfFn/Compile.lean`). It is one launch at every size, as `Tensor.ofFnK`. -/
+@[inline, jit_unfold] def updateK {J : Type} {nJ : Nat} [IndexType J nJ] {q : Rank} {sh : Shape q}
+    [TensorIndexType J nJ q sh] (u : Tensor X J) (f : J → X → X)
+    (c : ∀ u : Tensor X J, MapKernel R (fun j => f j u[j]) u := by compile_map) : Tensor X J :=
+  (c u).run
 
 end NumLean.Tensor

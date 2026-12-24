@@ -26,8 +26,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
    **What this file does.** `numlean_jit_load_checked` loads such a library, compares the text it holds with the
    text of the kernel, and returns the address of its entry; `numlean_jit_find`, `numlean_jit_add` are the table of
    the process from keys (strings) to entries and their texts (an entry is found only for its own text), which holds
-   the entries of the libraries loaded at run time and those that a module registers when it is initialised
-   (`Host/Jit/Register.lean`); `numlean_jit_key_lock`, `numlean_jit_key_unlock` the lock of one key in the process,
+   the entries of the libraries loaded at run time, and those that a module registers when it is initialised, without their
+   texts (`numlean_jit_register`, `Host/Jit/Register.lean`); `numlean_jit_key_lock`, `numlean_jit_key_unlock` the lock of one key in the process,
    `numlean_jit_file_lock`, `numlean_jit_file_unlock` the lock of a file between processes (`flock`), under which a
    key is resolved (compiled or loaded) once; a cell (`numlean_jit_cell_*`) is what is kept of a kernel: the entry and
    the body of each precision, resolved at its first launch; `numlean_jit_memo` keeps what is computed once per kernel
@@ -201,7 +201,7 @@ LEAN_EXPORT lean_obj_res numlean_jit_push64(lean_obj_arg b, uint64_t x) {
 typedef struct {
   char* key;
   size_t len;
-  char* text; /* the text of the body: `find` returns the body only for this text */
+  char* text; /* the text of the body: `find` returns the body only for this text; NULL: for every text of the key (`register`) */
   size_t tlen;
   size_t body;
 } jit_entry;
@@ -221,7 +221,7 @@ static size_t tab_find_locked(const char* k, size_t n, const char* t, size_t tn)
   size_t i = jit_hash(k, n) & (g_cap - 1);
   while (g_tab[i].key) {
     if (g_tab[i].len == n && memcmp(g_tab[i].key, k, n) == 0)
-      return (g_tab[i].tlen == tn && memcmp(g_tab[i].text, t, tn) == 0) ? g_tab[i].body : 0;
+      return (!g_tab[i].text || (g_tab[i].tlen == tn && memcmp(g_tab[i].text, t, tn) == 0)) ? g_tab[i].body : 0;
     i = (i + 1) & (g_cap - 1);
   }
   return 0;
@@ -237,8 +237,8 @@ static void tab_put_locked(char* k, size_t n, char* t, size_t tn, size_t body) {
   g_n++;
 }
 
-/* `Host.Jit.find (key text : @& String) : BaseIO USize`: the body of the key when its text is `text` (compared byte for
-   byte), `0` when the table has no body of the key or one of another text. */
+/* `Host.Jit.find (key text : @& String) : BaseIO USize`: the body of the key when it was registered (`numlean_jit_register`)
+   or its text is `text` (compared byte for byte), `0` when the table has no body of the key or one of another text. */
 LEAN_EXPORT size_t numlean_jit_find(b_lean_obj_arg key, b_lean_obj_arg text) {
   pthread_mutex_lock(&g_tab_mu);
   size_t b = tab_find_locked(lean_string_cstr(key), lean_string_size(key) - 1, lean_string_cstr(text),
@@ -255,12 +255,9 @@ static char* dup_string(b_lean_obj_arg s, size_t* n) {
   return k;
 }
 
-/* `Host.Jit.add (key text : @& String) (body : USize) : BaseIO Unit` (unsafe in Lean): the body of the key, whose
-   text is `text`, is `body` from now on; a key that has a body keeps it (and its text). */
-LEAN_EXPORT lean_obj_res numlean_jit_add(b_lean_obj_arg key, b_lean_obj_arg text, size_t body) {
-  size_t n, tn;
-  char* k = dup_string(key, &n);
-  char* t = dup_string(text, &tn);
+/* The body of the key `k` (of `n` bytes), whose text is `t` (`tn` bytes; NULL: not kept), is `body` from now on; a key that has a
+   body keeps it (and its text). Takes `k` and `t`. */
+static void tab_add(char* k, size_t n, char* t, size_t tn, size_t body) {
   pthread_mutex_lock(&g_tab_mu);
   if (2 * (g_n + 1) > g_cap) {
     size_t nc = g_cap ? 2 * g_cap : 64;
@@ -276,6 +273,23 @@ LEAN_EXPORT lean_obj_res numlean_jit_add(b_lean_obj_arg key, b_lean_obj_arg text
   }
   tab_put_locked(k, n, t, tn, body);
   pthread_mutex_unlock(&g_tab_mu);
+}
+
+/* `Host.Jit.add (key text : @& String) (body : USize) : BaseIO Unit` (unsafe in Lean): the body of the key for the text `text`. */
+LEAN_EXPORT lean_obj_res numlean_jit_add(b_lean_obj_arg key, b_lean_obj_arg text, size_t body) {
+  size_t n, tn;
+  char* k = dup_string(key, &n);
+  char* t = dup_string(text, &tn);
+  tab_add(k, n, t, tn, body);
+  return lean_box(0);
+}
+
+/* `Host.Jit.register (key : @& String) (body : USize) : BaseIO Unit` (unsafe in Lean): the body of the key for every text; the key
+   is the SHA-256 digest of the one text it stands for (`Host.Jit.registerDigest`). */
+LEAN_EXPORT lean_obj_res numlean_jit_register(b_lean_obj_arg key, size_t body) {
+  size_t n;
+  char* k = dup_string(key, &n);
+  tab_add(k, n, NULL, 0, body);
   return lean_box(0);
 }
 
@@ -428,13 +442,30 @@ LEAN_EXPORT uint8_t numlean_jit_dir_private(b_lean_obj_arg path) {
 /* Cells: the code of a kernel, by precision                                                                    */
 /* ---------------------------------------------------------------------------------------------------------- */
 
-#define JIT_CELL_SLOTS 8
+#define JIT_CELL_SLOTS 9
+#define CELL_TESTED 8
 
 typedef struct {
   /* the entries (0, 1), the mark of a resolution that found no entry (2, 3), by precision; the facts of the kernel
-     that a launch reads (4 to 7, `Host.Jit.Prepared.setFacts`) */
+     that a launch reads (4 to 7, `Host.Jit.Prepared.setFacts`); the number of launches that ran with bounds tests
+     (8, `Host.Jit.testedLaunches`) */
   _Atomic size_t slot[JIT_CELL_SLOTS];
 } jit_cell;
+
+/* `Host.Jit.Cell.testedAdd (c : @& Cell) : BaseIO USize`: count a launch with bounds tests; the count before. */
+LEAN_EXPORT size_t numlean_jit_cell_tested_add(b_lean_obj_arg c) {
+  jit_cell* p = (jit_cell*)lean_get_external_data(c);
+  return atomic_fetch_add_explicit(&p->slot[CELL_TESTED], 1, memory_order_relaxed);
+}
+
+/* A launch with bounds tests on a fast path (verdict `1`): counted when the kernel has been counted before; `0`, and not
+   counted, for its first one, which takes the general way, where Lean registers the kernel and reports it
+   (`Host.Jit.Prepared.noteTested`). */
+static inline int tested_fast(jit_cell* p) {
+  if (atomic_load_explicit(&p->slot[CELL_TESTED], memory_order_relaxed) == 0) return 0;
+  atomic_fetch_add_explicit(&p->slot[CELL_TESTED], 1, memory_order_relaxed);
+  return 1;
+}
 
 static void cell_finalize(void* p) { free(p); }
 static void cell_foreach(void* p, b_lean_obj_arg f) { (void)p; (void)f; }
@@ -499,8 +530,51 @@ LEAN_EXPORT lean_obj_res numlean_jit_prepare(size_t entry, size_t words, b_lean_
   return ctx;
 }
 
-/* `Host.Jit.newBytes (n : USize) : ByteArray`: `n` bytes without contents. */
-LEAN_EXPORT lean_obj_res numlean_jit_new_bytes(size_t n) { return lean_alloc_sarray(1, n, n); }
+/* **The storage of an output of a launch**: `n` bytes without contents, a `ByteArray` as `lean_alloc_sarray(1, n, n)`
+   makes it. From `JIT_STAGGER_MIN` bytes on (mimalloc's arena is on transparent huge pages), the data
+   start at an offset modulo 64 KB that cycles over 32 values, 2048 + 256 j bytes. So two such outputs made one after
+   the other (fewer than 32 of these allocations apart) never share their offset modulo 64 KB, nor (hence) modulo
+   2 MB, and neither does one share it with a large block that mimalloc places as it comes, whose data start 24 bytes
+   after a multiple of 64 KB. A stencil whose input and output share that offset loads, on huge pages, about 3x slower
+   (Lanyon's Burgers, `docs/design/kernels.md`,
+   "Outputs on huge pages"); 64 bytes of difference remove the effect. mimalloc (3.4) takes an offset with an alignment
+   of at most 64 KB: above it `mi_malloc_aligned_at` gives `NULL`, so the offset is chosen modulo 64 KB.
+
+   The block is mimalloc's `mi_malloc_aligned_at` (the allocator of Lean's runtime, `LEAN_MIMALLOC`), with the header
+   that `lean_alloc_sarray` writes and `m_cs_sz = 0`, as `lean_alloc_object` leaves it for an object that is not small
+   (compared with an array that Lean allocates by `Tests/Kernel/Host/OutputOffsets.lean`).
+   Trusted: that Lean's runtime frees it as it frees a large scalar array, by `mi_free` (`lean_free_object`), which
+   frees a block of `mi_malloc_aligned_at` from the pointer it returned (mimalloc's contract). Without mimalloc, or
+   when mimalloc refuses, it is `lean_alloc_sarray`. */
+#define JIT_STAGGER_MIN ((size_t)1 << 20)
+#define JIT_STAGGER_ALIGN ((size_t)64 << 10)
+static atomic_size_t g_stagger;
+
+static lean_object* jit_alloc_bytes(size_t n) {
+#ifdef LEAN_MIMALLOC
+  if (n >= JIT_STAGGER_MIN && n < SIZE_MAX / 2) {
+    size_t j = atomic_fetch_add_explicit(&g_stagger, 1, memory_order_relaxed) % 32;
+    size_t head = sizeof(lean_sarray_object);
+    size_t d = 2048 + 256 * j;
+    /* the block `p` has `p + offset` aligned at 64 KB, so the data `p + head` are at `d` modulo 64 KB */
+    lean_sarray_object* o =
+        (lean_sarray_object*)mi_malloc_aligned_at(head + n, JIT_STAGGER_ALIGN, JIT_STAGGER_ALIGN + head - d);
+    if (o != NULL) {
+      lean_inc_heartbeat();
+      lean_object* h = (lean_object*)o;
+      h->m_cs_sz = 0;
+      lean_set_st_header(h, LeanScalarArray, 1);
+      o->m_size = n;
+      o->m_capacity = n;
+      return h;
+    }
+  }
+#endif
+  return lean_alloc_sarray(1, n, n);
+}
+
+/* `Host.Jit.newBytes (n : USize) : ByteArray`: `n` bytes without contents (`jit_alloc_bytes`). */
+LEAN_EXPORT lean_obj_res numlean_jit_new_bytes(size_t n) { return jit_alloc_bytes(n); }
 
 /* `Host.Jit.ctxWord (ctx : @& ByteArray) (i : USize) : USize`: a word of the head of a context. */
 LEAN_EXPORT size_t numlean_jit_ctx_word(b_lean_obj_arg ctx, size_t i) {
@@ -666,13 +740,14 @@ LEAN_EXPORT lean_obj_res numlean_jit_launch_one(b_lean_obj_arg k, size_t slot, u
   if (!(fl & FLAG_SET) || (fl & FLAG_SMALL) || ((fl & FLAG_PRE) && !proved) || entry == 0 || words > ONE_WORDS || n >> 60)
     return lean_box(0);
   n *= slot == 0 ? 4 : 8;
-  lean_object* o = lean_alloc_sarray(1, n, n);
+  lean_object* o = jit_alloc_bytes(n);
   one_output outs = {{.m_rc = 1, .m_cs_sz = 0, .m_other = 2, .m_tag = 0}, {o, lean_box(0)}};
   uint64_t c[ONE_WORDS];
   uint64_t a[7] = {(size_t)c, (size_t)params, (size_t)ins, (size_t)gdims, (size_t)&outs, 0, (size_t)&numlean_jit_big};
   c[CTX_VERDICT] = ((jit_entry_fn)entry)((size_t)a, 0, 0);
   size_t ng = c[CTX_GROUPS];
-  if (c[CTX_VERDICT] == 0 || c[CTX_WORK] >= atomic_load_explicit(&p->slot[6 + slot], memory_order_relaxed)) {
+  if (c[CTX_VERDICT] == 0 || c[CTX_WORK] >= atomic_load_explicit(&p->slot[6 + slot], memory_order_relaxed) ||
+      (c[CTX_VERDICT] == 1 && !tested_fast(p))) {
     lean_dec(o);
     return lean_box(0);
   }
@@ -716,7 +791,9 @@ LEAN_EXPORT lean_obj_res numlean_jit_launch_one_in(b_lean_obj_arg k, size_t slot
                    (size_t)&numlean_jit_big};
   c[CTX_VERDICT] = ((jit_entry_fn)entry)((size_t)a, 0, 0);
   size_t ng = c[CTX_GROUPS];
-  if (c[CTX_VERDICT] == 0 || c[CTX_WORK] >= atomic_load_explicit(&p->slot[6 + slot], memory_order_relaxed)) return ins;
+  if (c[CTX_VERDICT] == 0 || c[CTX_WORK] >= atomic_load_explicit(&p->slot[6 + slot], memory_order_relaxed) ||
+      (c[CTX_VERDICT] == 1 && !tested_fast(p)))
+    return ins;
   lean_inc(o);
   release_storage(ins, j, o);
   o = lean_sarray_ensure_exclusive(o);
@@ -774,7 +851,9 @@ LEAN_EXPORT lean_obj_res numlean_jit_launch_on(b_lean_obj_arg k, size_t slot, ui
   b[2] = lean_unbox(p);
   b[3] = (size_t)z;
   jit_body body = (jit_body)((jit_entry_fn)entry)((size_t)a, 2, 0);
-  if (!body || c[CTX_WORK] >= atomic_load_explicit(&cell->slot[6 + slot], memory_order_relaxed)) goto general;
+  if (!body || c[CTX_WORK] >= atomic_load_explicit(&cell->slot[6 + slot], memory_order_relaxed) ||
+      (c[CTX_VERDICT] == 1 && !tested_fast(cell)))
+    goto general;
   body((size_t)(c + CTX_HEAD), 0, ng);
   return y;
 general:;

@@ -19,7 +19,8 @@ Three kinds of test:
   `0.49999999999999994`, large values, `±∞` and `NaN`;
 * the compiled code gives the same bits (`#guard`), and the model bodies agree with C on a sample
   of bit patterns at run time;
-* `floorInt` does not saturate and agrees with `(Float.floor x).toInt64.toInt` for `|x| < 2⁶³`;
+* `floorInt` does not saturate and agrees with `(Float.floor x).toInt64.toInt` for `|x| < 2⁶³`; its compiled code
+  (C `floor` and a conversion below `2⁶³`) agrees with its model `floorIntModel` on the edges and on random bits;
   `cellIndex` on the edge cases.
 -/
 
@@ -265,6 +266,49 @@ def inf32 : Float32 := Float32.ofBits 0x7F800000
 #guard Float32.floorInt (-3e9) == -3000000000
 #guard Float64.floorInt nan64 == 0 && Float64.floorInt inf64 == 0 && Float64.floorInt (-inf64) == 0
 #guard Float32.floorInt nan32 == 0 && Float32.floorInt inf32 == 0 && Float32.floorInt (-inf32) == 0
+
+/-! ### The compiled code of `floorInt` against its model
+
+`floorInt` runs C `floor` and a conversion for `|x| < 2⁶³` (`implemented_by`); `floorIntModel` is its logical body,
+compiled. They agree on the boundaries of the fast path (`2⁶³` and the floats next to it, `-2⁶³`, the last fractions,
+subnormals, `±∞`, NaN) and on random bit patterns, half of them with the exponent moved to where the fast path ends. -/
+
+def edges64 : List Float := [0.0, -0.0, 0.5, -0.5, 1.0, -1.0, 4503599627370495.5, -4503599627370495.5,
+  9007199254740992.0, -9007199254740994.0, Float.ofBits 0x43DFFFFFFFFFFFFF, Float.ofBits 0xC3DFFFFFFFFFFFFF,
+  Float.ofBits 0x43E0000000000000, Float.ofBits 0xC3E0000000000000, Float.ofBits 0x43E0000000000001,
+  Float.ofBits 0xC3E0000000000001, 1e19, -1e19, 1e300, -1e300, Float.ofBits 1, Float.ofBits 0x8000000000000001,
+  1e-310, -1e-310, nan64, inf64, -inf64]
+
+def edges32 : List Float32 := [0.0, -0.0, 0.5, -0.5, 1.0, -1.0, 8388607.5, -8388607.5, Float32.ofBits 0x5EFFFFFF,
+  Float32.ofBits 0xDEFFFFFF, Float32.ofBits 0x5F000000, Float32.ofBits 0xDF000000, Float32.ofBits 0x5F000001,
+  Float32.ofBits 0xDF000001, 1e30, -1e30, Float32.ofBits 1, Float32.ofBits 0x80000001, nan32, inf32, -inf32]
+
+#guard edges64.all fun x => Float64.floorInt x == Float64.floorIntModel x
+#guard edges32.all fun x => Float32.floorInt x == Float32.floorIntModel x
+
+/-- `floorInt` and `floorIntModel` on `2 n` bit patterns, half with exponents `1019 … 1090` (`2⁻⁴` to `2⁶⁷`, so on both sides of
+`2⁶³`). -/
+def floorIntNativeAgrees64 (n : Nat) : Bool := Id.run do
+  for i in [0:n] do
+    let b := sample i
+    let ex : UInt64 := (1019 : UInt64) + (b >>> (52 : UInt64)) % (72 : UInt64)
+    let b' : UInt64 := (b &&& (0x800FFFFFFFFFFFFF : UInt64)) ||| (ex <<< (52 : UInt64))
+    for y in [Float.ofBits b, Float.ofBits b'] do
+      unless Float64.floorInt y == Float64.floorIntModel y do return false
+  return true
+
+/-- As `floorIntNativeAgrees64` at `Float32`, exponents `123 … 194` (the same span). -/
+def floorIntNativeAgrees32 (n : Nat) : Bool := Id.run do
+  for i in [0:n] do
+    let b := (sample i).toUInt32
+    let ex : UInt32 := (123 : UInt32) + (b >>> (23 : UInt32)) % (72 : UInt32)
+    let b' : UInt32 := (b &&& (0x807FFFFF : UInt32)) ||| (ex <<< (23 : UInt32))
+    for y in [Float32.ofBits b, Float32.ofBits b'] do
+      unless Float32.floorInt y == Float32.floorIntModel y do return false
+  return true
+
+#guard floorIntNativeAgrees64 20000
+#guard floorIntNativeAgrees32 20000
 
 /-! ### `cellIndex` -/
 

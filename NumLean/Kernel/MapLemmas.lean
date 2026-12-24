@@ -14,6 +14,7 @@ The theorems about `Kernel/Map.lean`, in the namespace `NumLean.Tensor.Lemmas`, 
 `KernelOps`. They mention the function `f` only:
 
 * `getElem_map`, `map_eq_ofFn`, `getElem_zipWith`, `zipWith_eq_ofFn`: the entries of the maps;
+* `getElem_updateK`, `updateK_eq_ofFn`: the entries of an update;
 * `mapSum_eq_foldl`, `mapSum_eq_foldl_fin`, `mapMax_eq_foldl`: the reductions are the left folds in the order of the entries.
 -/
 
@@ -54,6 +55,18 @@ theorem zipWith_eq_ofFn (f : X → X → X) (x y : Tensor X I)
     (c : ∀ x y : Tensor X (Fin nI), MapKernel R (fun i : Fin nI => f x[i] y[i]) x) :
     x.zipWith f y c = Tensor.ofFn fun i => f x[i] y[i] :=
   Tensor.Lemmas.ext fun i => by simp
+
+/-- An entry of `updateK`. -/
+@[simp] theorem getElem_updateK {J : Type} {nJ : Nat} [IndexType J nJ] {q : Rank} {sh : Shape q}
+    [TensorIndexType J nJ q sh] (u : Tensor X J) (f : J → X → X)
+    (c : ∀ u : Tensor X J, MapKernel R (fun j => f j u[j]) u) (j : J) : (u.updateK f c)[j] = f j u[j] :=
+  MapKernel.Lemmas.getElem_run (c u) j
+
+/-- `updateK` is `Tensor.ofFn` of the update. -/
+theorem updateK_eq_ofFn {J : Type} {nJ : Nat} [IndexType J nJ] {q : Rank} {sh : Shape q}
+    [TensorIndexType J nJ q sh] (u : Tensor X J) (f : J → X → X)
+    (c : ∀ u : Tensor X J, MapKernel R (fun j => f j u[j]) u) : u.updateK f c = Tensor.ofFn fun j => f j u[j] :=
+  Tensor.Lemmas.ext fun j => by simp
 
 omit ke in
 /-- `mapSum` is the left fold of `+` over `f` of the entries, from `0`, in the order of `IndexType.fromFin`. -/

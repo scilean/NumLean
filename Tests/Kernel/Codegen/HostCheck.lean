@@ -29,7 +29,8 @@ For every launch of the list `launches`, at `Float64` and `Float32` and with 64-
 2. a C program is written around it: the inputs of the launch as arrays (reals by their bit patterns), the call
    of `kmain` **built from `Kernel.launchSig`** (every argument by its role), and a loop that prints the bits of
    the output; once with the flag `all_in = 0` (the code with the bounds tests) and, for a launch whose loads and
-   stores are all inside, once with `all_in = 1` (the code without them);
+   stores are all inside, once with `all_in = 1` (the code without them) and, when the output is not the storage of an
+   input, once with `all_in = 2` (`Codegen.flagOwn`: the components of an element stored as they are computed);
 3. the program is compiled with `cc -O2 -ffp-contract=off -mfma` and run (and, when the compiler has them, again
    with the address and undefined-behaviour sanitizers, which catch a read outside a buffer, and, with `clang`,
    with the flags whose transformations the pragmas of the text undo, `-fno-honor-nans`, `-fassociative-math`,
@@ -65,7 +66,8 @@ Tests/Kernel/Codegen/host-check.sh
 ```
 
 (from anywhere in the repository), which elaborates this file: the check runs in `#eval main` below and fails the
-build of this module on any difference.
+build of this module on any difference. `NUMLEAN_HOSTCHECK_ONLY=a,b Tests/Kernel/Codegen/host-check.sh` checks only the
+launches whose names contain `a` or `b` (the whole check takes longer than ten minutes on a loaded machine).
 
 `checkTwins` does the same for the C of the elementary functions of compiled Lean code
 (`NumLean/Scalar/Internal/ElementaryCalls.lean`): its text is taken from the environment, for four neighbouring calls and for a
@@ -281,6 +283,9 @@ stores into a buffer it reads); `init` must then be the contents of that input. 
 def check (cc : CC) (X : PrecOps R) (w : IntW) (name : String) (k : Kernel) (params : Env R k.sig.params)
     (ins : Ins R k.sig.bufs) (gdims : List Nat) {m : Nat} (init : Tensor R (Fin m)) (inside : Bool)
     (inPlace : Option Nat := none) (par : Bool := false) : IO Unit := do
+  -- `NUMLEAN_HOSTCHECK_ONLY=a,b`: only the launches whose names contain `a` or `b`
+  if let some only ← IO.getEnv "NUMLEAN_HOSTCHECK_ONLY" then
+    unless (only.splitOn ",").any (fun p => (name.splitOn p).length > 1) do return
   let issues := k.codegenIssues
   unless issues.isEmpty do throw (IO.userError s!"host check: {name}: {issues}")
   let istore := Ins.istore k.sig.bufs ins
@@ -290,7 +295,8 @@ def check (cc : CC) (X : PrecOps R) (w : IntW) (name : String) (k : Kernel) (par
   let ref := k.evalTensor params ins gdims init
   let canon (u : UInt64) : UInt64 := if X.isNaN u then 0 else u
   let expected : List UInt64 := (List.finRange m).map fun i => canon (X.bits ref[i])
-  let flags := if inside then [0, 1] else [0]
+  -- `Codegen.flagOwn` too for a launch whose output is its own (the phase `1` of the entry sets it so)
+  let flags := if inside then (if inPlace.isNone then [0, 1, Codegen.flagOwn] else [0, 1]) else [0]
   let out : CArr :=
     { cty := X.cty, bitsTy := some X.bitsTy, elems := m, dims := [m]
       vals := (List.finRange m).map fun i => hex (X.bits init[i]).toNat }
@@ -511,6 +517,17 @@ def launches (cc : CC) (X : PrecOps R) (w : IntW) : IO Unit := do
   check cc X w "outerK" outerK.toKernel () (↑(vec 3 (g X 17)), ↑(vec 4 (g X 18)), ()) [3, 4] (z 12) true
     (par := true)
   check cc X w "outerK_1" outerK.toKernel () (↑(vec 5 (g X 17)), ↑(vec 1 (g X 18)), ()) [5] (z 5) true (par := true)
+  -- `rows3`: a grid of two axes with an inner axis of 3; the teams split it inside rows, so a range has a clamped head, full rows
+  -- and a clamped tail, or lies in one row
+  check cc X w "rows3" rows3.toKernel () (↑(vec 33 (g X 20)), ()) [11, 3] (z 33) true (par := true)
+  check cc X w "rows3_wide" rows3.toKernel () (↑(vec 26 (g X 21)), ()) [2, 13] (z 26) true (par := true)
+  -- `prevRow`: a residue by a parameter that the conditions make positive, the plain `%` without tests; `d` is `0`, `-1`
+  -- or `3`: its quotient keeps its guards
+  for d in [(0 : Int), -1, 3] do
+    check cc X w s!"prevRow_{d}" prevRow.toKernel ((11 : Int), (d, ())) (↑(vec 33 (g X 20)), ()) [11, 3] (z 33) true
+      (par := true)
+  check cc X w "prevRow_1" prevRow.toKernel ((1 : Int), ((2 : Int), ())) (↑(vec 13 (g X 20)), ()) [1, 13] (z 13) true
+    (par := true)
   check cc X w "mixedAxes" mixedAxes.toKernel () (↑(vec 31 (g X 19)), ()) [2, 3, 4] (z 24) true (par := true)
   -- a shared array of vectors, with a store and a load outside it
   check cc X w "sharedVecs" sharedVecs () (↑(vec 6 (g X 23)), ()) [2] (z 6) false

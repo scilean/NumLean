@@ -11,14 +11,19 @@ public import NumLean.Kernel.IR.Builtin
 public import NumLean.Kernel.IR.BuiltinLemmas
 public import NumLean.Kernel.IR.ElemKernel
 public import NumLean.Kernel.IR.ElemKernelLemmas
+public import NumLean.Kernel.IR.ElemSplit
+public import NumLean.Kernel.IR.ElemSplitLemmas
 public import NumLean.Kernel.IR.Eval
 public import NumLean.Kernel.IR.EvalLemmas
 public import NumLean.Kernel.IR.Index
 public import NumLean.Kernel.IR.IndexLemmas
 public import NumLean.Kernel.IR.Internal.Axes
 public import NumLean.Kernel.IR.Internal.ElemKernel
+public import NumLean.Kernel.IR.Internal.ElemSplit
 public import NumLean.Kernel.IR.Internal.Eval
 public import NumLean.Kernel.IR.Internal.Interval
+public import NumLean.Kernel.IR.Internal.KernelBodyAttr
+public import NumLean.Kernel.IR.Internal.KernelEvalAttr
 public import NumLean.Kernel.IR.Internal.Loads
 public import NumLean.Kernel.IR.Internal.Subst
 public import NumLean.Kernel.IR.Internal.WP
@@ -26,6 +31,9 @@ public import NumLean.Kernel.IR.Interval
 public import NumLean.Kernel.IR.IntervalLemmas
 public import NumLean.Kernel.IR.KFun
 public import NumLean.Kernel.IR.KFunLemmas
+public import NumLean.Kernel.IR.KProc
+public import NumLean.Kernel.IR.KProcLemmas
+public import NumLean.Kernel.IR.KernelEvalLemmas
 public import NumLean.Kernel.IR.Loads
 public import NumLean.Kernel.IR.LoadsLemmas
 public import NumLean.Kernel.IR.Matrix
@@ -86,13 +94,15 @@ ways to write and to specify a kernel; elsewhere in the library they are called 
 4. `Eval`: the semantics `Expr.eval`, `Stmt.eval`, `Stmt.writes`, `Body.eval`, `ElemKernel.evalAt`, and the
    conventions a backend must follow (integers, loads out of bounds, the order of sums).
 5. `Prog`: `Kernel`, its program `Prog`, and the semantics of a work-group (`Kernel.evalGroup`).
-6. `ElemKernel`: `ElemKernel.toKernel`.
+6. `ElemKernel`: `ElemKernel.toKernel`; `ElemSplit`: `ElemKernel.toKernelSplit`, an element of `m` reals into `m`
+   outputs.
 
 Tools on the trees:
 
 * `Subst`: substitution, how a tree is placed in another signature (`Expr.subst`, `Body.toStore`);
 * `Loads`: propositions about every load a tree performs (`Expr.Loads`, `Stmt.Loads`);
 * `KFun`: kernel functions, a specification with an implementation in the language and a proof (`KFun`);
+* `KProc`: kernel procedures, kernel functions with buffer arguments and several results (`KProc`, `VarList`);
 * `WP`: Hoare triples about statements for the tactic `vcgen`;
 * `Uses`: lists read off a tree (`Expr.dimUses`, `Expr.userPrims`, `Stmt.storesTo`).
 

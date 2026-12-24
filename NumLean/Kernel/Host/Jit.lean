@@ -8,6 +8,7 @@ public import NumLean.Kernel.Host.Jit.Body
 public import NumLean.Kernel.Host.Jit.Collect
 public import NumLean.Kernel.Host.Jit.Entry
 public import NumLean.Kernel.Host.Jit.KernelOps
+public import NumLean.Kernel.Host.Jit.KernelsOf
 public import NumLean.Kernel.Host.Jit.Launch
 public import NumLean.Kernel.Host.Jit.Precompile
 public import NumLean.Kernel.Host.Jit.Register
@@ -34,6 +35,7 @@ by `dlopen`. What a launch must know about its scalar comes with the certificate
 * `Jit/Register`: `kernel_precompile k at Float64`: the text of a kernel compiled with a module, its entry put into the
   table of the process when the module is initialised.
 * `Jit/Collect`: the closed kernels that a declaration launches, read from its definition.
+* `Jit/KernelsOf`: `kernels_of% p`, the closed kernels that the declarations under a prefix launch, for a test.
 * `Jit/Precompile`: `@[jit_precompile Float64 (d := 2, 3)]`: those kernels compiled with the module of the declaration, and the
   linter `linter.numlean.jitSites`.
 * `Jit/KernelOps`: the host as the backend of code generic in the scalar: `instKernelOpsHost`, logically the

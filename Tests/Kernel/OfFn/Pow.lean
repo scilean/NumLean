@@ -21,8 +21,10 @@ namespace NumLean.Tests.KernelLang.OfFnPow
 
 section Generic
 
+-- `[KernelOps R]`: without it the launches of the section find the default instance, the interpreter, at every scalar
+-- (`interpretedLaunches` counted them when the test program started)
 variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
-  [HasDefaultFlatRepr R Rs] [ArrayType Rs R]
+  [HasDefaultFlatRepr R Rs] [ArrayType Rs R] [KernelOps R]
 
 /-- Squares, cubes and a fifth power, in every model. -/
 def powers {n : Nat} (x : R^[n]) : R^[n] := Tensor.ofFnK fun i => x[i] ^ 2 + x[i] ^ 3 - x[i] ^ 5
@@ -34,6 +36,10 @@ def sqDists {n k d : Nat} (P : R^[n, d]) (C : R^[k, d]) : R^[n, k] :=
   Tensor.ofFnK fun ij => sum d fun l => (P[ij.1, l] - C[ij.2, l]) ^ 2
 
 end Generic
+
+-- the generic launch at both floats is compiled with the module too: `agree` and `agree32` run it when the program starts,
+-- and a child process of the tests then compiles nothing (`Tests/Kernel/Host/JitCore.lean` counts the libraries it makes)
+attribute [jit_precompile Float32, Float64] powers
 
 /-! ### At `Float64`
 

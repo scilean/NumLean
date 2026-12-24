@@ -74,8 +74,10 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
   - `Kernel/Machine.lean`: Machine: a kernel on machine integers
   - `Kernel/Map.lean`: Element-wise maps and their reductions, each as one launch
   - `Kernel/Model.lean`: Scalar model bundles
+  - `Kernel/ModelProc.lean`: Kernel procedures specified at a model: `KProcM`
   - `Kernel/Notation.lean`: Notation: `kernel%` and `kernel_fn`
   - `Kernel/OfFn.lean`: `Tensor.ofFnK`: `Tensor.ofFn` as one kernel launch
+  - `Kernel/OfFnSplit.lean`: `Tensor.ofFnK₂`, `Tensor.ofFnK₃`: one launch, several outputs
   - `Kernel/Ops.lean`: Ops: the operations of NumLean's tensor classes, written with kernels
   - `Kernel/Relation.lean`: Relation: index maps given in both directions, for adjoints of gathers
   - `Kernel/Ring.lean`: Ring: `TensorRingOps` from the kernels
@@ -83,6 +85,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
   - `Kernel/Scan.lean`: Prefix sums over the axes a layout selects: `Tensor.scan`
   - `Kernel/Softmax.lean`: The maximum, the minimum, `logsumexp` and `softmax`, on the element-wise maps
   - `Kernel/TuningFiles.lean`: Tuning files: how the tuning table of a backend is chosen when NumLean is built
+  - `Kernel/Window.lean`: `Tensor.ofWindowK`: a periodic stencil on a 2D grid, as one launch
   - `Kernel/Codegen/`: Codegen: a kernel as C text
     - `Kernel/Codegen/C.lean`: A small C tree
     - `Kernel/Codegen/Dialect.lean`: Dialects of C
@@ -125,6 +128,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Kernel/Host/Gemm.lean`: The matrix product on the machine that runs: `Host.gemmNew`, `Host.gemm`
     - `Kernel/Host/Jit.lean`: Jit: kernels compiled on the host
     - `Kernel/Host/Model.lean`: The scalar models of the host: the float scalars, `ℝ` and `ℂ`
+    - `Kernel/Host/OfFnVerdict.lean`: The verdict of a `Tensor.ofFnK` call
     - `Kernel/Host/Par.lean`: The threads of the host
     - `Kernel/Host/Precompiled.lean`: The kernels of the tensor algebra, compiled with the library
     - `Kernel/Host/Ring.lean`: `TensorRingOps` of the host: the compiled structure `Host.tensorRingOps` and its specification
@@ -141,8 +145,10 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Kernel/Host/Jit/`: Jit: kernels compiled on the host
       - `Kernel/Host/Jit/Body.lean`: The text of the body of a kernel
       - `Kernel/Host/Jit/Collect.lean`: The kernels that a declaration launches
+      - `Kernel/Host/Jit/Digest.lean`: The digest of a text: SHA-256
       - `Kernel/Host/Jit/Entry.lean`: The entry of a kernel: C that reads the arguments of a launch from Lean's objects
       - `Kernel/Host/Jit/KernelOps.lean`: The host as a backend of code generic in the scalar
+      - `Kernel/Host/Jit/KernelsOf.lean`: `kernels_of%`: the kernels of a library
       - `Kernel/Host/Jit/Launch.lean`: The launch of a kernel through its entry
       - `Kernel/Host/Jit/Precompile.lean`: `@[jit_precompile …]`: the kernels that a declaration launches, compiled with the module
       - `Kernel/Host/Jit/Register.lean`: Kernels compiled with a module, and registered when it is initialised
@@ -161,10 +167,12 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Kernel/IR/Basic.lean`: The kernel IR: expressions, statements and per-element kernels
     - `Kernel/IR/Builtin.lean`: The core names of the kernel language that have no counterpart in NumLean
     - `Kernel/IR/ElemKernel.lean`: A per-element kernel is a kernel
+    - `Kernel/IR/ElemSplit.lean`: A per-element kernel with several outputs
     - `Kernel/IR/Eval.lean`: The semantics, polymorphic in the model
     - `Kernel/IR/Index.lean`: Multi-indices, as derived forms
     - `Kernel/IR/Interval.lean`: Intervals of integers
     - `Kernel/IR/KFun.lean`: Kernel functions and primitives
+    - `Kernel/IR/KProc.lean`: Kernel procedures: kernel functions with buffer arguments and several results
     - `Kernel/IR/Loads.lean`: The loads of an expression and of a statement
     - `Kernel/IR/Matrix.lean`: Vectors and matrices: the terms the kernel notation is made of
     - `Kernel/IR/OwnLoads.lean`: A buffer that a kernel reads at its own element only
@@ -174,8 +182,8 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Kernel/IR/Subst.lean`: Substitution: placing a tree in another signature, among other locals, at another item
     - `Kernel/IR/Ty.lean`: The types, variables and signature of the kernel language
     - `Kernel/IR/Uses.lean`: What a tree reads and calls
-    - `Kernel/IR/WP.lean`: Hoare triples about statements, for Lean's `vcgen`
-    - `Kernel/IR/Internal/`: tier 3, 7 files
+    - `Kernel/IR/WP.lean`: Hoare triples about statements and bodies, for Lean's `vcgen`
+    - `Kernel/IR/Internal/`: tier 3, 10 files
   - `Kernel/Internal/`: tier 3, 1 file
   - `Kernel/Lib/`: Lib: kernels and the functions to call from kernels
     - `Kernel/Lib/Floor.lean`: The floor of a real whose range the caller proves: `floorIn lo hi`
@@ -225,9 +233,10 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
   - `Kernel/Map/`: Element-wise maps and their reductions, each as one launch
     - `Kernel/Map/Compile.lean`: The `compile_map` tactic
   - `Kernel/Notation/`: Notation: `kernel%` and `kernel_fn`
+    - `Kernel/Notation/Delab.lean`: Printing the IR in the kernel notation
     - `Kernel/Notation/Kernel.lean`: `kernel%` and `kernel_fn`
     - `Kernel/Notation/Syntax.lean`: The `kernel%` syntax
-    - `Kernel/Notation/Internal/`: tier 3, 2 files
+    - `Kernel/Notation/Internal/`: tier 3, 3 files
   - `Kernel/OfFn/`: `Tensor.ofFnK`: `Tensor.ofFn` as one kernel launch
     - `Kernel/OfFn/Compile.lean`: The `compile_ofFn` tactic
     - `Kernel/OfFn/Internal/`: tier 3, 4 files
@@ -258,6 +267,8 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Kernel/Run/Buffers.lean`: The inputs of a launch: tensors as buffers
     - `Kernel/Run/Cached.lean`: Families of kernels, built once
     - `Kernel/Run/ElemKernel.lean`: A per-element kernel on tensors: one launch of its kernel
+    - `Kernel/Run/ElemSplit.lean`: A per-element kernel with several outputs on tensors
+    - `Kernel/Run/Group.lean`: The values of a work-group, by work item
     - `Kernel/Run/InPlace.lean`: Proving that a launch may store into a buffer it reads, step by step
     - `Kernel/Run/Independent.lean`: What a launch demands: independent stores, and loads that an update in place allows
     - `Kernel/Run/JitUnfold.lean`: Which declarations launch kernels, and `@[jit_unfold]`
@@ -268,7 +279,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Kernel/Run/Semantics.lean`: The reference semantics at run time: a stop, or an opt-in
     - `Kernel/Run/StoreKernel.lean`: Store kernels: work items that store to computed locations
     - `Kernel/Run/Stores.lean`: Lists of stores
-    - `Kernel/Run/Internal/`: tier 3, 6 files
+    - `Kernel/Run/Internal/`: tier 3, 9 files
     - `Kernel/Run/StoreKernel/`: Store kernels: work items that store to computed locations
       - `Kernel/Run/StoreKernel/Run.lean`: Store kernels on tensors
 - `Loop/`: Loops: folds, ranges and the `for_all` notation

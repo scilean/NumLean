@@ -16,6 +16,8 @@ public import NumLean.Kernel.Map.Compile
 public import NumLean.Kernel.MapLemmas
 public import NumLean.Kernel.Model
 public import NumLean.Kernel.ModelLemmas
+public import NumLean.Kernel.ModelProc
+public import NumLean.Kernel.ModelProcLemmas
 public import NumLean.Kernel.Notation
 public import NumLean.Kernel.OfFn
 public import NumLean.Kernel.OfFn.Compile
@@ -24,6 +26,8 @@ public import NumLean.Kernel.OfFn.Internal.Lookup
 public import NumLean.Kernel.OfFn.Internal.Meta
 public import NumLean.Kernel.OfFn.Internal.Rules
 public import NumLean.Kernel.OfFnLemmas
+public import NumLean.Kernel.OfFnSplit
+public import NumLean.Kernel.OfFnSplitLemmas
 public import NumLean.Kernel.Ops
 public import NumLean.Kernel.Relation
 public import NumLean.Kernel.Ring
@@ -33,6 +37,8 @@ public import NumLean.Kernel.ScanLemmas
 public import NumLean.Kernel.Softmax
 public import NumLean.Kernel.SoftmaxLemmas
 public import NumLean.Kernel.TuningFiles
+public import NumLean.Kernel.Window
+public import NumLean.Kernel.WindowLemmas
 
 /-!
 # Kernel: expressions and programs that a backend runs as one kernel
@@ -77,6 +83,8 @@ On the side:
 
 * `Kernel/Model.lean`: the scalar models `RealModelOps`, `ComplexModelOps`: a scalar with its storage, its tensor operations and the backend
   of its launches. The instances are in `Kernel/Host/Model.lean`.
+* `Kernel/ModelProc.lean`: `KProcM`, a kernel procedure specified at the models `RealModelOps` (`kernel_fn … at
+  RealModelOps`); its rule of `vcgen` in `Kernel/ModelProcLemmas.lean`.
 * `Kernel/OfFn.lean`, `Kernel/OfFn/`: `Tensor.ofFnK`, `Tensor.ofFn` as one launch of a per-element kernel that
   the tactic `compile_ofFn` translates from the body of a lambda.
 * `Kernel/Map.lean`, `Kernel/Map/`: `Tensor.map`, `zipWith`, `mapSum`, `mapMax`, the launches of a kernel that `compile_map`

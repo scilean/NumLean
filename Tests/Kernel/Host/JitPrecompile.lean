@@ -28,15 +28,19 @@ public meta import Tests.Kernel.Host.JitPrecompile.Unexposed
 **When this module is elaborated**:
 
 * equal texts are compiled once, across modules: `again` has the kernels of `scaleAdd`, and adds no entry;
+* the heartbeats of a declaration bound each choice of values, not all of them together (`manyChoices`);
+* a `match` on a listed value and a launch is decided by the value, also when both are in one tuple or
+  `Option`, and a launch met several times is collected once (`multiples`);
 * both builds are there, or those of `(target …)`;
 * a called declaration is a warning when it is compiled at another scalar only, also where the call is a parameter of a launch,
   when one of its values is `_`, and through a declaration without the attribute; a family of kernels is no such call; none when it is compiled, also when that call is all that the caller launches;
 * the body of another module that does not expose it is refused, with what to do;
-* the messages: an unlisted parameter, a number computed at run time, a declaration that launches nothing, a recursive one, a `partial` one, an
+* the messages: an unlisted parameter, a number computed at run time, also the variable of a `fun`, a declaration that launches nothing, a recursive one, a `partial` one, an
   unknown parameter, a wrong number of values, a called declaration whose launches are not compiled;
 * `(d := _)` leaves the launches that depend on `d` to the JIT and compiles the others;
 * the linter `linter.numlean.jitSites`: a warning at a definition that launches, also through a helper that is looked
-  through, none with either attribute, and one at a helper that is not tagged.
+  through, none with either attribute, and one at a helper that is not tagged; none with `@[jit_at_launch]`, which is an
+  error at a definition that launches no kernel of its own.
 -/
 
 @[expose] public section
@@ -114,7 +118,42 @@ def loops (conv : Float → R) (bits : {n : Nat} → R^[n] → Array UInt64) : L
   let row : Layout h(n) h(n) := FinHTupleMap.contiguous1D 0 (by omega)
   let s2 (z : R^[n]) : R^[n] := Tensor.ofFn fun i => conv 7 * z[i] - a
   let s3 (z : R^[n]) : R^[n] := Tensor.ofFn fun i => conv 8 * z[i] - a
-  [("tileProduct 2", bits (tileProduct 2 I J K A B), bits prod), ("tileProduct 3", bits (tileProduct 3 I J K A B), bits prod),
+  let ref (f : R → R) (old : R^[n]) : R^[n] := Tensor.ofFn fun i => if i.val < n / 4 * 4 then f x[i] else old[i]
+  let (u, v) := twoOutputs x
+  let (u', v') := twoOutputsFrom x y ones
+  let sc (c : Float) (z : R^[n]) : R^[n] := Tensor.ofFn fun i => conv c * z[i] + a
+  [("matchValue", bits (matchValue 1 a x), bits (sc 22 (sc 21 x))),
+    ("matchSucc", bits (matchSucc 2 a x), bits (sc 25 (sc 21 x))),
+    ("pairValue", bits (pairValue 1 a x), bits (sc 22 (sc 21 x))),
+    ("pairNumber", bits (pairNumber 21 a x), bits (sc 22 (sc 21 x))),
+    ("levels", bits (levels 21 a x), bits (sc 23 (sc 22 (sc 21 x)))),
+    ("optional, 1", bits (optional 1 a x), bits (sc 22 (sc 21 x))),
+    ("optional, 2", bits (optional 2 a x), bits (sc 23 x)),
+    ("pairNested", bits (pairNested 1 a x), bits (sc 25 (Tensor.zipWith (fun u v => u + v) (sc 21 x) (sc 22 (sc 21 x))))),
+    ("plainHelper", bits (plainHelper 21 a x), bits (sc 22 (sc 21 x))),
+    ("plainHelperValue", bits (plainHelperValue 21 a x), bits (sc 22 (sc 21 x))),
+    ("swapped", bits (swapped 22 a x), bits (sc 22 (sc 21 x))),
+    ("composedSteps", bits (composedSteps 21 a x), bits (sc 23 (sc 22 (sc 21 x)))),
+    ("composedLets", bits (composedLets 21 a x), bits (sc 23 (sc 22 (sc 21 x)))),
+    ("levelIf, 21", bits (levelIf 21 a x), bits (sc 22 (sc 21 x))),
+    ("levelIf, 22", bits (levelIf 22 a x), bits (sc 23 (sc 22 x))),
+    ("halved", bits (halved 42 a x), bits (sc 21 (sc 22 x))),
+    ("coarserTwice, 21", bits (coarserTwice 21 a x), bits (sc 21 (sc 21 (sc 21 x)))),
+    ("coarserTwice, 24", bits (coarserTwice 24 a x), bits (sc 22 (sc 23 (sc 24 x)))),
+    ("coarserIf, 22", bits (coarserIf 22 a x), bits (sc 22 (sc 22 x))),
+    ("coarserIf, 24", bits (coarserIf 24 a x), bits (sc 23 (sc 24 x))),
+    ("threshold", bits (threshold a x), bits (if n + 4096 ≤ 65536 then sc 21 x else sc 22 x)),
+    ("largeConstants", bits (largeConstants 3 a x), bits (if min (n * 1000000) (2 ^ 30) < 30000000 then sc 22 x else sc 24 x)),
+    ("counted", bits (counted 20 a x), bits (sc 22 (sc 21 x))),
+    ("tooDeep", bits (tooDeep 1000 a x), bits (if min 1000 n = 5 then sc 21 x else sc 22 x)),
+    ("levelBif, 21", bits (levelBif 21 a x), bits (sc 22 (sc 21 x))),
+    ("levelBif, 22", bits (levelBif 22 a x), bits (sc 23 (sc 22 x))),
+    ("ifValue", bits (ifValue 2 a x), bits (sc 22 x)),
+    ("twoOutputs, 1", bits u, bits (ref (fun t => t * conv 2) (Tensor.replicate 0))),
+    ("twoOutputs, 2", bits v, bits (ref (fun t => t + conv 1) (Tensor.replicate 0))),
+    ("twoOutputsFrom, 1", bits u', bits (ref (fun t => t * conv 2) y)),
+    ("twoOutputsFrom, 2", bits v', bits (ref (fun t => t + conv 1) ones)),
+    ("tileProduct 2", bits (tileProduct 2 I J K A B), bits prod), ("tileProduct 3", bits (tileProduct 3 I J K A B), bits prod),
     ("fluxes", bits (flat f), bits (flat fRef)),
     ("mulLayout 1", bits (mulLayout a x row y row (FinHTupleMap.Lemmas.injective_contiguous1D _ _)),
       bits (Tensor.ofFn fun i => y[i] * x[i] : R^[n])),
@@ -208,6 +247,71 @@ run_meta do
   let env ← Lean.getEnv
   unless entries env `again == 0 do throwError "an equal text was compiled again"
   unless entries env `partly == 1 do throwError "(c := _): {entries env `partly} kernels, expected 1"
+
+/-- Twenty choices of values, the kernels of which are there already. -/
+def manyChoices (e : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  launchAdd (e % 2 + 5) s (launchAdd (6 - e % 2) s (launchAdd (e % 2 + 5) s x))
+
+-- every choice has the heartbeats of a declaration (one takes about 15 of the 200): the number of choices is not bounded by them
+#guard_msgs in
+set_option maxHeartbeats 200 in
+attribute [jit_precompile Float64 (e := 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20)] manyChoices
+
+-- and it is bounded by them
+/-- error: (deterministic) timeout -/
+#guard_msgs (substring := true) in
+set_option maxHeartbeats 10 in
+attribute [jit_precompile Float32 (e := 1)] manyChoices
+
+open NumLean.KernelLang.Host.Jit in
+/-- The kernels of `n` at `Float64` with the value `d` of its parameter `d`: the multiple `c` for `scaleAdd c false`, and `0` for one
+that is written in `n` itself (of a `Tensor.zipWith`). Any other is an error. -/
+meta def multiples (n : Lean.Name) (d : Option Nat) : Lean.MetaM (List Nat) := do
+  let vals := d.toList.map fun d => (`d, Lean.mkNatLit d)
+  let (ks, _) ← kernelsOf n (some (Lean.mkConst ``Float64)) vals [] []
+  ks.toList.mapM fun (_, k) => do
+    let some e := k.find? (·.isAppOf ``scaleAdd) | do
+      unless k.getUsedConstants.any (n.isPrefixOf ·) do throwError "{n} launches another kernel:{Lean.indentExpr k}"
+      return 0
+    let some c ← Lean.Meta.evalNat e.getAppArgs[0]! | throwError "{n} launches{Lean.indentExpr e}"
+    return c
+
+-- a listed value decides a `match` that is also on a launch, and every kernel is collected once
+#guard_msgs in
+run_meta do
+  for (n, d, want) in [(``matchValue, some 1, [21, 22]), (``matchValue, some 3, [21, 23]), (``matchSucc, some 0, [21, 22]),
+      (``matchSucc, some 2, [21, 25]), (``matchTwice, none, [0, 0, 21, 22]),
+      (``pairValue, some 1, [21, 22]), (``pairValue, some 2, [21, 23]), (``pairNumber, some 21, [21, 22]),
+      (``levels, some 21, [21, 22, 23]), (``optional, some 1, [21, 22]), (``optional, some 2, [23]),
+      (``pairNested, some 1, [0, 21, 22, 25]), (``pairNested, some 0, [21, 22, 23]), (``ifValue, some 1, [21]), (``ifValue, some 2, [22]),
+      (``plainHelper, some 21, [21, 22]), (``plainHelperValue, some 21, [21, 22]), (``plainHelperValue, some 5, [21, 23]),
+      (``swapped, some 22, [21, 22]), (``composedSteps, some 21, [21, 22, 23]), (``composedLets, some 21, [21, 22, 23]),
+      (``levelIf, some 21, [21, 22]), (``levelIf, some 22, [22, 23]), (``levelBif, some 21, [21, 22]), (``levelBif, some 22, [22, 23]),
+      (``levelBif, some 23, [23, 24]),
+      (``halved, some 42, [21, 22]), (``coarserTwice, some 21, [21]), (``coarserTwice, some 24, [22, 23, 24]), (``coarserIf, some 22, [22]),
+      (``coarserIf, some 24, [23, 24]), (``manySteps, some 11, [21, 22]), (``manySteps, some 12, [21, 23]),
+      (``tooDeep, some 1000, [21, 22]), (``threshold, none, [21, 22]), (``largeConstants, some 3, [21, 22, 23, 24]),
+      (``counted, some 20, [21, 22]), (``counted, some 100000, [21, 22, 23])] do
+    let got ← multiples n d
+    unless (got.toArray.qsort (· < ·)).toList == want && got.length == want.length do throwError "{n} at {d}: {got}, expected {want}"
+
+set_option linter.numlean.jitSites false in
+/-- The number of a kernel is the variable of a `fun`, in the scope of which the message has to be made. -/
+def folded (s : R) {n : Nat} (x : R^[n]) : R^[n] := (List.range 3).foldl (fun y k => launchScale (k + 5) s y) x
+
+/--
+error: `folded` launches the kernel
+  (scaleAdd (k + 5) false).toKernel
+which depends on the run-time number
+  k + 5
+list the values to compile, (_ := …), or give the attribute to the family of the kernel
+-/
+#guard_msgs in
+attribute [jit_precompile Float64] folded
+
+-- and the values of the number can be listed: `5`, `6`, there already
+#guard_msgs in
+attribute [jit_precompile Float64 (_ := 5, 6)] folded
 
 /-- The target `avx2,fma` only. -/
 @[jit_precompile Float64 (target "avx2,fma")]
@@ -439,7 +543,7 @@ def callsConcrete (s : R) {n : Nat} (x : R^[n]) (y : Float32^[7]) : R^[n] :=
 /-! ### The linter -/
 
 /--
-warning: `unmarked` launches kernels that are not compiled with the module: at `Float32` and `Float64` the first launch compiles them (the JIT). Compile them with `@[jit_precompile Float32, Float64]`, or leave them to its callers with `@[jit_unfold]`
+warning: `unmarked` launches kernels that are not compiled with the module: at `Float32` and `Float64` the first launch compiles them (the JIT). Compile them with `@[jit_precompile Float32, Float64]`, leave them to its callers with `@[jit_unfold]`, or say that the JIT is meant with `@[jit_at_launch]`
 
 Note: This linter can be disabled with `set_option linter.numlean.jitSites false`
 -/
@@ -464,5 +568,21 @@ set_option linter.numlean.jitSites true in
 #guard_msgs in
 set_option linter.numlean.jitSites true in
 def callsUnmarked (s : R) {n : Nat} (x : R^[n]) : R^[n] := scaleAddLaunch 5 s x
+
+-- the silencer of one definition: its kernels are meant to compile at their first launch (SciLeanAMR 129)
+#guard_msgs in
+set_option linter.numlean.jitSites true in
+@[jit_at_launch] def atLaunch {n : Nat} (x : R^[n]) : R^[n] := Tensor.ofFnK fun i => x[i] + x[i]
+
+-- also given after the definition
+set_option linter.numlean.jitSites false in
+def atLaunchLater {n : Nat} (x : R^[n]) : R^[n] := Tensor.ofFnK fun i => x[i] - x[i]
+
+attribute [jit_at_launch] atLaunchLater
+
+-- a definition that launches no kernel of its own: the attribute would say nothing, and is an error
+/-- error: `callsOnly` launches no kernel itself that is compiled at its first launch -/
+#guard_msgs (substring := true) in
+@[jit_at_launch] def callsOnly (s : R) {n : Nat} (x : R^[n]) : R^[n] := scaleAddLaunch 5 s x
 
 end NumLean.Tests.KernelLang.Host.JitPrecompile

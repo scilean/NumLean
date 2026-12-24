@@ -6,6 +6,8 @@ module
 
 public import NumLean
 public meta import NumLean
+public import Tests.Kernel.Run.MultiOut
+public meta import Tests.Kernel.Run.MultiOut
 
 /-!
 # Declarations with `@[jit_precompile]`, generic in the scalar
@@ -20,6 +22,12 @@ The shapes of the kernels of downstream projects, each launched by a declaration
 * `fluxes` (the face launches of Lanyon's `Euler`): a `Tensor.ofFnK` of small tensors;
 * `mulLayout`: an operation of NumLean whose kernel has a number computed at run time, the rank; `xpbyVec` and `sumVec`: the same
   with the number written with a parameter of the declaration;
+* `twoOutputs`, `twoOutputsFrom`: a kernel with two outputs, whose tensors a `match` takes apart (`let (u, v, ()) := …`);
+* `matchValue`, `matchSucc`: a `match` on a listed value and a launch, decided by the value; `pairValue`, `pairNumber`, `levels`, `optional`,
+  `pairNested`: the value in one term with a launch; `plainHelper`, `plainHelperValue`, `swapped`, `composedSteps`, `composedLets`,
+  `levelIf`, `levelBif`: a level behind a function, several steps, or in a condition; `halved`, `coarserTwice`,
+  `coarserIf`, `manySteps`: a level that is divided; `tooDeep`, `counted`: a number that is not computed;
+  `threshold`, `largeConstants`: conditions on the size; `ifValue`: an `if`; `matchTwice`: launches used several times;
 * `scaleAdd`: a family of kernels with the attribute on the family; `scaleAddTwice` two launches of it, one the operand of
   the other, through a helper with `@[jit_unfold]`.
 
@@ -222,5 +230,211 @@ def scaleAddTwice (c : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
 set_option linter.numlean.jitSites false in
 /-- A launch of a member of the family, whose code `scaleAdd` has. -/
 def scaleAddLaunch (c : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] := launchOn (scaleAdd c false) rfl rfl s x
+
+/-! ### Two outputs -/
+
+/-- The two outputs of `MultiOut.pair`, `2 x` and `x + 1`, fresh. -/
+@[jit_precompile Float32, Float64]
+def twoOutputs {n : Nat} (x : R^[n]) : R^[n] × R^[n] :=
+  let (u, v, ()) := MultiOut.pair.runAllNew () (AnyBuf.ofTensor x, ()) [n / 4] [n, n] (MultiOut.pair_independentAll _ _ n n)
+  (u, v)
+
+/-- The same from the initial contents `y`, `z`. -/
+@[jit_precompile Float32, Float64]
+def twoOutputsFrom {n : Nat} (x y z : R^[n]) : R^[n] × R^[n] :=
+  match MultiOut.pair.runAll (ms := [n, n]) () (AnyBuf.ofTensor x, ()) [n / 4] (y, z, ()) (MultiOut.pair_independentAll _ _ n n) with
+  | (u, v, ()) => (u, v)
+
+/-! ### A `match` on a listed value and a launch -/
+
+/-- The launch of `scaleAdd c false`. -/
+@[jit_unfold]
+def launchScale (c : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] := launchOn (scaleAdd c false) rfl rfl s x
+
+/-- At `d = 1` the kernels `21`, `22`; the other alternative is not read. -/
+@[jit_precompile Float32, Float64 (d := 1)]
+def matchValue (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match d, launchScale 21 s x with
+  | 1, y => launchScale 22 s y
+  | _, y => launchScale 23 s y
+
+/-- At `d = 2` the kernels `21`, `25`: the variable of the pattern is known. -/
+@[jit_precompile Float32, Float64 (d := 2)]
+def matchSucc (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match d, launchScale 21 s x with
+  | 0, y => launchScale 22 s y
+  | k + 1, y => launchScale (k + 24) s y
+
+/-- The kernels `21` and `22`, although the launches are met on several paths and the pair is used twice. -/
+@[jit_precompile Float32, Float64]
+def matchTwice (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  let p := (launchScale 21 s x, launchScale 22 s x)
+  match p with
+  | (a, b) => match (launchScale 21 s a, p.2, b) with
+    | (c, d, e) => launchScale 22 s (Tensor.zipWith (fun u v => u + v) c (Tensor.zipWith (fun u v => u - v) d e))
+
+/-! ### A listed value beside a launch, in one term -/
+
+/-- At `d = 1` the kernels `21`, `22`: the value decides, although it is in a pair with a launch. -/
+@[jit_precompile Float32, Float64 (d := 1)]
+def pairValue (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match (d, launchScale 21 s x) with
+  | (1, y) => launchScale 22 s y
+  | (_, y) => launchScale 23 s y
+
+/-- At `d = 21` the kernels `21`, `22`: the second one is that of a component. -/
+@[jit_precompile Float32, Float64 (d := 21)]
+def pairNumber (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  let (k, y) := (d + 1, launchScale 21 s x)
+  launchScale k s y
+
+/-- A step of a method on levels: the state is the level and the tensor. -/
+@[jit_unfold]
+def levelStep (s : R) {n : Nat} (p : Nat × R^[n]) : Nat × R^[n] := (p.1 + 1, launchScale p.1 s p.2)
+
+/-- At `d = 21` the kernels `21`, `22`, `23`, one for each level. -/
+@[jit_precompile Float32, Float64 (d := 21)]
+def levels (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match levelStep s (d, x) with
+  | (k, y) => match levelStep s (k, y) with
+    | (k, y) => launchScale k s y
+
+/-- `21`, `22` at `d = 1`, `23` at any other. -/
+@[jit_precompile Float32, Float64 (d := 1, 2)]
+def optional (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match (if d = 1 then some (launchScale 21 s x) else none) with
+  | some y => launchScale 22 s y
+  | none => launchScale 23 s x
+
+/-- One of the launches is an operand of the other; at `d = 1` the kernels `21`, `22`, `25`. -/
+@[jit_precompile Float32, Float64 (d := 1)]
+def pairNested (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match (launchScale 21 s x, d, launchScale 22 s (launchScale 21 s x)) with
+  | (y, k + 1, z) => launchScale (k + 25) s (Tensor.zipWith (fun u v => u + v) y z)
+  | (y, 0, _) => launchScale 23 s y
+
+/-- `21` at `d = 1`, `22` at any other: a plain `if`. -/
+@[jit_precompile Float32, Float64 (d := 1, 2)]
+def ifValue (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] := if d = 1 then launchScale 21 s x else launchScale 22 s x
+
+/-! ### A level that is known, after functions and steps -/
+
+/-- The next level: it launches nothing, so it has no attribute. -/
+def nextLevel {n : Nat} (p : Nat × R^[n]) : Nat × R^[n] := (p.1 + 1, p.2)
+
+/-- At `d = 21` the kernels `21`, `22`. -/
+@[jit_precompile Float32, Float64 (d := 21)]
+def plainHelper (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match nextLevel (d, launchScale 21 s x) with
+  | (k, y) => launchScale k s y
+
+/-- At `d = 21` the kernels `21`, `22`: a number behind the function decides the `match`. -/
+@[jit_precompile Float32, Float64 (d := 21)]
+def plainHelperValue (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match nextLevel (d, launchScale 21 s x) with
+  | (22, y) => launchScale 22 s y
+  | (_, y) => launchScale 23 s y
+
+/-- At `d = 22` the kernels `21`, `22`. -/
+@[jit_precompile Float32, Float64 (d := 22)]
+def swapped (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match (d, launchScale 21 s x).swap with
+  | (y, k) => launchScale k s y
+
+/-- At `d = 21` the kernels `21`, `22`, `23`: no `match` between the steps. -/
+@[jit_precompile Float32, Float64 (d := 21)]
+def composedSteps (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match levelStep s (levelStep s (d, x)) with
+  | (k, y) => launchScale k s y
+
+/-- The same with the state in a `let` and its parts by projections. -/
+@[jit_precompile Float32, Float64 (d := 21)]
+def composedLets (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  let p := levelStep s (d, x)
+  let q := levelStep s p
+  launchScale q.1 s q.2
+
+/-- An `if` on the level of a state: at `d = 21` the kernels `21`, `22`, at `d = 22` the kernels `22`, `23`. -/
+@[jit_precompile Float32, Float64 (d := 21, 22)]
+def levelIf (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  let p := levelStep s (d, x)
+  if p.1 = 22 then launchScale 22 s p.2 else launchScale 23 s p.2
+
+/-- `dite` and `bif` on the level: at `d = 21` the kernels `21`, `22`, at `d = 22` the kernels `22`, `23`. -/
+@[jit_precompile Float32, Float64 (d := 21, 22)]
+def levelBif (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match levelStep s (d, x) with
+  | (k, y) =>
+    bif k == 22 then launchScale 22 s y else if _h : k = 23 then launchScale k s y else launchScale 24 s y
+
+/-! ### Numbers that are divided -/
+
+/-- The level halved by a function that is not looked through. -/
+def halfLevel {n : Nat} (p : Nat × R^[n]) : Nat × R^[n] := (p.1 / 2, p.2)
+
+/-- At `d = 42` the kernels `21`, `22`: the quotient, a remainder and a logarithm behind plain functions. -/
+@[jit_precompile Float32, Float64 (d := 42)]
+def halved (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match halfLevel (d, launchScale 22 s x) with
+  | (k, y) => launchScale (k % 5 + Nat.log2 k + 16) s y
+
+/-- A step to a coarser level. -/
+@[jit_unfold]
+def coarser (s : R) {n : Nat} (p : Nat × R^[n]) : Nat × R^[n] := (p.1 / 2 + 11, launchScale p.1 s p.2)
+
+/-- The levels are `21`, `21`, `21` at `d = 21`, and `24`, `23`, `22` at `d = 24`. -/
+@[jit_precompile Float32, Float64 (d := 21, 24)]
+def coarserTwice (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  match coarser s (coarser s (d, x)) with
+  | (k, y) => launchScale k s y
+
+/-- At `d = 22` the kernel `22`; at `d = 24` the kernels `24`, `23`. -/
+@[jit_precompile Float32, Float64 (d := 22, 24)]
+def coarserIf (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  let p := coarser s (d, x)
+  if p.1 = 22 then launchScale 22 s p.2 else launchScale 23 s p.2
+
+/-- A step whose next level reads the level twice, in the condition and in a branch. -/
+@[jit_unfold]
+def collatz (s : R) {n : Nat} (p : Nat × R^[n]) : Nat × R^[n] :=
+  (if p.1 % 2 = 0 then p.1 / 2 else 3 * p.1 + 1, launchScale 21 s p.2)
+
+/-- Fourteen steps from `d = 11` end at `1`: the kernels `21`, `22`. Each level has to be computed once: read again wherever it occurs, `d` would be read `2 ^ 14` times. -/
+@[jit_precompile Float32, Float64 (d := 11)]
+def manySteps (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  let p := collatz s (collatz s (collatz s (collatz s (collatz s (collatz s (collatz s (d, x)))))))
+  let p := collatz s (collatz s (collatz s (collatz s (collatz s (collatz s (collatz s p))))))
+  if p.1 = 1 then launchScale 22 s p.2 else launchScale 23 s p.2
+
+/-- The number of the condition is too deep to compute, and depends on the size: the kernels of both branches, `21` and `22`. -/
+@[jit_precompile Float32, Float64 (d := 1000)]
+def tooDeep (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  let k := (List.range d).foldl (fun k i => if i < n then k + 1 else k) 0
+  if k = 5 then launchScale 21 s x else launchScale 22 s x
+
+/-! ### Conditions on the size, which is not known -/
+
+/-- A threshold on the size: the kernels of both branches, `21` and `22`. -/
+@[jit_precompile Float32, Float64]
+def threshold (s : R) {n : Nat} (x : R^[n]) : R^[n] := if n + 4096 ≤ 65536 then launchScale 21 s x else launchScale 22 s x
+
+/-- An equation with large constants, and others: the kernels `21`, `22`, `23`, `24`. -/
+@[jit_precompile Float32, Float64 (d := 3)]
+def largeConstants (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  if n + 100000 = 200000 then launchScale 21 s x
+  else if min (n * 1000000) (2 ^ 30) < 10000000 * d then launchScale 22 s x
+  else bif n - 1000000 == d then launchScale 23 s x else launchScale 24 s x
+
+/-- `f` applied `k` times. -/
+def iterated {α : Type} (f : α → α) : Nat → α → α
+  | 0, a => a
+  | k + 1, a => iterated f k (f a)
+
+/-- A state that is counted up `d` times: at `d = 20` the kernels `21`, `22`; at `d = 100000` that takes too long, and the kernel `23` of the
+other branch is there too. -/
+@[jit_precompile Float32, Float64 (d := 20)]
+def counted (d : Nat) (s : R) {n : Nat} (x : R^[n]) : R^[n] :=
+  let p := iterated (fun p => (p.1 + 1, p.2)) d (1, launchScale 21 s x)
+  if p.1 = 21 then launchScale 22 s p.2 else launchScale 23 s p.2
 
 end NumLean.Tests.KernelLang.Host.JitPrecompile

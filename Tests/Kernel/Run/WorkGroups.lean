@@ -127,12 +127,40 @@ theorem demoN_independent (x : BufView R .real) (groups m : Nat) :
     have := lb.isLt
     omega
 
+/-- The same through `Kernel.Lemmas.independent_of_groups`: each group on its own, and the destination of a store
+gives its group. -/
+theorem demoN_independent_groups (x : BufView R .real) (groups m : Nat) :
+    demoN.Independent (R := R) () (x, ()) [groups] m := by
+  refine Kernel.Lemmas.independent_of_groups
+    (fun g _ => raceFree_of_allSteps _ _ _ _ _ _ (demoN_stepsSafe x groups g) () _) (fun g _ => ?_)
+    (fun i j _ _ a ha b hb _ hab => ?_)
+  · unfold Stores.Independent
+    refine List.Nodup.sublist (List.Sublist.map _ List.filter_sublist) ?_
+    rw [demoN_outKeys x groups g]
+    refine (List.nodup_finRange 4).map fun a b h => Fin.ext ?_
+    simp only [Int.natCast_inj] at h
+    omega
+  · obtain ⟨la, _, ea⟩ := List.mem_map.mp (demoN_outKeys x groups i ▸ List.mem_map_of_mem ha :
+      a.1 ∈ (List.finRange 4).map fun lid => ((i * 4 + lid.val : Nat) : Int))
+    obtain ⟨lb, _, eb⟩ := List.mem_map.mp (demoN_outKeys x groups j ▸ List.mem_map_of_mem hb :
+      b.1 ∈ (List.finRange 4).map fun lid => ((j * 4 + lid.val : Nat) : Int))
+    have := la.isLt
+    have := lb.isLt
+    omega
+
 end Independence
 
 /--
 info: 'NumLean.Tests.KernelLang.WorkGroups.demoN_independent' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms demoN_independent
+
+/--
+info: 'NumLean.Tests.KernelLang.WorkGroups.demoN_independent_groups' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in #print axioms demoN_independent_groups
 
 /-- Vector loads: from a shared array, from the input inside it (the vector `gid`), and from the input at a
 vector that is outside it for the last group (`gid + 1`: its elements are zero). -/

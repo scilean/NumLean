@@ -110,6 +110,13 @@ theorem Lemmas.eval_sumFin : ∀ (k : Nat) (f : Fin k → Expr S Γ .real),
       obtain ⟨k', rfl⟩ : ∃ k', k = k' + 16 := ⟨k - 16, by omega⟩
       exact Lemmas.eval_foldl_add c ρ _ f _
 
+theorem Lemmas.eval_prodPow (k : Nat) (a : Expr S Γ .real) :
+    (prodPow k a).eval c ρ = KernelLang.prodPow (a.eval c ρ) k := by
+  unfold prodPow KernelLang.prodPow
+  induction k with
+  | zero => rfl
+  | succ k ih => rw [Fin.foldl_succ_last, Fin.foldl_succ_last]; show _ * _ = _; rw [ih]
+
 theorem Lemmas.eval_ofFn1 (f : Fin n → Expr S Γ .real) :
     (ofFn1 f).eval c ρ = SmallTensor.ofFn1 fun i => (f i).eval c ρ := by
   show SmallTensor.ofFn _ = SmallTensor.ofFn _

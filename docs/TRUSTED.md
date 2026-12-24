@@ -39,7 +39,7 @@ of what is trusted shows as a change of that file.
 
 * **Trusted:** the assumption of the compiled kernels above, read by the C text: code compiled from the text of a
   kernel (`Kernel/Host/Jit/Text.lean`) at run time, found by that text (the table of the process and the cache on
-  disk are keyed by its hash; the table compares the text itself, and a library holds its own text,
+  disk are keyed by its SHA-256 digest; of code loaded at run time the table compares the text itself, and a library holds its own text,
   `numlean_jit_text`, which the load compares on the open library, `loadChecked`; a library just compiled is opened
   at a path of its own before it is renamed into the cache) computes every kernel with that text; a library of the
   private cache whose own text is a text was compiled from it (the cache is the user's); a value of
@@ -49,20 +49,27 @@ of what is trusted shows as a change of that file.
   `HostScalar.Seal R Rs p bits ops arr flat`, and that type is indexed by these instances and by the function that reads the bits of a scalar: a model whose instances are
   not definitionally NumLean's cannot carry them (`Tests/Kernel/Host/JitAttacks.lean`). The C of
   `c/numlean_jit.c` (the table, the locks of a key and of a file, `dlopen`, the comparison of the text a library
-  holds at its load, the context of a launch and the run of its body by a team, the memo of objects) and the C that
+  holds at its load, the context of a launch and the run of its body by a team, the memo of objects, the storage of an
+  output from 1 MB on as a block of mimalloc's `mi_malloc_aligned_at` that the runtime frees by `mi_free`,
+  `jit_alloc_bytes`, `Tests/Kernel/Host/OutputOffsets.lean`) and the C that
   NumLean prints for the entry of a kernel (`Host.Jit.entryPiece`): it reads Lean's objects by their layout
   (`Tests/Kernel/Host/JitLayout.lean`; the tuple of one output on the stack: `JitOne.lean`) and decides the launch (its test is proved to imply the conditions as a Lean function,
   `Host.Lemmas.verdict_sound`; that the C computes that function is compared, not proved, `JitCore.lean`). An entry that a
-  module registers (`Host.Jit.registerText`, `unsafe`) is the code of its text, and its elementary functions are
+  module registers (`Host.Jit.registerDigest`, `unsafe`) is the code of its text; the program holds the SHA-256 digest of that text
+  and not the text, so it is believed that no two texts of kernels have one digest, and that `Host.Jit.sha256` is SHA-256
+  (`Tests/Kernel/Host/Digest.lean`); and its elementary functions are
   those of the C library that the program is linked with (the bits for constants: `JitRegister.lean`, `caseElementary`). A prepared kernel holds the cell of its own kernel
   (`Prepared.cell_eq`) and the facts of that kernel which a launch reads (`Prepared.setFacts`: whether it calls a primitive with a
   precondition, whether a parameter is a small array, the words of its context); the `extern`s that store a code address or a value of any type (`Cell.set`, `Jit.add`,
-  `Jit.resolve`, `registerText`, `memoForImpl`) are `unsafe`, so safe code cannot route a kernel to another's code.
+  `Jit.resolve`, `Jit.register`, `registerDigest`, `memoForImpl`) are `unsafe`, so safe code cannot route a kernel to another's code.
+  The count of the launches with bounds tests (`Cell.testedAdd`, the slot `8` of a cell, counted by the fast paths of
+  `c/numlean_jit.c` and by `Prepared.noteTested`, read by `testedLaunches` in `BaseIO`) changes no launch: a fast path
+  that meets the first such launch of a cell takes the general way, which counts it.
 * **Read:** the docstrings of `Host.Jit.launchWith` (the assumption of a launch), `launchNewWith`, `launchOne` (one
   fresh output, the context on the stack), `launchOneIn` (one output that is the storage of an input; the words of small arrays as `prepare` takes them), `launchOn` (numbers and
   tensors as arguments, no tuple: the phase `2` of the entry, compared with the interpreter by `JitOperands.lean`; `keptPrepared`, `keep`: the prepared kernel of a constant kernel, kept for the process),
   `kernelCompiled`, `ofKernelMemo` (`NumLean/Kernel/Host/Jit/Launch.lean`), of `Kernel.memo` (`NumLean/Kernel/Run/Memo.lean`), of
-  `registerText` (`NumLean/Kernel/Host/Jit/Register.lean`), of `resolve`, `loadChecked`, `keyLock`, `fileLock`,
+  `registerDigest` (`NumLean/Kernel/Host/Jit/Register.lean`), of `resolve`, `loadChecked`, `keyLock`, `fileLock`,
   `dirPrivate`, `createPrivateDir`, `fileSync`, `compilerOutput`
   (`NumLean/Kernel/Host/Jit/System.lean`), of `hostCert64` (`NumLean/Scalar/Float64/Storage.lean`); the design: `docs/design/host-jit.md`. Logically
   every launch is the interpreter (`Host.Jit.Lemmas.launchWith_eq`), whether a kernel is compiled
@@ -139,9 +146,18 @@ No single declaration states this, so it is written here.
   (`implemented_by`) returns `f ()` when `NUMLEAN_ALLOW_SEMANTICS=1` and otherwise prints the launch and the
   reason and ends the process. Sound because it returns `f ()` or nothing: the variable decides only whether
   `f ()` is computed, and no value of the logic depends on it.
+* **Trusted:** `runSemanticsSmall what why f` is `f ()` in the logic; its compiled code `runSemanticsSmallImpl`
+  counts the launch under `what ()` (`interpretedLaunches`, read in `BaseIO`), prints a line at the first one under
+  `NUMLEAN_JIT=warn`, and returns `f ()`; under `NUMLEAN_STRICT_COMPILED=1` it is `runSemanticsImpl`. Sound for the
+  same reason. `runSemanticsLargeBy` (the default `KernelOps`) is `runSemanticsLarge` with a description that is an
+  action, `defaultWhat k : BaseIO String`, which reads the function that the host's JIT puts there when it is initialised
+  (`setKernelLabel`, stored erased: `defaultWhatImpl` casts it back). Only messages and counts depend on it. The host's
+  description of an unnamed kernel (`Host.Jit.describeText`, `unsafe`: it counts the texts it builds) is kept per kernel
+  object by the memo (`describe`, tag `3`), a pure function of the kernel.
 * **Read:** `NumLean/Kernel/Run/Semantics.lean`. Every launch without compiled code goes through it
-  (`Host.semantics`; the default `KernelOps` above `semanticsSmall` work items).
-* **Pinned by:** `Tests/Kernel/Host/SemanticsStop.lean`.
+  (`Host.semantics`; the default `KernelOps`): above `semanticsSmall` work items `runSemantics`, below it
+  `runSemanticsSmall`.
+* **Pinned by:** `Tests/Kernel/Host/SemanticsStop.lean`, `Tests/Kernel/Host/Fallbacks.lean`.
 
 ## What a build fixes, and what `#eval` runs
 
@@ -213,6 +229,9 @@ No single declaration states this, so it is written here.
 * The `implemented_by` C `floor`, `ceil`, `round` of `exactFloor`, `exactCeil`, `exactRound`
   (`NumLean/Scalar/Float64.lean`, `Float32.lean`) and core extern `fma`/`fmaf`: pinned against the model by
   `Tests/Scalar/ExactFloor.lean`, `Tests/Scalar/Fma.lean`.
+* The `implemented_by` of `floorInt` (`NumLean/Scalar/Float64.lean`, `Float32.lean`): C `floor` and a conversion to
+  `int64_t` for `|x| < 2⁶³`, the model beyond; pinned against the model `floorIntModel` (edges of the fast path, random
+  bit patterns) by `Tests/Scalar/ExactFloor.lean`.
 * The fast float literals and `Nat` conversions (`NumLean/Scalar/Internal/FastLiterals.lean`, `@[extern c inline]`,
   bit-identical to core): `Tests/Scalar/FastLiterals.lean`.
 * The elementary functions of `Float` and `Float32` in compiled code (`NumLean/Scalar/Internal/ElementaryCalls.lean`,

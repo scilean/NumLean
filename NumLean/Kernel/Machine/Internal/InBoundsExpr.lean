@@ -354,11 +354,10 @@ theorem Lemmas.expr_good_before {Γ : List Ty} (ρa : AEnv) {τ : Ty} (e : Expr 
         | none => simp only [hra, hrb] at g; exact ihk F s (iha _ _ (ihb _ _ g))
         | some y =>
           simp only [hra, hrb] at g
-          cases hu : upperOfBoth x.hi y.hi with
-          | none => simp only [hu] at g; exact ihk F s (iha _ _ (ihb _ _ g))
-          | some hs =>
-            simp only [hu] at g
-            exact ihk F s (iha _ _ (ihb _ _ (Lemmas.lowerOfBoth_good_before ν pos epos g)))
+          split at g
+          · exact ihk F s (iha _ _ (ihb _ _ (Lemmas.lowerOfBoth_good_before ν pos epos
+              (Lemmas.upperOfBothIn_good_before ν pos epos g))))
+          · exact ihk F s (iha _ _ (ihb _ _ g))
     | real => simp only [exprSV] at g; exact ihk F s (iha _ _ (ihb _ _ g))
     | bool => simp only [exprSV] at g; exact ihk F s (iha _ _ (ihb _ _ g))
     | arr n => simp only [exprSV] at g; exact ihk F s (iha _ _ (ihb _ _ g))
@@ -450,7 +449,9 @@ theorem Lemmas.expr_sound {Γ : List Ty} (ρa : AEnv) (ρ : Env R Γ) (hρ : Env
     intro F s hF g _
     simp only [exprSV] at g ⊢
     refine ⟨trivial, fun w hw => ?_⟩
-    simp only [AV.sv?, Option.some.injEq] at hw
+    rw [Lemmas.sv?_ofSV] at hw
+    refine Lemmas.holds_tightenE ν c Expr.gid hF (fun w hw => ?_) w hw
+    simp only [Option.some.injEq] at hw
     subst hw
     have := hc.gid
     refine Lemmas.holds_range ν ?_ ?_
@@ -487,7 +488,9 @@ theorem Lemmas.expr_sound {Γ : List Ty} (ρa : AEnv) (ρ : Env R Γ) (hρ : Env
     intro F s hF g _
     simp only [exprSV] at g ⊢
     refine ⟨trivial, fun w hw => ?_⟩
-    simp only [AV.sv?, Option.some.injEq] at hw
+    rw [Lemmas.sv?_ofSV] at hw
+    refine Lemmas.holds_tightenE ν c (Expr.gaxis r k) hF (fun w hw => ?_) w hw
+    simp only [Option.some.injEq] at hw
     subst hw
     have hix : (SPoly.atom (.gix r k)).eval ν = ((axisIndex c.odims c.gid r k : Nat) : Int) := by
       rw [Lemmas.SPoly.eval_atom, hc.gix]
@@ -696,13 +699,10 @@ theorem Lemmas.expr_sound {Γ : List Ty} (ρa : AEnv) (ρ : Env R Γ) (hρ : Env
           exact ⟨(chain g).1, Lemmas.ValOK.none ν c ρ _ _⟩
         | some y =>
           simp only [hra, hrb] at g ⊢
-          cases hu : upperOfBoth x.hi y.hi with
-          | none =>
-            simp only [hu] at g ⊢
-            exact ⟨(chain g).1, Lemmas.ValOK.none ν c ρ _ _⟩
-          | some hs =>
-            simp only [hu] at g ⊢
-            have h := chain (Lemmas.lowerOfBoth_good_before ν pos epos g)
+          split at g
+          · rename_i hs hu
+            have gl := Lemmas.upperOfBothIn_good_before ν pos epos g
+            have h := chain (Lemmas.lowerOfBoth_good_before ν pos epos gl)
             refine ⟨h.1, fun w hw => ?_⟩
             simp only [AV.sv?, Option.some.injEq] at hw
             subst hw
@@ -710,12 +710,13 @@ theorem Lemmas.expr_sound {Γ : List Ty} (ρa : AEnv) (ρ : Env R Γ) (hρ : Env
             cases hkv : k.eval c ρ with
             | true =>
               have hx := h.2.1 (fun _ => hkv) x hra
-              exact Lemmas.holds_mk ν (Lemmas.lowerOfBoth_sound ν pos epos g (Or.inl hx.1))
-                (Lemmas.upperOfBoth_sound ν hu (Or.inl hx.2.1))
+              exact Lemmas.holds_mk ν (Lemmas.lowerOfBoth_sound ν pos epos gl (Or.inl hx.1))
+                (Lemmas.upperOfBothIn_sound ν pos epos hu g (Or.inl hx.2.1))
             | false =>
               have hy := h.2.2 (fun _ => hkv) y hrb
-              exact Lemmas.holds_mk ν (Lemmas.lowerOfBoth_sound ν pos epos g (Or.inr hy.1))
-                (Lemmas.upperOfBoth_sound ν hu (Or.inr hy.2.1))
+              exact Lemmas.holds_mk ν (Lemmas.lowerOfBoth_sound ν pos epos gl (Or.inr hy.1))
+                (Lemmas.upperOfBothIn_sound ν pos epos hu g (Or.inr hy.2.1))
+          · exact ⟨(chain g).1, Lemmas.ValOK.none ν c ρ _ _⟩
     | real => simp only [exprSV] at g ⊢; exact ⟨(chain g).1, trivial⟩
     | bool => simp only [exprSV] at g ⊢; exact ⟨(chain g).1, Lemmas.ValOK.none ν c ρ _ _⟩
     | arr n => simp only [exprSV] at g ⊢; exact ⟨(chain g).1, trivial⟩

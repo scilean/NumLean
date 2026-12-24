@@ -27,8 +27,12 @@ imports only this file would launch on the interpreter, without an error.
 * on indices: the index of the work item, pairs `(a, b)` and their projections `.1`, `.2` (the components of the
   work item are its indices along the axes of the launch: no division), `Fin.val`, `Fin.succ`, `Fin.castSucc`,
   `⟨n, h⟩`, `if`;
-* on natural numbers: `+ - * / %` (truncated subtraction), literals, `if`;
-* conditions: `< ≤ =` on natural numbers and on `Fin n`, `< ≤` on scalars, `¬ ∧ ∨`;
+* on natural numbers: `+ - * / %` (truncated subtraction), literals, `if`; a closed number that reduces to a literal
+  (`4 * 3`, a constant, the index of a component) is that literal, any other closed number a launch parameter;
+* conditions: `< ≤ =` on natural numbers and on `Fin n`, `< ≤` on scalars, `¬ ∧ ∨`, and `b = true` for a boolean `b`
+  built from `decide p`, `!`, `&&`, `||`, `ROps.isNaN`, `ROps.isInf`, `==` on scalars, or computed by the caller (a launch
+  parameter); a closed condition that reduces to `true` or `false` (`4 * 3 < 13`, a test on the literal index of a
+  component) is decided when translating, and only its branch is translated;
 * folds `Fin.foldl n (fun acc i => …) init` of scalars (loops, nested, with `let`s in their bodies), also behind
   definitions (`sum n f`), and the equations tagged `@[kernel_rewrite]`;
 * small tensors of literal shapes (`SmallTensor R s`, `R^⟦3⟧`, `R^⟦2, 2⟧`), kept as their components: `⊞`,
@@ -37,6 +41,20 @@ imports only this file would launch on the interpreter, without an error.
 * a subterm that does not mention the index of the work item, nor a `let` of the body, is **closed**: it is
   computed by the caller, once, and is a parameter of the kernel (a scalar or an integer);
 * any other definition is unfolded.
+
+**A kernel over a function argument.** A body that applies a function given as an argument (`law.flux`, of
+`law : ConservationLaw R`) cannot be translated where that argument is a variable. A definition that is generic in it takes its kernel
+as an argument with this tactic as its default, for every value of what the body reads, so that the kernel is translated at each
+call, where the function is known:
+
+```lean
+def rhs (law : Law R) (u : R^[n]) (c : ∀ u : R^[n], OfFnKernel R (rhsBody law u) := by compile_ofFn) : R^[n] :=
+  Tensor.ofFnK _ (c u)
+def rhsBurgers (u : R^[n]) : R^[n] := rhs burgers u   -- `burgers.flux` is unfolded here
+```
+
+The goal is then `∀ u, OfFnKernel R (rhsBody burgers u)`: the tactic translates for a variable `u`, whose tensor is an input buffer
+(as `compile_map`). `rhsBody` names the body once (`Tests/Kernel/OfFn/FrontEnd.lean`).
 
 The index type `J` of the launch is `Fin n` or a product of them (its axes are the axes of the launch). The
 elements are scalars, or small tensors of a literal shape (`KernelElem`, a kernel of `real[s]`).
@@ -76,9 +94,10 @@ meta def Compile.kernelConst (k : Lean.Expr) : TermElabM Lean.Expr := do
   enableRealizationsForConst name
   return mkConst name
 
-/-- **`compile_ofFn`** on the main goal `OfFnKernel R f`: the translation (`Compile.compileOfFn`), its kernel a constant. -/
+/-- **`compile_ofFn`** on the main goal `OfFnKernel R f`, or one for every value of some variables
+(`∀ u, OfFnKernel R (g u)`): the translation (`Compile.compileOfFn`) for those variables, its kernel a constant. -/
 @[tactic compileOfFn] meta def evalCompileOfFn : Tactic := fun _ => do
-  let goal ← getMainGoal
+  let (_, goal) ← (← getMainGoal).intros
   goal.withContext do
   let r ← Compile.compileOfFn (← goal.getType)
   let kernel ← Compile.kernelConst r.kernel

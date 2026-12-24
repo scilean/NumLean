@@ -18,6 +18,8 @@ Functions written once for every scalar, `{R Rs : Type} [RealModelOps R Rs]` and
 * `sqA`: the same with `@[jit_precompile Float64]` (precompiled at `Float64`, where it serves `sqG` too: one text; the JIT at
   `Float32`);
 * `mapG`, `zipG`: `Tensor.map`, `Tensor.zipWith` (the kernel by the JIT from `KernelOps.loopBelow` entries on);
+* `unionG`: SciLeanAMR's union of level sets, `Tensor.zipWith` of `ROps.min` (its gap 39: compiled at the call site's
+  scalar);
 * `foldD`: a `Tensor.ofFnK` whose loop has the length `d`, a parameter of the launch, with
   `@[jit_precompile Float64]`: one kernel for every `d`, no compilation at `Float64`;
 * `powG`: a `Tensor.ofFnK` with powers: `x ^ 5` calls `pow` at `Float64` and `powf` at `Float32`, through the table
@@ -59,6 +61,9 @@ def mapG {n : Nat} (x : R^[n]) : R^[n] := x.map fun v => v * v + v
 
 /-- A zip, generic in the scalar. -/
 def zipG {n : Nat} (x y : R^[n]) : R^[n] := Tensor.zipWith (fun a b => a * b + a) x y
+
+/-- The union of two level sets of SciLeanAMR (`LevelSet.unionSamples`): a zip by `ROps.min`, generic in the scalar. -/
+def unionG {n : Nat} (x y : R^[n]) : R^[n] := Tensor.zipWith (fun a b => ROps.min a b) x y
 
 /-- Powers, generic in the scalar: the JIT's `pow` / `powf` for `x ^ 5`, a product for `x ^ 2`. -/
 def powG {n : Nat} (x : R^[n]) : R^[n] := Tensor.ofFnK fun i => x[i] ^ 5 + x[i] ^ 2
@@ -127,7 +132,7 @@ meta def noCertificate (env : Environment) (c : Name) : Bool :=
 open Lean Elab Command in
 #eval show CommandElabM Unit from do
   let env ← getEnv
-  for c in [``sqG, ``sqA, ``mapG, ``zipG, ``powG, ``runG] do
+  for c in [``sqG, ``sqA, ``mapG, ``zipG, ``unionG, ``powG, ``runG] do
     unless noCertificate env c do throwError "the logical definition of {c} mentions the certificate"
 
 /-! ### The run -/
@@ -215,12 +220,14 @@ def caseGeneric : IO Unit := do
   same "map generic 32" (bits32 (mapG x32)) (bits32 sq32)
   same "zip generic 64" (bits64 (zipG x y)) (bits64 (Tensor.ofFn fun i => x[i] * y[i] + x[i] : Float^[n]))
   same "zip generic 32" (bits32 (zipG x32 y32)) (bits32 (Tensor.ofFn fun i => x32[i] * y32[i] + x32[i] : Float32^[n]))
+  same "union generic 64" (bits64 (unionG x y)) (bits64 (Tensor.ofFn fun i => ROps.min x[i] y[i] : Float^[n]))
+  same "union generic 32" (bits32 (unionG x32 y32)) (bits32 (Tensor.ofFn fun i => ROps.min x32[i] y32[i] : Float32^[n]))
   same "run generic 64" (bits64 (runG x)) (bits64 (Tensor.ofFn fun i => x[i] * x[i] + x[i] / 3.0 : Float^[n]))
   let (c, l) ← since base
   IO.println s!"jit generic: compiled {c}, loaded {l}"
   -- sqG at Float32 (sqA has the text of sqG: at Float64 the kernel compiled with this module, at Float32 the body of the
-  -- table; mapG has that text too, so it shares both), the zip at both, the kernel of the user at Float64
-  unless c == 4 do throw <| IO.userError s!"jit generic: compiled {c}, expected 4"
+  -- table; mapG has that text too, so it shares both), the zip at both, the union at both, the kernel of the user at Float64
+  unless c == 6 do throw <| IO.userError s!"jit generic: compiled {c}, expected 6"
   -- the length of the loop is a parameter of the launch: one kernel, compiled with this module
   let x1 : Float^[64] := vecF 3
   let base ← counts

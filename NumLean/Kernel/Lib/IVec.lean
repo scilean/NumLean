@@ -18,7 +18,13 @@ Every operation is a **primitive** with a range rule and its proof (`Prim.range_
 
 * `igetAt k`, `iget`: a component (at an index known when the kernel is built, or computed); `0` out of bounds;
 * `isetAt k`, `iset`: the array with one component replaced (unchanged out of bounds);
+
+these four also say which arguments their result is made of (`Prim.picks`), so that an array whose components are
+bounded by a polynomial in the numbers of a launch, not by literals, keeps that bound (`Bound.callBound`);
 * `iadd`, `isub`, `imul`: componentwise arithmetic.
+
+Vectors of integers built from their components: `Expr.iofFn f`, and the indices and the extents of a group of axes of the
+launch (`Expr.axisIn`, `Expr.extentIn`, `Expr.axesIn`, `Expr.extentsIn`), what the notation `@[i[d] < e]` is.
 
 The front end writes them: `ivec(a, b, c)`, `p[k]`, `p[k] := e`, `p + q`. An integer vector that is a parameter
 or comes from a selection has no known range yet, and such a launch runs the semantics.
@@ -72,6 +78,15 @@ def igetAt (k : Nat) : Prim [.iarr s] .int where
     · exact Range.Lemmas.InR.none _ _
     · rw [hr] at h0
       exact Lemmas.mem_icomp h0 _
+  picks := some [⟨0, by simp⟩]
+  picks_sound := by
+    intro R _ Rt _ js hjs v _ y hy
+    cases hjs
+    change y = icomp (v ⟨0, by simp⟩) _ at hy
+    unfold icomp at hy
+    split at hy
+    · exact Or.inr ⟨_, List.mem_singleton_self _, _, hy.symm⟩
+    · exact Or.inl hy
 
 /-- `v[k]` for a computed index `k`. -/
 def iget : Prim [.iarr s, .int] .int where
@@ -86,6 +101,15 @@ def iget : Prim [.iarr s, .int] .int where
     · exact Range.Lemmas.InR.none _ _
     · rw [hr] at h0
       exact Lemmas.mem_icomp h0 _
+  picks := some [⟨0, by simp⟩]
+  picks_sound := by
+    intro R _ Rt _ js hjs v _ y hy
+    cases hjs
+    change y = icomp (v ⟨0, by simp⟩) _ at hy
+    unfold icomp at hy
+    split at hy
+    · exact Or.inr ⟨_, List.mem_singleton_self _, _, hy.symm⟩
+    · exact Or.inl hy
 
 /-- `v` with the component `k` (known when the kernel is built) replaced. -/
 def isetAt (k : Nat) : Prim [.iarr s, .int] (.iarr s) where
@@ -102,6 +126,18 @@ def isetAt (k : Nat) : Prim [.iarr s, .int] (.iarr s) where
     rw [ha] at h0
     rw [hb] at h1
     exact fun c => Lemmas.mem_isetc h0 h1 _ c
+  picks := some [⟨0, by simp⟩, ⟨1, by simp⟩]
+  picks_sound := by
+    intro R _ Rt _ js hjs v _ y ⟨c, hc⟩
+    cases hjs
+    change (isetc (v ⟨0, by simp⟩) _ _).getFlat c = y at hc
+    unfold isetc at hc
+    split at hc
+    · rw [SmallTensor.Lemmas.getFlat_ofFlat] at hc
+      split at hc
+      · exact Or.inr ⟨⟨1, by simp⟩, by simp, hc.symm⟩
+      · exact Or.inr ⟨⟨0, by simp⟩, by simp, c, hc⟩
+    · exact Or.inr ⟨⟨0, by simp⟩, by simp, c, hc⟩
 
 /-- `v` with the component at a computed index replaced. -/
 def iset : Prim [.iarr s, .int, .int] (.iarr s) where
@@ -118,6 +154,18 @@ def iset : Prim [.iarr s, .int, .int] (.iarr s) where
     rw [ha] at h0
     rw [hb] at h2
     exact fun c => Lemmas.mem_isetc h0 h2 _ c
+  picks := some [⟨0, by simp⟩, ⟨2, by simp⟩]
+  picks_sound := by
+    intro R _ Rt _ js hjs v _ y ⟨c, hc⟩
+    cases hjs
+    change (isetc (v ⟨0, by simp⟩) _ _).getFlat c = y at hc
+    unfold isetc at hc
+    split at hc
+    · rw [SmallTensor.Lemmas.getFlat_ofFlat] at hc
+      split at hc
+      · exact Or.inr ⟨⟨2, by simp⟩, by simp, hc.symm⟩
+      · exact Or.inr ⟨⟨0, by simp⟩, by simp, c, hc⟩
+    · exact Or.inr ⟨⟨0, by simp⟩, by simp, c, hc⟩
 
 /-- A componentwise operation with its interval rule. -/
 def ibinop (name : String) (op : IVBin) (g : Itv → Itv → Itv)
@@ -152,5 +200,28 @@ def imul : Prim [.iarr s, .iarr s] (.iarr s) :=
   ibinop "imul" .mul Itv.mul Range.Lemmas.Itv.mem_mul
 
 end Lib
+
+/-! ### Vectors of integers from their components, and groups of axes -/
+
+variable {S : Sig} {Γ : List Ty}
+
+/-- The vector of integers with the components `f k`: the zero vector with each component set. -/
+def Expr.iofFn {d : Nat} (f : Fin d → Expr S Γ .int) : Expr S Γ (.ivec d) :=
+  Fin.foldl d (fun acc k => (Lib.isetAt k.val).call (acc, f k, PUnit.unit)) .izero
+
+/-- The component `k` of the indices of the work item along the `d` axes from the axis `a` on, of a launch over `r` axes:
+`i[k]` for `i[d] < e` in the notation. It is `gaxis r (a + k)`, and `0` for `k ≥ d`, as every component out of bounds; which one
+is known when the kernel is built. -/
+def Expr.axisIn (r a d k : Nat) : Expr S Γ .int := if k < d then .gaxis r (a + k) else .litInt 0
+
+/-- The component `k` of the extents of the `d` axes of the launch from the axis `a` on (`e[k]` for `i[d] < e`), and `0` for
+`k ≥ d`. -/
+def Expr.extentIn (a d k : Nat) : Expr S Γ .int := if k < d then .odim (a + k) else .litInt 0
+
+/-- The indices of the work item along the `d` axes from the axis `a` on, of a launch over `r` axes, as a vector. -/
+def Expr.axesIn (r a d : Nat) : Expr S Γ (.ivec d) := .iofFn fun k => .axisIn r a d k.val
+
+/-- The extents of the `d` axes of the launch from the axis `a` on, as a vector. -/
+def Expr.extentsIn (a d : Nat) : Expr S Γ (.ivec d) := .iofFn fun k => .extentIn a d k.val
 
 end NumLean.KernelLang

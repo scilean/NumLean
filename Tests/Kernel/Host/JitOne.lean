@@ -262,11 +262,12 @@ def caseSlots : IO Unit := do
 /-- A `Tensor.ofFnK` at a known scalar. -/
 @[noinline] def site (a : Float) {n : Nat} (x : Float^[n]) : Float^[n] := Tensor.ofFnK fun i => a * x[i] + 0.25
 
--- the kernel object is a constant of the program, and the launch specialized to the site calls `launchOne`
+-- the kernel object is a constant of the program, and the site calls `launchNewImpl`, which calls `launchOne`
 open NumLean.CodegenCheck in
 run_meta do
   assertIRHas ``site ["site._closed_0"]
-  assertIRHas ``site ["launchOne"] (family := true)
+  assertIRHas ``site ["Host.Jit.launchNewImpl"] (family := true)
+  assertIRHas (``Host.Jit.launchNewImpl ++ `_redArg) ["launchOne"]
   assertIRLacks ``site ["ElemKernel.mk", "Kernel.mk"]
 
 /-- The elements of `site`, twice: the first launch and one by `launchOne`. -/

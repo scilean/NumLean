@@ -108,6 +108,16 @@ class ComplexPairMapArith (R : outParam Type) (K : Type) [ROps R] [RCOps R K] : 
       + RCOps.im z * (RCOps.re w / (RCOps.re w * RCOps.re w + RCOps.im w * RCOps.im w))
   cabs_eq : ∀ z : K, RCOps.cabs z = CMap.abs (RCOps.re z) (RCOps.im z)
 
+/-- **The complex scalar `K` computes its exponential on pairs**: `exp (re z) * (cos (im z), sin (im z))`, literally. A class
+of its own, apart from `ComplexPairMapArith`: a complex scalar whose `exp` is computed otherwise (a device's) keeps the rest
+of `compile_map`, which translates `RCOps.cexp` only where this class has an instance. -/
+@[hierarchy_graph]
+class ComplexPairExpArith (R : outParam Type) (K : Type) [ROps R] [RCOps R K] : Prop where
+  /-- The exponential by its parts: `exp (re z) * cos (im z)` (`Complex64.exp`). -/
+  re_cexp : ∀ z : K, RCOps.re (RCOps.cexp z) = ROps.exp (RCOps.re z) * ROps.cos (RCOps.im z)
+  /-- The exponential by its parts: `exp (re z) * sin (im z)`. -/
+  im_cexp : ∀ z : K, RCOps.im (RCOps.cexp z) = ROps.exp (RCOps.re z) * ROps.sin (RCOps.im z)
+
 /-- `1 / 0` is the infinity of `Float64`. -/
 theorem ComplexPairMapArith.Lemmas.one_div_zero_f64 : (1 : Float64) / 0 = Float.inf := by decide
 
@@ -155,6 +165,11 @@ instance : ComplexPairMapArith Float64 Complex64 where
     rw [ComplexPairMapArith.Lemmas.one_div_zero_f64]
     rfl
 
+/-- `Complex64.exp` is `exp re · (cos im, sin im)`, by definition. -/
+instance : ComplexPairExpArith Float64 Complex64 where
+  re_cexp _ := rfl
+  im_cexp _ := rfl
+
 /-- `Complex32` computes the operations of a complex map on pairs of `Float32`, by definition (`1 / 0` is its
 infinity). -/
 instance : ComplexPairMapArith Float32 Complex32 where
@@ -168,6 +183,11 @@ instance : ComplexPairMapArith Float32 Complex32 where
     rw [ComplexPairMapArith.Lemmas.one_div_zero_f32]
     rfl
 
+/-- `Complex32.exp` is `exp re · (cos im, sin im)`, by definition. -/
+instance : ComplexPairExpArith Float32 Complex32 where
+  re_cexp _ := rfl
+  im_cexp _ := rfl
+
 /-- `ℂ` computes the operations of a complex map on pairs of `ℝ`: the scaled hypot is the modulus. -/
 instance : ComplexPairMapArith ℝ ℂ where
   re_neg _ := rfl
@@ -179,5 +199,10 @@ instance : ComplexPairMapArith ℝ ℂ where
     show (z / w).im = z.re * (-w.im / (w.re * w.re + w.im * w.im)) + z.im * (w.re / (w.re * w.re + w.im * w.im))
     rw [Complex.div_im, Complex.normSq_apply]; ring
   cabs_eq z := ComplexPairMapArith.Lemmas.norm_eq z
+
+/-- `Complex.exp` by its parts (`Complex.exp_re`, `Complex.exp_im`). -/
+instance : ComplexPairExpArith ℝ ℂ where
+  re_cexp z := Complex.exp_re z
+  im_cexp z := Complex.exp_im z
 
 end NumLean

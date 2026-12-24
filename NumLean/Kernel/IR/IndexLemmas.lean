@@ -6,6 +6,7 @@ module
 
 public import NumLean.Kernel.IR.Index
 public import NumLean.Kernel.IR.EvalLemmas
+public import NumLean.Index.IndexTypeLemmas
 
 /-!
 # Lemmas about the indices of a launch
@@ -13,7 +14,8 @@ public import NumLean.Kernel.IR.EvalLemmas
 In the namespace `Expr.Lemmas`, what the indices of the work item of a launch with two axes (`@[iy < ny, ix < nx]`)
 evaluate to: `eval_gaxis_two_zero` (`iy` is `gid / nx`) and `eval_gaxis_two_one` (`ix` is `gid mod nx`), with
 `nx` the extent of the second axis of the launch. `axisIndex_two_zero` and `axisIndex_two_one` are the same facts
-about the number `axisIndex`, for a proof that has unfolded `Expr.eval`.
+about the number `axisIndex`, for a proof that has unfolded `Expr.eval`. `Lemmas.axisIndex_toFin_pair_zero`,
+`axisIndex_toFin_pair_one` (`@[simp]`): at the entry `(i, j)` of a launch over `Fin a × Fin b` the indices are `i`, `j`.
 -/
 
 @[expose] public section
@@ -47,5 +49,20 @@ theorem eval_gaxis_two_one (c : Ctx R S) (ρ : Env R Γ) :
   axisIndex_two_one _ _
 
 end Expr.Lemmas
+
+/-- **The indices of the work item of the entry `(i, j)`** of a launch over `Fin a × Fin b`: `i` and `j`. -/
+@[simp] theorem Lemmas.axisIndex_toFin_pair_zero {a b : Nat} (i : Fin a) (j : Fin b) :
+    axisIndex [a, b] (IndexType.toFin (i, j)).val 2 0 = i.val := by
+  rw [IndexType.val_toFin_pair]
+  simp [axisIndex, axisStride, IndexType.toFin]
+  have hb : 0 < b := Nat.lt_of_le_of_lt (Nat.zero_le _) j.isLt
+  rw [Nat.add_comm, Nat.add_mul_div_right _ _ hb, Nat.div_eq_of_lt j.isLt, Nat.zero_add]
+
+/-- See `axisIndex_toFin_pair_zero`. -/
+@[simp] theorem Lemmas.axisIndex_toFin_pair_one {a b : Nat} (i : Fin a) (j : Fin b) :
+    axisIndex [a, b] (IndexType.toFin (i, j)).val 2 1 = j.val := by
+  rw [IndexType.val_toFin_pair]
+  simp [axisIndex, axisStride, IndexType.toFin]
+  exact Nat.mod_eq_of_lt j.isLt
 
 end NumLean.KernelLang

@@ -238,9 +238,9 @@ def addBuf (x : Lean.Expr) : CM Nat := do
 def unsupported {α : Type} (what : String) (e : Lean.Expr) : CM α :=
   throwError "compile_ofFn: unsupported {what}{indentExpr e}\nThe body of the function may use: `let`, \
     `if`/`dite`, `+ - * /`, unary `-`, `x ^ n` (a literal `n : Nat`), \
-    `ROps.exp`/`log`/`sqrt`/`sin`/`cos`/`tanh`/`abs`/`min`/`max`, numeric literals, \
+    `ROps.exp`/`log`/`sqrt`/`sin`/`cos`/`tanh`/`abs`/`min`/`max`, `RCOps.cexp`, numeric literals, \
     reads `x[t]` of captured tensors of scalars, and on indices `Fin.val`, `Fin.succ`, `Fin.castSucc`, \
-    `Fin.mk`, pairs and their projections, natural numbers with `+ - * / %`, comparisons, `¬ ∧ ∨`, \
+    `Fin.mk`, pairs and their projections (of a branch of pairs too), natural numbers with `+ - * / %`, comparisons, `¬ ∧ ∨`, \
     folds `Fin.foldl`, small tensors of literal shapes; closed subterms are computed by the caller. Other \
     definitions are unfolded."
 
@@ -374,6 +374,23 @@ def smallDims? (ty : Lean.Expr) : MetaM (Option (List Nat)) := do
 def natVal? (e : Lean.Expr) : MetaM (Option Nat) := do
   return (← whnf e).rawNatLit?
 
+/-- **An `if` whose condition is closed and decided by reduction** (`4 * 3 < 13`, `(⟨1, _⟩ : Fin 3).val = 0`): the branch
+it takes, the same term up to the reduction of `ite`/`dite` and of the instance of the condition, which the proofs of the
+translation leave to the kernel of Lean. `none` for every other term. -/
+def decideIte? (e : Lean.Expr) : CM (Option Lean.Expr) := do
+  unless e.isAppOfArity ``ite 5 || e.isAppOfArity ``dite 5 do return none
+  let args := e.getAppArgs
+  let p := args[1]!; let inst := args[2]!
+  unless ← isClosed p do return none
+  let d ← whnfD (mkApp2 (mkConst ``Decidable.decide) p inst)
+  let b ← if d.isConstOf ``Bool.true then pure true else if d.isConstOf ``Bool.false then pure false else return none
+  let br := if b then args[3]! else args[4]!
+  if e.isAppOfArity ``ite 5 then return some br
+  let lit := mkConst (if b then ``Bool.true else ``Bool.false)
+  let h := mkApp3 (mkConst (if b then ``of_decide_eq_true else ``of_decide_eq_false)) p inst
+    (mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) lit)
+  return some (mkApp br h).headBeta
+
 /-- The proof of `k < n` by `decide`, built directly (the kernel of Lean checks it). -/
 def ltProof (k : Nat) (n : Lean.Expr) : Lean.Expr :=
   let lt := mkApp4 (mkConst ``LT.lt [0]) (mkConst ``Nat) (mkConst ``instLTNat) (mkNatLit k) n
@@ -416,13 +433,51 @@ partial def reduceProjMk (e : Lean.Expr) : Lean.Expr :=
     else e
   else e
 
+/-- A component of a branch of pairs, `(if c then a else b).1`: the branch of the components, `if c then a.1 else b.1`, with
+the equality (`apply_ite`, `apply_dite`). -/
+partial def projIte? (e : Lean.Expr) : MetaM (Option (Lean.Expr × Lean.Expr)) := do
+  let some (fn, p) := (match e.consumeMData with
+    | .proj ``Prod 0 a => some (``Prod.fst, a)
+    | .proj ``Prod 1 a => some (``Prod.snd, a)
+    | e => if e.isAppOfArity ``Prod.fst 3 then some (``Prod.fst, e.appArg!)
+      else if e.isAppOfArity ``Prod.snd 3 then some (``Prod.snd, e.appArg!) else none) | return none
+  let p := p.consumeMData
+  let isIte := p.isAppOfArity ``ite 5
+  unless isIte || p.isAppOfArity ``dite 5 do
+    -- a component of a component, `(if c then a else b).2.1`: the inner one first
+    let some (p', hp) ← projIte? p | return none
+    let e₁ ← mkAppM fn #[p']
+    let h₁ ← mkCongrArg (← withLocalDeclD `p (← inferType p) fun x => do mkLambdaFVars #[x] (← mkAppM fn #[x])) hp
+    let some (e₂, h₂) ← projIte? e₁ | return none
+    return some (e₂, ← mkEqTrans h₁ h₂)
+  let args := p.getAppArgs
+  let f ← withLocalDeclD `p args[0]! fun x => do mkLambdaFVars #[x] (← mkAppM fn #[x])
+  let h ← mkAppOptM (if isIte then ``apply_ite else ``apply_dite)
+    #[none, none, some f, some args[1]!, some args[2]!, some args[3]!, some args[4]!]
+  let some (_, _, rhs) := (← inferType h).eq? | return none
+  return some (← Core.betaReduce rhs, h)
+
 mutual
 
 /-- A natural number: an `int` node with the value `(e : Int)`. -/
 partial def compileNat (e : Lean.Expr) : CM Emit := do
   let e := reduceProjMk e
   if let some n := NumLit.natLit? e then return ← natLit n
-  if ← isClosed e then return ← addParam (natEnc e) tyInt
+  if ← isClosed e then
+    -- a closed number that reduces to a literal (`4 * 3`, `(toFin1 t).val`, a constant) is that literal
+    if let some n ← natVal? e then
+      let lit ← natLit n
+      let sc ← scope
+      return fun ec => do
+        let (ir, pf) ← lit ec
+        return (ir, hint pf (← evalEq ec sc.ρ ir (natEnc e)))
+    return ← addParam (natEnc e) tyInt
+  if let some e' ← decideIte? e then
+    let em ← compileNat e'
+    let sc ← scope
+    return fun ec => do
+      let (ir, pf) ← em ec
+      return (ir, hint pf (← evalEq ec sc.ρ ir (natEnc e)))
   let bin (lem op : Name) : CM Emit := do
     let a ← compileNat e.appFn!.appArg!
     let b ← compileNat e.appArg!
@@ -528,6 +583,13 @@ partial def compileIdx (t : Lean.Expr) : CM IdxRep := do
     return .leaf fun ec => do
       let (ir, pf) ← a ec
       return (ir, hint pf (← evalEq ec sc.ρ ir (← idxEnc t)))
+  -- a branch whose condition is closed: the branch it takes
+  if let some t' ← decideIte? t then
+    let a ← linearize (← compileIdx t')
+    let sc ← scope
+    return .leaf fun ec => do
+      let (ir, pf) ← a ec
+      return (ir, hint pf (← evalEq ec sc.ρ ir (← idxEnc t)))
   if t.isAppOfArity ``ite 5 || t.isAppOfArity ``dite 5 then
     let dep := t.isAppOfArity ``dite 5
     let args := t.getAppArgs
@@ -556,6 +618,12 @@ partial def branches (dep : Bool) (p a b : Lean.Expr) (k : Lean.Expr → CM Emit
 partial def linearize : IdxRep → CM Emit
   | .leaf e => pure e
   | .pair t nB a b => do
+    -- the work item itself: its position is `gid` (a load there is at the own element, `Body.ownLoads`)
+    if t.isFVarOf (← info).item then
+      let sc ← scope
+      return fun ec => do
+        let e := mkApp2 (mkConst ``Expr.gid) ec.S (listTy sc.tys)
+        return (e, ← rflEval ec sc.ρ e (← idxEnc t))
     let ea ← linearize a
     let eb ← linearize b
     let en ← compileNat nB
@@ -689,6 +757,10 @@ partial def compileBool (b : Lean.Expr) : CM Emit := do
     let Γ := (← inferType xs[0]!).getAppArgs[1]!
     return mkApp4 (mkConst ctor) ec.S Γ xs[0]! xs[1]!) [x, y]
   let test (lem prim : Name) : CM Emit := do node lem (irPrim prim (mkConst ``Ty.bool)) [← compileReal b.appArg!]
+  -- a boolean that the caller computes: the parameter `b.toNat`, compared with `1`
+  if ← isClosed b then
+    let pv ← addParam (natEnc (mkApp (mkConst ``Bool.toNat) b)) tyInt
+    return ← node ``Lemmas.boolOfNat (irCmp ``Expr.icmp ``Cmp.eq) [pv, ← natLit 1]
   match b.getAppFn.constName?, b.getAppNumArgs with
   | some ``ROps.isNaN, 3 => test ``Lemmas.boolIsNaN ``CMap.isNaNPrim
   | some ``ROps.isInf, 3 => test ``Lemmas.boolIsInf ``CMap.isInfPrim
@@ -751,6 +823,22 @@ partial def compileComplex (cx : Complex) (z : Lean.Expr) (im : Bool) : CM Emit 
     let r := z.appFn!.appArg!; let x := z.appArg!
     return ← step (pick ``Lemmas.cxReSMul ``Lemmas.cxImSMul) [r, x] (irRBin ``RBin.mul)
       [← compileReal r, ← compileComplex cx x im]
+  -- a complex function without a formula on the parts: its value at a float is computed by functions the kernels do not have
+  -- (`atan2`, `sinh`, the sign bit), so it is not unfolded
+  if [``RCOps.csin, ``RCOps.ccos, ``RCOps.cpow, ``RCOps.clog, ``RCOps.csqrt, ``RCOps.ctan, ``RCOps.csinh, ``RCOps.ccosh,
+      ``RCOps.ctanh].any z.isAppOf then
+    unsupported "complex function (of the complex functions only `RCOps.cexp` has a formula on the parts)" z
+  if z.isAppOfArity ``RCOps.cexp 5 then
+    let x := z.appArg!
+    -- the formula on the parts is a law of the scalar (`ComplexPairExpArith`), which a scalar may not have
+    unless (← trySynthInstance (← mkAppOptM ``ComplexPairExpArith #[i.R, cx.K, i.instROps, cx.instRC])) matches .some _ do
+      unsupported "complex exponential (the scalar has no instance of `ComplexPairExpArith`)" z
+    return ← step (pick ``Lemmas.cxReExp ``Lemmas.cxImExp) [x] (fun ec xs => do
+      let Γ := (← inferType xs[0]!).getAppArgs[1]!
+      let ex := mkApp4 (mkConst ``Expr.runa) ec.S Γ (mkConst ``RUn.exp) xs[0]!
+      let tr := mkApp4 (mkConst ``Expr.runa) ec.S Γ (mkConst (if im then ``RUn.sin else ``RUn.cos)) xs[1]!
+      return mkApp5 (mkConst ``Expr.rbin) ec.S Γ (mkConst ``RBin.mul) ex tr)
+      [← compileComplex cx x false, ← compileComplex cx x true]
   if z.isAppOfArity ``RCOps.make 6 then
     let x := z.appFn!.appArg!; let y := z.appArg!
     return ← step (pick ``Lemmas.cxReMake ``Lemmas.cxImMake) [x, y] same [← compileReal (if im then y else x)]
@@ -935,6 +1023,12 @@ partial def compileReal (e : Lean.Expr) : CM Emit := do
       return (ir, ← rflEval ec sc.ρ ir e)
   -- a closed scalar is a parameter
   if ← isClosed e then return ← addParam e tyReal
+  -- a component of a branch of pairs is the branch of the components
+  if let some (e', h) ← projIte? e then
+    let ee ← compileReal e'
+    return fun ec => do
+      let (ir, pf) ← ee ec
+      return (ir, ← mkEqTrans pf (← mkEqSymm h))
   let bin (lem op : Name) : CM Emit := do
     node lem (irRBin op) [← compileReal e.appFn!.appArg!, ← compileReal e.appArg!]
   let un (lem op : Name) : CM Emit := do node lem (irRUn op) [← compileReal e.appArg!]
@@ -1055,6 +1149,11 @@ partial def compileReal (e : Lean.Expr) : CM Emit := do
         let pf ← mkAppOptM ``Lemmas.load #[none, none, none, none, ec.S, listTy sc.tys, ec.c, sc.ρ, none, none, none, none,
           none, none, none, none, none, bv, x, hb, none, none, ho]
         return (ir, pf)
+  if let some e' ← decideIte? e then
+    let em ← compileReal e'
+    return fun ec => do
+      let (ir, pf) ← em ec
+      return (ir, hint pf (← evalEq ec sc.ρ ir e))
   if e.isAppOfArity ``ite 5 || e.isAppOfArity ``dite 5 then
     let dep := e.isAppOfArity ``dite 5
     let args := e.getAppArgs
@@ -1114,7 +1213,7 @@ def primHeads : List Name :=
    ``GetElem.getElem, ``OfNat.ofNat, ``OfScientific.ofScientific, ``ite, ``dite, ``Fin.foldl, ``Fin.val,
    ``Fin.succ, ``Fin.castSucc, ``SmallTensor.ofFn1, ``SmallTensor.ofFn2, ``SmallTensor.const,
    ``SmallTensor.dot, ``LT.lt, ``LE.le, ``Eq, ``Not, ``And, ``Or, ``Nat.min, ``Nat.max,
-   ``Tensor.LookupMap.get, ``Cx.toPair, ``Cx.ofPair]
+   ``Tensor.LookupMap.get, ``Cx.toPair, ``Cx.ofPair, ``Bool.not, ``Bool.and, ``Bool.or, ``Decidable.decide]
 
 /-- A definition that `prepare` unfolds: a plain definition that is not a known head, an instance, a
 projection or a `match`. -/
@@ -1169,6 +1268,47 @@ def kindOf? (t : Lean.Expr) : CM (Option Kind) := do
     let ta := t.getAppArgs
     return some (some (ta[3]!, ta[4]!, dims.foldl (· * ·) 1))
   return none
+
+/-- Whether a value of type `t` is kept as locals of the kernel: a scalar, a small tensor, or a pair of such. -/
+partial def isLocalTy (t : Lean.Expr) : CM Bool := do
+  if (← kindOf? t).isSome then return true
+  let t ← instantiateMVars t
+  if t.isAppOfArity ``Prod 2 then return (← isLocalTy (t.getArg! 0)) && (← isLocalTy (t.getArg! 1))
+  return false
+
+/-- **A `let` of a pair**: `let p : X × Y := v; b` is `let p₁ : X := v.1; let p₂ : Y := v.2; b[p := (p₁, p₂)]` when
+`X` and `Y` are kept as locals (`isLocalTy`), the same term up to `zeta`, the eta law of structures and the
+projections of a pair, which are reduced in `b`. So each component is computed once, as a local of the kernel, and not
+at each use (a pair is no kernel value: without this the `let` is substituted). A value that is a pair `(a, c)` gives
+its components; a value `let e := a; w` is first `let e := a; let p := w; b` (the same term up to `zeta`), so what the
+components share is computed once. Structures other than `Prod` are not split. -/
+def pairLet? (e : Lean.Expr) : CM (Option Lean.Expr) := do
+  let .letE n t v b _ := e | return none
+  let t ← instantiateMVars t
+  unless t.isAppOfArity ``Prod 2 do return none
+  let X := t.getArg! 0
+  let Y := t.getArg! 1
+  unless (← isLocalTy X) && (← isLocalTy Y) do return none
+  let v := (← instantiateMVars v).consumeMData
+  -- a value with `let`s (a function that computes what its components share): the `let`s first, so that what they
+  -- bind is computed once and not once per component
+  if let .letE n' t' v' w _ := v then
+    return some (← withLocalDeclD n' t' fun x =>
+      return mkLet n' t' v' ((mkLet n t (w.instantiate1 x) b).abstract #[x]))
+  let (v₁, v₂) ← if v.isAppOfArity ``Prod.mk 4 then pure (v.getArg! 2, v.getArg! 3)
+    else pure (← mkAppM ``Prod.fst #[v], ← mkAppM ``Prod.snd #[v])
+  let n₁ := n.appendAfter "₁"
+  let n₂ := n.appendAfter "₂"
+  withLocalDeclD n₁ X fun y₁ => withLocalDeclD n₂ Y fun y₂ => do
+    let b' := b.instantiate1 (← mkAppM ``Prod.mk #[y₁, y₂])
+    -- the projections of the new pair are its components
+    let b' ← Meta.transform b' (post := fun s => do
+      if (s.isAppOfArity ``Prod.fst 3 || s.isAppOfArity ``Prod.snd 3) && s.appArg!.isAppOfArity ``Prod.mk 4 then
+        return .done (if s.isAppOfArity ``Prod.fst 3 then s.appArg!.getArg! 2 else s.appArg!.getArg! 3)
+      if let .proj ``Prod i a := s then
+        if a.isAppOfArity ``Prod.mk 4 then return .done (a.getArg! (2 + i))
+      return .continue)
+    return some (mkLet n₁ X v₁ ((mkLet n₂ Y v₂ (b'.abstract #[y₂])).abstract #[y₁]))
 
 /-- A value of a kind: its IR expression and the proof that it evaluates to `x`. -/
 def valueOf (ec : ECtx) (sc : Scope) (kind : Kind) (x : Lean.Expr) : (Emit ⊕ Array Emit) → MetaM (Lean.Expr × Lean.Expr)
@@ -1273,6 +1413,7 @@ of a fold of scalars is a loop, and the returned scalar. A fold inside an expres
 same term up to `zeta`). A `Body` node with the value `e`. -/
 partial def compileBody (e : Lean.Expr) : CM Emit := do
   let e := e.consumeMData
+  if let some e' ← pairLet? e then return ← compileBody e'
   if let some (e', h) ← complexStep? e then
     let eb ← compileBody e'
     return fun ec => do
@@ -1388,6 +1529,7 @@ partial def compileFoldLet (sName : Name) (fold b : Lean.Expr) : CM Emit := do
 the value of `e` (with `let`s and folds as in `compileBody`): the proof is `s.eval c ρ = Env.set v e ρ`. -/
 partial def compileStmt (e : Lean.Expr) (k : Nat) (kind : Kind) : CM Emit := do
   let e := e.consumeMData
+  if let some e' ← pairLet? e then return ← compileStmt e' k kind
   if let some (e', h) ← complexStep? e then
     let es ← compileStmt e' k kind
     return fun ec => do

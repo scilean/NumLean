@@ -30,6 +30,10 @@ over a grid of `gdims` groups in which the conditions hold (`Kernel.condsHold`, 
   hypothesis on the buffers: `Kernel.Lemmas.loadsInBounds_of_launchInBounds`,
   `guardedLoadsInBounds_of_launchInBounds`, `storesInBounds_of_launchInBounds`
   (a buffer of integers carries the proof of its range: `Ins.Lemmas.read_nonneg_of_enonneg`);
+* **`Kernel.Lemmas.one_le_of_mem_positiveParams`**, `one_le_of_inBounds`: a parameter of `Kernel.positiveParams` is at
+  least `1` in a launch in which the conditions with lazy guards hold; the code of the host without bounds tests divides
+  by it without a guard (`Codegen/Lower.lean`); `Kernel.GuardedConds.Lemmas.positiveParams_eq`: also when the conditions
+  were found elsewhere and passed on;
 * the specifications compared (`Machine/GuardedLoadsLemmas.lean`): `Expr.Lemmas.gLoads_false`,
   `Stmt.Lemmas.gLoads_false` (without lazy guards, `GLoads` is `Loads`; `Prog.LoadsInBounds` is
   `Prog.GLoadsInBounds false`), and `Expr.Lemmas.gLoads_of_loads`, `Stmt.Lemmas.gLoads_of_loads` (what holds of
@@ -196,6 +200,65 @@ theorem Kernel.Lemmas.storesInBounds_of_inBounds (k : Kernel) (params : Env R k.
   exact ⟨Kernel.Lemmas.progStoresInBounds_of_boundsWhen k lz cs h1 params bufs gdims osizes eranges enonneg h2 he hnn
       hpre g hg,
     Kernel.Lemmas.storesInBounds_of_boundsWhen k lz cs h1 params bufs gdims osizes eranges enonneg h2 he hnn hpre g hg⟩
+
+/-- Where a polynomial `k p_j - c` with `c ≥ 1` (`SPoly.paramAtLeastOne?`) is non-negative, the atom `param j` is at least
+`1`. -/
+theorem InBounds.SPoly.Lemmas.one_le_of_paramAtLeastOne? {p : InBounds.SPoly} {j : Nat} {ν : Bound.Atom → Nat}
+    (h : p.paramAtLeastOne? = some j) (h0 : 0 ≤ p.eval ν) : 1 ≤ ν (.param j) := by
+  unfold InBounds.SPoly.paramAtLeastOne? at h
+  split at h
+  · rename_i i m c hp hn
+    split at h
+    · rename_i hc
+      injection h with h
+      subst h
+      simp only [InBounds.SPoly.eval, Bound.Poly.eval, hp, hn, Bound.Poly.evalTerms, Bound.Poly.mval, List.map_cons,
+        List.map_nil, List.sum_cons, List.sum_nil, List.prod_cons, List.prod_nil] at h0
+      rcases Nat.eq_zero_or_pos (ν (.param i)) with hz | hz
+      · simp only [hz] at h0
+        omega
+      · exact hz
+    · simp at h
+  · simp at h
+
+/-- The parameters found from conditions that were passed on are those of the kernel. -/
+theorem Kernel.GuardedConds.Lemmas.positiveParams_eq {k : Kernel} (c : k.GuardedConds) :
+    c.positiveParams = k.positiveParams := by
+  obtain ⟨_, rfl⟩ := c
+  rfl
+
+omit [ROps R] in
+/-- **A parameter of `Kernel.positiveParams` is at least `1`** in every launch in which the conditions of the kernel with
+lazy guards hold: the host tests them before it runs the code without bounds tests, which divides by such a parameter
+with C's `/` and `%`, undefined for `0`. -/
+theorem Kernel.Lemmas.one_le_of_mem_positiveParams {k : Kernel} {cs : List InBounds.Cond}
+    (h : k.boundsWhen true = some cs) {params : Env R k.sig.params} {bufs : Bufs R k.sig.bufs}
+    {gdims osizes eranges : List Nat} {enonneg : List Bool}
+    (hcs : k.condsHold cs params bufs gdims osizes eranges enonneg = true) {i : Nat} (hi : i ∈ k.positiveParams) :
+    1 ≤ params.intAt i := by
+  simp only [Kernel.positiveParams, Kernel.GuardedConds.positiveParams, Kernel.guardedConds, h,
+    List.mem_eraseDups, List.mem_filterMap] at hi
+  obtain ⟨c, hc, hi⟩ := hi
+  have hall := List.all_eq_true.mp hcs
+  split at hi
+  · rename_i p
+    obtain ⟨hp, hmem⟩ := Option.filter_eq_some_iff.mp hi
+    have hpos := hall _ (List.contains_iff_mem.mp hmem)
+    have hany := hall _ hc
+    simp only [InBounds.Cond.holds, List.any_cons, List.any_nil, Bool.or_false, Bool.and_eq_true,
+      decide_eq_true_eq] at hpos hany
+    have h1 : 1 ≤ (params.intAt i).natAbs := InBounds.SPoly.Lemmas.one_le_of_paramAtLeastOne? hp hany.2
+    omega
+  · simp at hi
+
+omit [ROps R] in
+/-- `one_le_of_mem_positiveParams` from the test of a launch (`Kernel.inBounds` with lazy guards). -/
+theorem Kernel.Lemmas.one_le_of_inBounds {k : Kernel} {params : Env R k.sig.params} {bufs : Bufs R k.sig.bufs}
+    {gdims osizes eranges : List Nat} {enonneg : List Bool}
+    (h : k.inBounds params bufs gdims osizes eranges enonneg true = true) {i : Nat} (hi : i ∈ k.positiveParams) :
+    1 ≤ params.intAt i := by
+  obtain ⟨cs, hcs, hh⟩ := Kernel.Lemmas.condsHold_of_inBounds k params bufs gdims osizes eranges enonneg true h
+  exact Kernel.Lemmas.one_le_of_mem_positiveParams hcs hh hi
 
 end Kernel
 

@@ -92,6 +92,13 @@ class RealModelOps (R : Type) (Rs : outParam Type) extends
   (`KernelLang.Host.Jit.instKernelOpsHost`) at `Float32`, `Float64` and `ℝ`, the device's at a device scalar. No default, so that a
   backend that leaves it out is an error. -/
   toKernelOps : KernelLang.KernelOps R
+  /-- **The casts of the numerals `0` and `1` are `0` and `1`.** A numeral of generic code may elaborate as a cast
+  (`(γ - 1)` next to an entry of a small tensor is `γ - ((1 : ℕ) : R)`), and the kernels' literals `0` and `1` are the
+  model's `0` and `1` (`KernelLang.litNatVal`); with these two laws every literal is the cast of its numeral
+  (`RealModelOps.Lemmas.litNatVal_eq_natCast`). `rfl` at the floats, `Nat.cast_zero` at `ℝ`. -/
+  natCast_zero : ((0 : ℕ) : R) = 0 := by first | rfl | simp
+  /-- See `natCast_zero`. -/
+  natCast_one : ((1 : ℕ) : R) = 1 := by first | rfl | simp
 
 -- the small tensors of a model, at low priority: at a concrete scalar its own instance is found first, and it is
 -- the same one (`Tests/Algebra/VectorSpaceDiamonds.lean`)

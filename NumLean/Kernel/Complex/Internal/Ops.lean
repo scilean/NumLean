@@ -99,7 +99,7 @@ theorem getElem_cupdFlat_dest (op : Cx.Op) {n m k : Nat} (a : SmallTensor R h(2)
     omega
   rw [e, hv] at key
   refine key.trans ?_
-  simp [Ty.scalar, c.isLt]
+  simp [Ty.scalar, c.isLt, HTuple.numel]
 
 /-- **A scalar of `cupdFlat` outside the destination layout is the scalar of `ys`.** -/
 theorem getElem_cupdFlat_other (op : Cx.Op) {n m k : Nat} (a : SmallTensor R h(2))

@@ -9,12 +9,19 @@ public import NumLean.Kernel.Run.BuffersLemmas
 public import NumLean.Kernel.Run.Cached
 public import NumLean.Kernel.Run.ElemKernel
 public import NumLean.Kernel.Run.ElemKernelLemmas
+public import NumLean.Kernel.Run.ElemSplit
+public import NumLean.Kernel.Run.ElemSplitLemmas
+public import NumLean.Kernel.Run.Group
+public import NumLean.Kernel.Run.GroupLemmas
 public import NumLean.Kernel.Run.InPlace
 public import NumLean.Kernel.Run.InPlaceLemmas
 public import NumLean.Kernel.Run.Independent
 public import NumLean.Kernel.Run.IndependentLemmas
 public import NumLean.Kernel.Run.Internal.ElemKernel
 public import NumLean.Kernel.Run.Internal.ElemKernelInPlace
+public import NumLean.Kernel.Run.Internal.ElemSplit
+public import NumLean.Kernel.Run.Internal.ElemSplitValues
+public import NumLean.Kernel.Run.Internal.Group
 public import NumLean.Kernel.Run.Internal.GroupState
 public import NumLean.Kernel.Run.Internal.Layout
 public import NumLean.Kernel.Run.Internal.StoreKernel
@@ -100,7 +107,8 @@ The launches of a per-element kernel and of a store kernel take an optional kern
 * `Launch`: the reference, the class `KernelOps`, the launches of a `Kernel`, `Kernel.built`.
 * `StoreKernel`: store kernels `StoreKernel out P`, their specification and their kernel; `StoreKernel/Run`:
   their launches.
-* `ElemKernel`: the launches of a per-element kernel.
+* `ElemKernel`: the launches of a per-element kernel; `ElemSplit`: of one with several outputs (an element of
+  `m` reals into `m` outputs, `ElemKernel.runSplit`, `runSplitInPlace`).
 * `Layout`: NumLean's layouts as the integers of a launch (offsets, strides, normalised axes of one or two
   layouts) and the row-major tests (`Layout.plain`, `Layout.isRowMajor`); the operations of `Ops/`, `Host/` and
   `Complex/` read their layouts through it.
@@ -110,5 +118,6 @@ The launches of a per-element kernel and of a store kernel take an optional kern
 The lemma files: `LaunchLemmas` (the laws of the launches), `IndependentLemmas` (race-freedom, independence, the
 state of a work-group step by step, proved in `Internal/GroupState`), `InPlaceLemmas`, `StoreKernelLemmas`,
 `StoreKernel/RunLemmas`, `ElemKernelLemmas`, `LayoutLemmas`, `StoresLemmas`, `BuffersLemmas`, `SharedLemmas` (the
-stores of a step, one by one).
+stores of a step, one by one), `GroupLemmas` (the value of a work-group by work item: the owner of a shared
+position, the steps *compute, share, use*; `Group` holds what they speak of).
 -/

@@ -24,7 +24,7 @@ process finds on the disk is known. Each case counts the kernels compiled and lo
   (`runBy`), against the precompiled launches of the same kernels (that of a `Tensor.ofFnK`: against the loop), bit for bit, at `Float32` and `Float64`: an update
   (`updS 1`, into a fresh output and in place), a reduction (`dotChunkN 3 1`), the per-element kernel of a
   `Tensor.ofFnK`, and that of a `Tensor.map`; then the test of the entries against
-  `Host.verdict` on launches whose numbers pass `2^31`, `2^63`, `2^64`. In a first process 7 compilations (`dotChunkN 3 1` at
+  `Host.verdict` on launches whose numbers pass `2^31`, `2^63`, `2^64`, and the flag that phase `1` leaves (`caseFlag`). In a first process 7 compilations (`dotChunkN 3 1` at
   `Float32` is the concurrent case's), in a second process on the same directory none and 8 loads;
 * `cache` (`caseCache`, of processes that resolve three texts): a missing cache directory is made private, a library that
   was cut is compiled again, the compiler gets an environment of its own;
@@ -174,6 +174,30 @@ unsafe def entryVerdictImpl {k : Kernel} (c : Host.Jit.Prepared k) (hs : HostSca
 opaque entryVerdict {k : Kernel} (c : Host.Jit.Prepared k) (hs : HostScalar R Rs) (params : Env R k.sig.params)
     (ins : Ins R k.sig.bufs) (gdims : List Nat) {ms : List Nat} (outs : Outs R ms) (proved : Bool) : Nat
 
+/-- The run-time body of `entryFlag`: phase `0` of the entry (`Prepared.begin_`), and when its verdict is not `0` the run of
+the launch (`Host.Jit.finish`, whose phase `1` may raise the flag), then the word of the flag `all_in` in the context. The
+actions are in this order: the flag is read after the launch. -/
+unsafe def entryFlagImpl {k : Kernel} (c : Host.Jit.Prepared k) (hs : HostScalar R Rs) (params : Env R k.sig.params)
+    (ins : Ins R k.sig.bufs) (gdims : List Nat) {m : Nat} (init : Tensor R (Fin m)) (shared : List Nat) :
+    IO (Nat × Nat × Tensor R (Fin m)) := do
+  let c' : Host.Jit.Prepared c.kern := unsafeCast c
+  let outs : Outs R [m] := (init, ())
+  let ctx := c'.begin_ hs (unsafeCast params) (unsafeCast ins) gdims outs false
+  let v := (Host.Jit.ctxWord ctx 1).toNat
+  if v == 0 then return (0, 0, init)
+  let o ← IO.lazyPure fun _ => Host.Jit.finish ctx ins outs shared 1
+  let i := ((c.kern.launchArgs).findIdx? (·.role matches .inBounds)).getD 0
+  let w ← IO.lazyPure fun _ => (Host.Jit.ctxWord ctx (Host.Jit.Entry.ctxHead + i).toUSize).toNat
+  return (v, w, o.1)
+
+/-- **The verdict of a launch, the flag its code runs with, and its output**: the entry's verdict (`0`, `1`, `2`), the word
+`all_in` after phase `1` (`0`: bounds tests, `1`: without, `Codegen.flagOwn`: without, and no output is the storage of an
+input), and the output from `init`, whose storage is the one of the input `shared[0] - 1`, or its own for `0`. -/
+@[implemented_by entryFlagImpl]
+opaque entryFlag {k : Kernel} (c : Host.Jit.Prepared k) (hs : HostScalar R Rs) (params : Env R k.sig.params)
+    (ins : Ins R k.sig.bufs) (gdims : List Nat) {m : Nat} (init : Tensor R (Fin m)) (shared : List Nat) :
+    IO (Nat × Nat × Tensor R (Fin m))
+
 /-- A verdict of `Host.verdict` as the entry writes it. -/
 def verdictWord : Host.Verdict → Nat
   | .i64 => 1
@@ -231,6 +255,33 @@ def caseTest : IO Unit := do
   unless small.toList.all fun ((a, b), _) => a == b do
     throw <| IO.userError "jit test: the entry is safer than Host.verdict on small numbers"
 
+/-- **The flag that phase `1` of the entry leaves** (`Host.Jit.Entry.finish`), on launches of `sqP` at `Float64`, each with its
+output against the loop: a fresh output in bounds runs with `Codegen.flagOwn` (its components may be stored as they are
+computed); the same into the storage of the input (`shared = [1]`) with `1`; a launch past the end of the input with `0` (bounds
+tests), not raised. A regression of phase `1` that never raised the flag would leave every other test green. -/
+def caseFlag : IO Unit := do
+  let n := 64
+  let x : Float^[n] := vecF 1
+  let want : Float^[n] := Tensor.ofFn fun i => x[i] * x[i] + x[i] / 3.0
+  let zeros : Float^[n] := Tensor.replicate 0
+  -- a fresh output
+  let (v, w, y) ← entryFlag sqP hostScalar64 () (AnyBuf.ofTensor x, ()) [n] zeros []
+  unless v == 2 && w == Codegen.flagOwn do
+    throw <| IO.userError s!"jit flag: a fresh output: verdict {v}, flag {w}, expected 2 and {Codegen.flagOwn}"
+  same "flag: a fresh output" (bits64 y) (bits64 want)
+  -- the output is the storage of the input
+  let x' : Float^[n] := vecF 1
+  let (v, w, y) ← entryFlag sqP hostScalar64 () (AnyBuf.ofTensor x', ()) [n] x' [1]
+  unless v == 2 && w == 1 do
+    throw <| IO.userError s!"jit flag: in place: verdict {v}, flag {w}, expected 2 and 1"
+  same "flag: in place" (bits64 y) (bits64 want)
+  -- more work items than the input has entries: bounds tests
+  let short : Float^[n - 1] := vecF 1
+  let (v, w, _) ← entryFlag sqP hostScalar64 () (AnyBuf.ofTensor short, ()) [n] zeros []
+  unless v == 1 && w == 0 do
+    throw <| IO.userError s!"jit flag: past the input: verdict {v}, flag {w}, expected 1 and 0"
+  IO.println "jit flag: fresh 2, in place 1, with bounds tests 0"
+
 /-- The first launch of each kernel (timed: it compiles or loads it), then the bits against the interpreter. `n` above the size from which `Tensor.map` runs its compiled kernel. -/
 def caseBits : IO Unit := do
   let base ← counts
@@ -264,6 +315,7 @@ def caseBits : IO Unit := do
   let (c, l) ← since base
   IO.println s!"jit bits: compiled {c}, loaded {l}; first launches (us): {firsts.toList.map (·.round)}; a later one: {later} us"
   caseTest
+  caseFlag
 
 /-- Eight tasks launch one kernel for the first time at once. -/
 def caseConcurrent : IO Unit := do
@@ -418,13 +470,17 @@ def caseExterns : IO Unit := do
   let cc ← Host.Jit.findCompiler
   Host.Jit.ccSet "cc-b"
   unless (← Host.Jit.ccGet) == cc do throw <| IO.userError "jit externs: ccSet"
-  -- a cell: set, then peek, the eight slots (the entries, the marks, the facts); a slot past them is `0`
+  -- a cell: set, then peek, the nine slots (the entries, the marks, the facts, the launches with bounds tests); a slot past
+  -- them is `0`; `testedAdd` counts in the slot `8`
   let cell := Host.Jit.Cell.new "a cell" (updKernel 1)
   unsafe cell.set 2 7
   unsafe cell.set 7 9
-  unsafe cell.set 8 11
-  unless (unsafe cell.peek 2) == 7 && (unsafe cell.peek 7) == 9 && (unsafe cell.peek 8) == 0 do
-    throw <| IO.userError "jit externs: Cell.set, Cell.peek"
+  unsafe cell.set 9 11
+  let t0 ← cell.testedAdd
+  let t1 ← cell.testedAdd
+  unless (unsafe cell.peek 2) == 7 && (unsafe cell.peek 7) == 9 && (unsafe cell.peek 9) == 0 && t0 == 0 && t1 == 1 &&
+      (unsafe cell.peek 8) == 2 do
+    throw <| IO.userError "jit externs: Cell.set, Cell.peek, Cell.testedAdd"
   -- the number of operations below which a launch does not ask for its team: there the team is one thread, and it is the
   -- least such number when the process has several
   for p in [HostPrec.f32, HostPrec.f64] do

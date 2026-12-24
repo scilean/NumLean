@@ -275,6 +275,33 @@ def gatherWidth (n mag : Nat) : Option IntW :=
 -- only the range of a 32-bit storage is known: `4 * idx` may pass `2 ^ 31`
 #guard gatherWidth 1000 (2 ^ 31) = some .i64
 
+/-! ### Small arrays of integers bounded by polynomials (SciLeanAMR gap 28)
+
+A component stored to an `int[d]` and read back keeps the bound of what was stored (`Prim.picks` of `Lib.iset` and
+`Lib.iget`), also when that bound is a polynomial in the numbers of the launch and not a literal interval. -/
+
+/-- `b[0] := c[gid]; x[b[0]]`: an entry of a table through a small array. -/
+def tableIdx : ElemKernel .real := kernel% [c : int, x] =>
+  let mut b : int[1] := 0
+  b[0] := c[gid]
+  return x[b[0]]
+
+/-- The base of a block on `d` axes, `gid + k + 2` on each, and its first component as an index. -/
+def blockBase (d : Nat) : ElemKernel .real := kernel% (k : int) [x] =>
+  let mut base : int[d] := 0
+  for% a in [0:d] do
+    base[a] := gid + k + 2
+  return x[base[0]]
+
+#guard tableIdx.toKernel.bound.isSome
+#guard (blockBase 1).toKernel.bound.isSome
+#guard (blockBase 3).toKernel.bound.isSome
+-- the entries of the table are below `10 ^ 6`: 32-bit integers; up to `2 ^ 31`, 64-bit ones
+#guard tableIdx.toKernel.width (R := Float32) () (ibuf 1000, rbuf (10 ^ 6), ()) [1000] [1000] [10 ^ 6] = some .i32
+#guard tableIdx.toKernel.width (R := Float32) () (ibuf 1000, rbuf (10 ^ 6), ()) [1000] [1000] [2 ^ 31] = some .i64
+-- a computed index into the array: the bound is the join of the stored values and `0`
+#guard (blockBase 2).toKernel.width (R := Float32) ((5 : Int), ()) (rbuf 100, ()) [90] [90] [] = some .i32
+
 /-! ### The theorems do not depend on anything unproved -/
 
 /-- info: 'NumLean.KernelLang.Kernel.Lemmas.evalGroupW_eq_evalGroup' depends on axioms: [propext, Classical.choice, Quot.sound] -/

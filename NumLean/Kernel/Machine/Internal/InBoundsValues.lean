@@ -205,6 +205,9 @@ theorem Lemmas.need_good {s : St} {alts : List SPoly} (h : (s.need alts).Good ν
 theorem Lemmas.good_of_need {s : St} {alts : List SPoly} (h : (s.need alts).Good ν pos epos) : s.Good ν pos epos :=
   (Lemmas.need_good ν pos epos h).1
 
+/-- The mark that a bound under a condition was taken changes nothing of what the state says. -/
+theorem Lemmas.good_mark {s : St} : s.mark.Good ν pos epos ↔ s.Good ν pos epos := Iff.rfl
+
 /-- A failed state is not good. -/
 theorem Lemmas.not_good_fail {s : St} (h : s.fail.Good ν pos epos) : False := by
   have := h.1
@@ -244,6 +247,123 @@ theorem Lemmas.eq_of_lit? {v : SV} {c x : Int} (h : v.lit? = some c) (hx : v.Hol
       · simp at h
     · simp at h
   · simp at h
+
+/-- The bounds that `upperIfPick` takes are of the two lists. -/
+theorem Lemmas.mem_of_upperIfPick {u v : List SPoly} {x y : SPoly} (h : upperIfPick u v = some (x, y)) :
+    x ∈ u ∧ y ∈ v := by
+  unfold upperIfPick at h
+  obtain ⟨y', hy', hf⟩ := List.exists_of_findSome?_eq_some h
+  split at hf
+  · obtain ⟨x', hx', he⟩ := Option.map_eq_some_iff.mp hf
+    injection he with e1 e2
+    subst e1 e2
+    exact ⟨List.mem_of_find?_eq_some hx', hy'⟩
+  · simp at hf
+
+/-- The bounds that `upperIfWrap` takes are of the two lists. -/
+theorem Lemmas.mem_of_upperIfWrap {a b : List SPoly} {y x : SPoly} (h : upperIfWrap a b = some (y, x)) :
+    y ∈ b ∧ x ∈ a := by
+  unfold upperIfWrap at h
+  obtain ⟨x', hx', hs⟩ := List.exists_of_findSome?_eq_some h
+  split at hs
+  · obtain ⟨y', hy', e⟩ := Option.map_eq_some_iff.mp hs
+    injection e with e1 e2
+    subst e1 e2
+    exact ⟨List.mem_of_find?_eq_some hy', hx'⟩
+  · simp at hs
+
+/-- A good state after `upperIf` is a good state before. -/
+theorem Lemmas.upperIf_good_before {a b : List SPoly} {s : St} (hg : (upperIf a b s).2.Good ν pos epos) :
+    s.Good ν pos epos := by
+  unfold upperIf at hg
+  split at hg
+  · exact Lemmas.good_of_need ν pos epos hg
+  · split at hg
+    · exact Lemmas.good_of_need ν pos epos hg
+    · split at hg
+      · exact Lemmas.good_of_need ν pos epos hg
+      · exact hg
+
+/-- The bound of `upperIf` is an upper bound of an integer that the upper bounds of one of the lists bound, when the
+state after is good. -/
+theorem Lemmas.upperIf_sound {a b : List SPoly} {s : St} {z : Int} (hg : (upperIf a b s).2.Good ν pos epos)
+    (hz : (∀ h ∈ a, z ≤ h.eval ν) ∨ (∀ h ∈ b, z ≤ h.eval ν)) : ∀ h ∈ (upperIf a b s).1, z ≤ h.eval ν := by
+  unfold upperIf at hg ⊢
+  split
+  · rename_i x y hp
+    simp only [hp] at hg
+    obtain ⟨hx, _⟩ := Lemmas.mem_of_upperIfPick hp
+    obtain ⟨p, hp', hp0⟩ := (Lemmas.need_good ν pos epos hg).2
+    obtain ⟨y', hy, rfl⟩ := List.mem_map.mp hp'
+    rw [Lemmas.SPoly.eval_sub] at hp0
+    intro h hh
+    simp only [List.mem_singleton] at hh
+    subst hh
+    rcases hz with ha | hb
+    · exact ha _ hx
+    · have := hb y' hy
+      omega
+  · rename_i hp1
+    simp only [hp1] at hg
+    split
+    · rename_i y x hp
+      simp only [hp] at hg
+      obtain ⟨hy, _⟩ := Lemmas.mem_of_upperIfPick hp
+      obtain ⟨p, hp', hp0⟩ := (Lemmas.need_good ν pos epos hg).2
+      obtain ⟨x', hx, rfl⟩ := List.mem_map.mp hp'
+      rw [Lemmas.SPoly.eval_sub] at hp0
+      intro h hh
+      simp only [List.mem_singleton] at hh
+      subst hh
+      rcases hz with ha | hb
+      · have := ha x' hx
+        omega
+      · exact hb _ hy
+    · rename_i hp2
+      simp only [hp2] at hg
+      split
+      · rename_i y x hp
+        simp only [hp] at hg
+        obtain ⟨hy, _⟩ := Lemmas.mem_of_upperIfWrap hp
+        obtain ⟨p, hp', hp0⟩ := (Lemmas.need_good ν pos epos hg).2
+        obtain ⟨x', hx, rfl⟩ := List.mem_map.mp hp'
+        rw [Lemmas.SPoly.eval_sub] at hp0
+        intro h hh
+        simp only [List.mem_singleton] at hh
+        subst hh
+        rcases hz with ha | hb
+        · have := ha x' hx
+          omega
+        · exact hb _ hy
+      · intro h hh
+        simp at hh
+
+/-- A good state after `upperIfOn` is a good state before. -/
+theorem Lemmas.upperIfOn_good_before {a b : List SPoly} {s : St} (hg : (upperIfOn a b s).2.Good ν pos epos) :
+    s.Good ν pos epos := by
+  unfold upperIfOn at hg
+  split at hg
+  · -- the mark changes nothing of what the state says (`Lemmas.good_mark`)
+    cases hf : s.flip <;> simp only [hf, Bool.false_eq_true, ↓reduceIte] at hg <;> split at hg <;>
+      exact Lemmas.upperIf_good_before ν pos epos hg
+  · exact hg
+
+/-- The bound of `upperIfOn` is the one of `upperIf` (of the sides exchanged when `St.flip`), or none. -/
+theorem Lemmas.upperIfOn_sound {a b : List SPoly} {s : St} {z : Int} (hg : (upperIfOn a b s).2.Good ν pos epos)
+    (hz : (∀ h ∈ a, z ≤ h.eval ν) ∨ (∀ h ∈ b, z ≤ h.eval ν)) : ∀ h ∈ (upperIfOn a b s).1, z ≤ h.eval ν := by
+  unfold upperIfOn at hg ⊢
+  split
+  · rename_i hc
+    simp only [hc, ↓reduceIte] at hg
+    intro h hh
+    cases hf : s.flip <;> simp only [hf, Bool.false_eq_true, ↓reduceIte] at hg hh <;> split at hg <;>
+      first
+        | exact Lemmas.upperIf_sound ν pos epos hg hz h hh
+        | exact Lemmas.upperIf_sound ν pos epos hg
+            (hz.symm.imp (fun hb h hh => hb h (List.mem_reverse.mp hh)) (fun ha h hh => ha h (List.mem_reverse.mp hh)))
+            h hh
+  · intro h hh
+    simp at hh
 
 /-- The bounds times a literal describe the integer times the literal. -/
 theorem Lemmas.holds_scale {v : SV} {x : Int} (c : Int) (hx : v.Holds ν x) : (v.scale c).Holds ν (c * x) := by
@@ -286,6 +406,92 @@ theorem Lemmas.holds_scale {v : SV} {x : Int} (c : Int) (hx : v.Holds ν x) : (v
       rw [Lemmas.SPoly.eval_mul, Lemmas.SPoly.eval_const]
       exact Int.mul_le_mul_of_nonpos_left hc' (hx.1 h' hh')
 
+/-- The bounds that `lowerIfPick` takes are of the two lists. -/
+theorem Lemmas.mem_of_lowerIfPick {u v : List SPoly} {x y : SPoly} (h : lowerIfPick u v = some (x, y)) :
+    x ∈ u ∧ y ∈ v := by
+  unfold lowerIfPick at h
+  obtain ⟨x', hx', hf⟩ := List.exists_of_findSome?_eq_some h
+  split at hf
+  · obtain ⟨y', hy', he⟩ := Option.map_eq_some_iff.mp hf
+    injection he with e1 e2
+    subst e1 e2
+    exact ⟨hx', List.mem_of_find?_eq_some hy'⟩
+  · simp at hf
+
+/-- A good state after `lowerIf` is a good state before. -/
+theorem Lemmas.lowerIf_good_before {a b : List SPoly} {s : St} (hg : (lowerIf a b s).2.Good ν pos epos) :
+    s.Good ν pos epos := by
+  unfold lowerIf at hg
+  split at hg
+  · exact Lemmas.good_of_need ν pos epos hg
+  · split at hg
+    · exact Lemmas.good_of_need ν pos epos hg
+    · exact hg
+
+/-- The bound of `lowerIf` is a lower bound of an integer that the lower bounds of one of the lists bound, when the
+state after is good. -/
+theorem Lemmas.lowerIf_sound {a b : List SPoly} {s : St} {z : Int} (hg : (lowerIf a b s).2.Good ν pos epos)
+    (hz : (∀ l ∈ a, l.eval ν ≤ z) ∨ (∀ l ∈ b, l.eval ν ≤ z)) : ∀ l ∈ (lowerIf a b s).1, l.eval ν ≤ z := by
+  unfold lowerIf at hg ⊢
+  split
+  · rename_i x y hp
+    simp only [hp] at hg
+    obtain ⟨hx, _⟩ := Lemmas.mem_of_lowerIfPick hp
+    obtain ⟨p, hp', hp0⟩ := (Lemmas.need_good ν pos epos hg).2
+    obtain ⟨y', hy, rfl⟩ := List.mem_map.mp hp'
+    rw [Lemmas.SPoly.eval_sub] at hp0
+    intro l hl
+    simp only [List.mem_singleton] at hl
+    subst hl
+    rcases hz with ha | hb
+    · exact ha _ hx
+    · have := hb y' hy
+      omega
+  · rename_i hp1
+    simp only [hp1] at hg
+    split
+    · rename_i y x hp
+      simp only [hp] at hg
+      obtain ⟨hy, _⟩ := Lemmas.mem_of_lowerIfPick hp
+      obtain ⟨p, hp', hp0⟩ := (Lemmas.need_good ν pos epos hg).2
+      obtain ⟨x', hx, rfl⟩ := List.mem_map.mp hp'
+      rw [Lemmas.SPoly.eval_sub] at hp0
+      intro l hl
+      simp only [List.mem_singleton] at hl
+      subst hl
+      rcases hz with ha | hb
+      · have := ha x' hx
+        omega
+      · exact hb _ hy
+    · intro l hl
+      simp at hl
+
+/-- A good state after `lowerIfOn` is a good state before. -/
+theorem Lemmas.lowerIfOn_good_before {a b : List SPoly} {s : St} (hg : (lowerIfOn a b s).2.Good ν pos epos) :
+    s.Good ν pos epos := by
+  unfold lowerIfOn at hg
+  split at hg
+  · dsimp only at hg
+    split at hg
+    · exact Lemmas.lowerIf_good_before ν pos epos hg
+    · exact Lemmas.lowerIf_good_before ν pos epos ((Lemmas.good_mark ν pos epos).mp hg)
+  · exact hg
+
+/-- The bound of `lowerIfOn` is the one of `lowerIf`, or none. -/
+theorem Lemmas.lowerIfOn_sound {a b : List SPoly} {s : St} {z : Int} (hg : (lowerIfOn a b s).2.Good ν pos epos)
+    (hz : (∀ l ∈ a, l.eval ν ≤ z) ∨ (∀ l ∈ b, l.eval ν ≤ z)) : ∀ l ∈ (lowerIfOn a b s).1, l.eval ν ≤ z := by
+  unfold lowerIfOn at hg ⊢
+  split
+  · rename_i hc
+    simp only [hc, ↓reduceIte] at hg
+    intro l hl
+    dsimp only at hg hl
+    split at hg
+    · exact Lemmas.lowerIf_sound ν pos epos hg hz l hl
+    · exact Lemmas.lowerIf_sound ν pos epos ((Lemmas.good_mark ν pos epos).mp hg) hz l hl
+  · intro l hl
+    simp at hl
+
 /-- The lower bounds chosen for two values are lower bounds of an integer that the lower bounds of one of them
 bound, when the state after is good. -/
 theorem Lemmas.lowerOfBoth_sound {a b : List SPoly} {s : St} {z : Int}
@@ -306,19 +512,27 @@ theorem Lemmas.lowerOfBoth_sound {a b : List SPoly} {s : St} {z : Int}
     rcases hz with ha | hb
     · exact Int.le_trans hq0 (ha q hq)
     · exact Int.le_trans hp0 (hb p hp)
-  · intro l hl
+  · rename_i hc
+    simp only [hc, Bool.false_eq_true, ↓reduceIte] at hg
+    intro l hl
     have hl := Lemmas.mem_of_mem_cap hl
     rcases List.mem_append.mp hl with hl | hl
-    · obtain ⟨hla, hl2⟩ := List.mem_filter.mp hl
-      obtain ⟨y', hy', hle⟩ := List.any_eq_true.mp hl2
-      rcases hz with ha | hb
-      · exact ha l hla
-      · exact Int.le_trans (Lemmas.SPoly.le_sound ν _ _ hle) (hb y' hy')
-    · obtain ⟨hlb, hl2⟩ := List.mem_filter.mp hl
-      obtain ⟨x', hx', hle⟩ := List.any_eq_true.mp hl2
-      rcases hz with ha | hb
-      · exact Int.le_trans (Lemmas.SPoly.le_sound ν _ _ hle) (ha x' hx')
-      · exact hb l hlb
+    · rcases List.mem_append.mp hl with hl | hl
+      · obtain ⟨hla, hl2⟩ := List.mem_filter.mp hl
+        obtain ⟨y', hy', hle⟩ := List.any_eq_true.mp hl2
+        rcases hz with ha | hb
+        · exact ha l hla
+        · exact Int.le_trans (Lemmas.SPoly.le_sound ν _ _ hle) (hb y' hy')
+      · obtain ⟨hlb, hl2⟩ := List.mem_filter.mp hl
+        obtain ⟨x', hx', hle⟩ := List.any_eq_true.mp hl2
+        rcases hz with ha | hb
+        · exact Int.le_trans (Lemmas.SPoly.le_sound ν _ _ hle) (ha x' hx')
+        · exact hb l hlb
+    · split at hl
+      · simp at hl
+      · rename_i hn
+        simp only [hn, Bool.false_eq_true, ↓reduceIte] at hg
+        exact Lemmas.lowerIfOn_sound ν pos epos hg hz l hl
 
 /-- A good state after choosing the lower bounds is a good state before. -/
 theorem Lemmas.lowerOfBoth_good_before {a b : List SPoly} {s : St} (hg : (lowerOfBoth a b s).2.Good ν pos epos) :
@@ -326,7 +540,18 @@ theorem Lemmas.lowerOfBoth_good_before {a b : List SPoly} {s : St} (hg : (lowerO
   dsimp only [lowerOfBoth] at hg
   split at hg
   · exact Lemmas.good_of_need ν pos epos (Lemmas.good_of_need ν pos epos hg)
-  · exact hg
+  · split at hg
+    · exact hg
+    · exact Lemmas.lowerIfOn_good_before ν pos epos hg
+
+/-- The bounds that `upperPicks` takes are of the list. -/
+theorem Lemmas.mem_of_upperPicks {l : List SPoly} {x : SPoly} (h : x ∈ upperPicks l) : x ∈ l := by
+  dsimp only [upperPicks] at h
+  split at h
+  · exact List.mem_of_mem_take h
+  · rcases List.mem_append.mp h with h | h
+    · exact (List.mem_filter.mp h).1
+    · exact (List.mem_filter.mp h).1
 
 /-- The upper bounds chosen for two values are upper bounds of an integer that the upper bounds of one of them
 bound. -/
@@ -350,18 +575,17 @@ theorem Lemmas.upperOfBoth_sound {a b r : List SPoly} {z : Int} (hr : upperOfBot
       · exact Int.le_trans (ha x' hx') (Lemmas.SPoly.le_sound ν _ _ hle)
       · exact hb h hhb
   · split at hr
-    · rename_i p q hp hq
-      injection hr with hr
+    · simp at hr
+    · injection hr with hr
       subst hr
       intro h hh
-      simp only [List.mem_singleton] at hh
-      subst hh
-      have hpa := List.mem_of_find?_eq_some hp
-      have hqb := List.mem_of_find?_eq_some hq
-      have hpn : p.neg.terms = [] := by simpa [SPoly.nonneg] using List.find?_some hp
-      have hqn : q.neg.terms = [] := by simpa [SPoly.nonneg] using List.find?_some hq
-      have e1 : p.eval ν = (p.pos.eval ν : Nat) := by simp [SPoly.eval, Poly.eval, hpn, evalTerms]
-      have e2 : q.eval ν = (q.pos.eval ν : Nat) := by simp [SPoly.eval, Poly.eval, hqn, evalTerms]
+      have hh := Lemmas.mem_of_mem_cap hh
+      simp only [List.mem_flatMap, List.mem_map] at hh
+      obtain ⟨p, hp, q, hq, rfl⟩ := hh
+      have hpa := Lemmas.mem_of_upperPicks hp
+      have hqb := Lemmas.mem_of_upperPicks hq
+      have e1 : p.eval ν ≤ (p.pos.eval ν : Nat) := by simp only [SPoly.eval]; omega
+      have e2 : q.eval ν ≤ (q.pos.eval ν : Nat) := by simp only [SPoly.eval]; omega
       have e3 : (⟨p.pos.cmax q.pos, ⟨[]⟩⟩ : SPoly).eval ν = ((p.pos.cmax q.pos).eval ν : Nat) := by
         simp [SPoly.eval, Poly.eval, evalTerms]
       have l1 := Bound.Lemmas.Poly.le_eval_cmax_left ν p.pos q.pos
@@ -372,7 +596,82 @@ theorem Lemmas.upperOfBoth_sound {a b r : List SPoly} {z : Int} (hr : upperOfBot
         omega
       · have h2 := hb q hqb
         omega
-    · simp at hr
+
+/-- A good state after `upperOfBothIn` is a good state before. -/
+theorem Lemmas.upperOfBothIn_good_before {a b : List SPoly} {s : St} (hg : (upperOfBothIn a b s).2.Good ν pos epos) :
+    s.Good ν pos epos := by
+  unfold upperOfBothIn at hg
+  split at hg
+  · exact Lemmas.upperIfOn_good_before ν pos epos hg
+  · exact hg
+
+/-- The upper bounds of `upperOfBothIn` are upper bounds of an integer that the upper bounds of one of the lists bound,
+when the state after is good. -/
+theorem Lemmas.upperOfBothIn_sound {a b r : List SPoly} {s : St} {z : Int} (hr : (upperOfBothIn a b s).1 = some r)
+    (hg : (upperOfBothIn a b s).2.Good ν pos epos)
+    (hz : (∀ h ∈ a, z ≤ h.eval ν) ∨ (∀ h ∈ b, z ≤ h.eval ν)) : ∀ h ∈ r, z ≤ h.eval ν := by
+  unfold upperOfBothIn at hr hg
+  split at hr
+  · rename_i h0 hu
+    simp only [hu] at hg
+    injection hr with hr
+    subst hr
+    intro h hh
+    rcases List.mem_append.mp (Lemmas.mem_of_mem_cap hh) with hh | hh
+    · exact Lemmas.upperIfOn_sound ν pos epos hg hz h hh
+    · exact Lemmas.upperOfBoth_sound ν hu hz h hh
+  · simp at hr
+
+/-- A good state after `upperOfMax` is a good state before. -/
+theorem Lemmas.upperOfMax_good_before {a b : List SPoly} {s : St} (hg : (upperOfMax a b s).2.Good ν pos epos) :
+    s.Good ν pos epos := by
+  unfold upperOfMax at hg
+  split at hg
+  · exact Lemmas.upperOfBothIn_good_before ν pos epos hg
+  · exact hg
+
+/-- The upper bounds of `upperOfMax` are upper bounds of an integer that the upper bounds of one of the lists bound, when
+the state after is good. -/
+theorem Lemmas.upperOfMax_sound {a b r : List SPoly} {s : St} {z : Int} (hr : (upperOfMax a b s).1 = some r)
+    (hg : (upperOfMax a b s).2.Good ν pos epos)
+    (hz : (∀ h ∈ a, z ≤ h.eval ν) ∨ (∀ h ∈ b, z ≤ h.eval ν)) : ∀ h ∈ r, z ≤ h.eval ν := by
+  unfold upperOfMax at hr hg
+  split at hr
+  · rename_i hc
+    simp only [hc, ↓reduceIte] at hg
+    exact Lemmas.upperOfBothIn_sound ν pos epos hr hg hz
+  · exact Lemmas.upperOfBoth_sound ν hr hz
+
+/-- Of two values one of which is evidently at least the other (`SV.geq`), that one is at least the other. -/
+theorem Lemmas.le_of_geq {a b : SV} {x y : Int} (h : a.geq b = true) (hx : a.Holds ν x) (hy : b.Holds ν y) :
+    y ≤ x := by
+  obtain ⟨l, hl, h2⟩ := List.any_eq_true.mp h
+  obtain ⟨u, hu, hle⟩ := List.any_eq_true.mp h2
+  exact Int.le_trans (hy.2.1 u hu) (Int.le_trans (Lemmas.SPoly.le_sound ν _ _ hle) (hx.1 l hl))
+
+/-- The bounds of `SV.maxOf` hold of `a` when it is at least `b`. -/
+theorem Lemmas.holds_maxOf {a b : SV} {x y : Int} (hx : a.Holds ν x) (hy : b.Holds ν y) (h : y ≤ x) :
+    (a.maxOf b).Holds ν x := by
+  refine ⟨fun l hl => ?_, fun u hu => ?_, hx.2.2⟩
+  · rcases List.mem_append.mp (Lemmas.mem_of_mem_cap hl) with hl | hl
+    · exact hx.1 l hl
+    · exact Int.le_trans (hy.1 l hl) h
+  · rcases List.mem_append.mp (Lemmas.mem_of_mem_cap hu) with hu | hu
+    · exact hx.2.1 u hu
+    · obtain ⟨v, hv, hle⟩ := List.any_eq_true.mp (List.mem_filter.mp hu).2
+      exact Int.le_trans (hx.2.1 v hv) (Lemmas.SPoly.le_sound ν _ _ hle)
+
+/-- The bounds of `SV.minOf` hold of `a` when it is at most `b`. -/
+theorem Lemmas.holds_minOf {a b : SV} {x y : Int} (hx : a.Holds ν x) (hy : b.Holds ν y) (h : x ≤ y) :
+    (a.minOf b).Holds ν x := by
+  refine ⟨fun l hl => ?_, fun u hu => ?_, hx.2.2⟩
+  · rcases List.mem_append.mp (Lemmas.mem_of_mem_cap hl) with hl | hl
+    · exact hx.1 l hl
+    · obtain ⟨v, hv, hle⟩ := List.any_eq_true.mp (List.mem_filter.mp hl).2
+      exact Int.le_trans (Lemmas.SPoly.le_sound ν _ _ hle) (hx.1 v hv)
+  · rcases List.mem_append.mp (Lemmas.mem_of_mem_cap hu) with hu | hu
+    · exact hx.2.1 u hu
+    · exact Int.le_trans h (hy.2.1 u hu)
 
 /-- The quotient bounds of a sum hold of the sum. -/
 theorem Lemmas.holds_addQ {a b : SV} {x y : Int} (hx : a.Holds ν x) (hy : b.Holds ν y) :
@@ -696,40 +995,76 @@ theorem Lemmas.ibinCore_sound (hν : Coh ν) (op : IBin) {a b : SV} {s : St} {x 
         · simp only [ibinCore, hb, hc0, hc1, ↓reduceIte] at hg ⊢
           exact ⟨hg, fun v hv => by simp at hv⟩
   case min =>
-    simp only [ibinCore] at hg ⊢
-    have hz : (IBin.min.eval x y) = x ∨ (IBin.min.eval x y) = y := by
-      simp only [IBin.eval]; split <;> simp
-    have hlo := Lemmas.lowerOfBoth_sound ν pos epos hg (z := IBin.min.eval x y)
-      (hz.elim (fun e => Or.inl (by rw [e]; exact hx.1)) (fun e => Or.inr (by rw [e]; exact hy.1)))
-    refine ⟨Lemmas.lowerOfBoth_good_before ν pos epos hg, fun v hv => ?_⟩
-    injection hv with hv
-    subst hv
-    refine Lemmas.holds_mk ν hlo fun h hh => ?_
-    have hmx : IBin.min.eval x y ≤ x := by simp only [IBin.eval]; split <;> omega
-    have hmy : IBin.min.eval x y ≤ y := by simp only [IBin.eval]; split <;> omega
-    rcases List.mem_append.mp (Lemmas.mem_of_mem_cap hh) with hh | hh
-    · exact Int.le_trans hmx (hx.2.1 h hh)
-    · exact Int.le_trans hmy (hy.2.1 h hh)
-  case max =>
-    simp only [ibinCore] at hg ⊢
-    split
-    · rename_i r hr
-      simp only [hr] at hg
+    cases h1 : b.geq a
+    · cases h2 : a.geq b
+      · simp only [ibinCore, h1, h2, Bool.false_eq_true, ↓reduceIte] at hg ⊢
+        have hz : (IBin.min.eval x y) = x ∨ (IBin.min.eval x y) = y := by
+          simp only [IBin.eval]; split <;> simp
+        have hlo := Lemmas.lowerOfBoth_sound ν pos epos hg (z := IBin.min.eval x y)
+          (hz.elim (fun e => Or.inl (by rw [e]; exact hx.1)) (fun e => Or.inr (by rw [e]; exact hy.1)))
+        refine ⟨Lemmas.lowerOfBoth_good_before ν pos epos hg, fun v hv => ?_⟩
+        injection hv with hv
+        subst hv
+        refine Lemmas.holds_mk ν hlo fun h hh => ?_
+        have hmx : IBin.min.eval x y ≤ x := by simp only [IBin.eval]; split <;> omega
+        have hmy : IBin.min.eval x y ≤ y := by simp only [IBin.eval]; split <;> omega
+        rcases List.mem_append.mp (Lemmas.mem_of_mem_cap hh) with hh | hh
+        · exact Int.le_trans hmx (hx.2.1 h hh)
+        · exact Int.le_trans hmy (hy.2.1 h hh)
+      · simp only [ibinCore, h1, h2, Bool.false_eq_true, ↓reduceIte] at hg ⊢
+        refine ⟨hg, fun v hv => ?_⟩
+        injection hv with hv
+        subst hv
+        have := Lemmas.le_of_geq ν h2 hx hy
+        have e : IBin.min.eval x y = y := by simp only [IBin.eval]; split <;> omega
+        rw [e]
+        exact Lemmas.holds_minOf ν hy hx this
+    · simp only [ibinCore, h1, ↓reduceIte] at hg ⊢
       refine ⟨hg, fun v hv => ?_⟩
       injection hv with hv
       subst hv
-      have hz : (IBin.max.eval x y) = x ∨ (IBin.max.eval x y) = y := by
-        simp only [IBin.eval]; split <;> simp
-      refine Lemmas.holds_mk ν (fun l hl => ?_) (Lemmas.upperOfBoth_sound ν hr
-        (hz.elim (fun e => Or.inl (by rw [e]; exact hx.2.1)) (fun e => Or.inr (by rw [e]; exact hy.2.1))))
-      have hmx : x ≤ IBin.max.eval x y := by simp only [IBin.eval]; split <;> omega
-      have hmy : y ≤ IBin.max.eval x y := by simp only [IBin.eval]; split <;> omega
-      rcases List.mem_append.mp (Lemmas.mem_of_mem_cap hl) with hl | hl
-      · exact Int.le_trans (hx.1 l hl) hmx
-      · exact Int.le_trans (hy.1 l hl) hmy
-    · rename_i hr
-      simp only [hr] at hg
-      exact ⟨hg, fun v hv => by simp at hv⟩
+      have := Lemmas.le_of_geq ν h1 hy hx
+      have e : IBin.min.eval x y = x := by simp only [IBin.eval]; split <;> omega
+      rw [e]
+      exact Lemmas.holds_minOf ν hx hy this
+  case max =>
+    cases h1 : a.geq b
+    · cases h2 : b.geq a
+      · simp only [ibinCore, h1, h2, Bool.false_eq_true, ↓reduceIte] at hg ⊢
+        rcases hu : upperOfMax a.hi b.hi s with ⟨_ | r, s'⟩
+        · simp only [hu] at hg ⊢
+          exact ⟨hg, fun v hv => by simp at hv⟩
+        · simp only [hu] at hg ⊢
+          have hr : (upperOfMax a.hi b.hi s).1 = some r := by rw [hu]
+          have hg' : (upperOfMax a.hi b.hi s).2.Good ν pos epos := by rw [hu]; exact hg
+          refine ⟨Lemmas.upperOfMax_good_before ν pos epos hg', fun v hv => ?_⟩
+          injection hv with hv
+          subst hv
+          have hz : (IBin.max.eval x y) = x ∨ (IBin.max.eval x y) = y := by
+            simp only [IBin.eval]; split <;> simp
+          refine Lemmas.holds_mk ν (fun l hl => ?_) (Lemmas.upperOfMax_sound ν pos epos hr hg'
+            (hz.elim (fun e => Or.inl (by rw [e]; exact hx.2.1)) (fun e => Or.inr (by rw [e]; exact hy.2.1))))
+          have hmx : x ≤ IBin.max.eval x y := by simp only [IBin.eval]; split <;> omega
+          have hmy : y ≤ IBin.max.eval x y := by simp only [IBin.eval]; split <;> omega
+          rcases List.mem_append.mp (Lemmas.mem_of_mem_cap hl) with hl | hl
+          · exact Int.le_trans (hx.1 l hl) hmx
+          · exact Int.le_trans (hy.1 l hl) hmy
+      · simp only [ibinCore, h1, h2, Bool.false_eq_true, ↓reduceIte] at hg ⊢
+        refine ⟨hg, fun v hv => ?_⟩
+        injection hv with hv
+        subst hv
+        have := Lemmas.le_of_geq ν h2 hy hx
+        have e : IBin.max.eval x y = y := by simp only [IBin.eval]; split <;> omega
+        rw [e]
+        exact Lemmas.holds_maxOf ν hy hx this
+    · simp only [ibinCore, h1, ↓reduceIte] at hg ⊢
+      refine ⟨hg, fun v hv => ?_⟩
+      injection hv with hv
+      subst hv
+      have := Lemmas.le_of_geq ν h1 hx hy
+      have e : IBin.max.eval x y = x := by simp only [IBin.eval]; split <;> omega
+      rw [e]
+      exact Lemmas.holds_maxOf ν hx hy this
 
 /-- A good state after a binary operation is a good state before it. -/
 theorem Lemmas.ibinCore_good_before (op : IBin) {a b : SV} {s : St} (hg : (ibinCore op a b s).2.Good ν pos epos) :
@@ -772,11 +1107,27 @@ theorem Lemmas.ibinCore_good_before (op : IBin) {a b : SV} {s : St} (hg : (ibinC
         · simp only [ibinCore, hb, hc0, hc1, ↓reduceIte] at hg
           exact hg
   case min =>
-    simp only [ibinCore] at hg
-    exact Lemmas.lowerOfBoth_good_before ν pos epos hg
+    cases h1 : b.geq a
+    · cases h2 : a.geq b
+      · simp only [ibinCore, h1, h2, Bool.false_eq_true, ↓reduceIte] at hg
+        exact Lemmas.lowerOfBoth_good_before ν pos epos hg
+      · simp only [ibinCore, h1, h2, Bool.false_eq_true, ↓reduceIte] at hg
+        exact hg
+    · simp only [ibinCore, h1, ↓reduceIte] at hg
+      exact hg
   case max =>
-    simp only [ibinCore] at hg
-    split at hg <;> exact hg
+    cases h1 : a.geq b
+    · cases h2 : b.geq a
+      · simp only [ibinCore, h1, h2, Bool.false_eq_true, ↓reduceIte] at hg
+        rcases hu : upperOfMax a.hi b.hi s with ⟨_ | r, s'⟩
+        · simp only [hu] at hg
+          exact hg
+        · simp only [hu] at hg
+          exact Lemmas.upperOfMax_good_before ν pos epos (by rw [hu]; exact hg)
+      · simp only [ibinCore, h1, h2, Bool.false_eq_true, ↓reduceIte] at hg
+        exact hg
+    · simp only [ibinCore, h1, ↓reduceIte] at hg
+      exact hg
 
 /-- The bounds of a value that are of bounded size describe it. -/
 theorem Lemmas.holds_trim {v : SV} {x : Int} (h : v.Holds ν x) : v.trim.Holds ν x :=
@@ -833,6 +1184,47 @@ theorem Lemmas.prune_sound (cs : List Cond) (h : ∀ c ∈ prune cs, c.holds ν 
   refine Lemmas.pruneFwd_sound ν pos epos cs fun c hc => ?_
   have := Lemmas.pruneFwd_sound ν pos epos (pruneFwd cs).reverse (fun c hc => h c (by simpa [prune] using hc))
   exact this c (by simpa using hc)
+
+/-- The condition `Cond.or c d` holds only when `c` or `d` holds. -/
+theorem Lemmas.or_holds {c d : Cond} (h : (c.or d).holds ν pos epos = true) :
+    c.holds ν pos epos = true ∨ d.holds ν pos epos = true := by
+  cases c <;> cases d
+  case any.any cs ds =>
+    simp only [Cond.or, Cond.holds, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+    obtain ⟨p, hp, hl, h0⟩ := h
+    rcases List.mem_append.mp (Lemmas.mem_of_mem_maxima hp) with hp | hp
+    · exact Or.inl ⟨p, hp, hl, h0⟩
+    · exact Or.inr ⟨p, hp, hl, h0⟩
+  all_goals exact Or.inl h
+
+/-- **The conditions of `orConds cs ds` hold only when all of `cs` hold or all of `ds` hold.** -/
+theorem Lemmas.orConds_sound {cs ds : List Cond} (h : ∀ c ∈ orConds cs ds, c.holds ν pos epos = true) :
+    (∀ c ∈ cs, c.holds ν pos epos = true) ∨ (∀ c ∈ ds, c.holds ν pos epos = true) := by
+  by_contra hn
+  simp only [not_or, not_forall] at hn
+  obtain ⟨⟨a, ha, hna⟩, ⟨b, hb, hnb⟩⟩ := hn
+  by_cases hads : a ∈ ds
+  · exact hna (h a (List.mem_append_left _ (List.mem_filter.mpr ⟨ha, by simpa using hads⟩)))
+  by_cases hbcs : b ∈ cs
+  · exact hnb (h b (List.mem_append_left _ (List.mem_filter.mpr ⟨hbcs, by simpa using hb⟩)))
+  have hab := h (a.or b) (List.mem_append_right _ (List.mem_flatMap.mpr
+    ⟨a, List.mem_filter.mpr ⟨ha, by simpa using hads⟩,
+      List.mem_map.mpr ⟨b, List.mem_filter.mpr ⟨hb, by simpa using hbcs⟩, rfl⟩⟩))
+  rcases Lemmas.or_holds ν pos epos hab with h1 | h1
+  · exact hna h1
+  · exact hnb h1
+
+/-- **The conditions of `orAll L` hold only when all the conditions of one list of `L` hold**, for `L` not empty. -/
+theorem Lemmas.orAll_sound : ∀ {L : List (List Cond)}, L ≠ [] → (∀ c ∈ orAll L, c.holds ν pos epos = true) →
+    ∃ cs ∈ L, ∀ c ∈ cs, c.holds ν pos epos = true
+  | [], hne, _ => absurd rfl hne
+  | [cs], _, h => ⟨cs, List.mem_singleton_self _, h⟩
+  | cs :: d :: rest, _, h => by
+    have h' : ∀ c ∈ orConds cs (orAll (d :: rest)), c.holds ν pos epos = true := h
+    rcases Lemmas.orConds_sound ν pos epos h' with h1 | h1
+    · exact ⟨cs, List.mem_cons_self .., h1⟩
+    · obtain ⟨e, he, he'⟩ := Lemmas.orAll_sound (L := d :: rest) (by simp) h1
+      exact ⟨e, List.mem_cons_of_mem _ he, he'⟩
 
 /-! ### Keys and facts -/
 

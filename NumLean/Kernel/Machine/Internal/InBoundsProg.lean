@@ -500,10 +500,46 @@ theorem Kernel.Lemmas.Internal.sLaunchOK (k : Kernel) (params : Env R k.sig.para
   · rw [InBounds.Lemmas.gixAt_of_not_sym _ _ _ a ha, InBounds.Lemmas.gixAt_of_not_sym _ _ _ c hc]
     rfl
 
+/-- **Soundness of one run of the analysis** (`Kernel.boundsState`), with the bounds under a condition of the launch or
+without: when it had bounds for everything and its conditions hold at the launch, in every group every load that is
+performed is inside its buffer and every store inside the buffer it goes to. -/
+theorem Kernel.Lemmas.Internal.soundState (k : Kernel) (lz cond flip condMax : Bool)
+    (hok : (k.boundsState lz cond flip condMax).ok = true)
+    (params : Env R k.sig.params) (bufs : Bufs R k.sig.bufs) (gdims osizes eranges : List Nat) (enonneg : List Bool)
+    (hall : ∀ c ∈ (k.boundsState lz cond flip condMax).conds, c.holds (k.atoms params bufs gdims osizes eranges)
+      (fun j => decide (0 ≤ params.intAt j)) (fun b => enonneg.getD b false) = true)
+    (he : ∀ (b : Var k.sig.bufs .int) (x : Int), ((bufs.get b).read x : Int).natAbs ≤ eranges.getD b.idx 0)
+    (hnn : ∀ (b : Var k.sig.bufs .int) (x : Int), enonneg.getD b.idx false = true → 0 ≤ ((bufs.get b).read x : Int))
+    (hpre : k.CallsPre params bufs gdims) (g : Nat) (hg : g < axesSize gdims) :
+    k.body.GLoadsInBounds lz k.groupSize gdims params bufs g () k.initState ∧
+      k.body.StoresInBounds k.sharedSizes osizes k.groupSize gdims params bufs g () k.initState := by
+  have hL := Kernel.Lemmas.Internal.sLaunchOK k params bufs gdims osizes eranges enonneg he hnn g hg
+  -- the conditions of the launch do not see the indices of the group
+  have hgood := InBounds.Lemmas.good_congr (ν' := InBounds.gixAt (k.atoms params bufs gdims osizes eranges) gdims g)
+    (fun j => decide (0 ≤ params.intAt j)) (fun b => enonneg.getD b false)
+    (fun a ha => InBounds.Lemmas.gixAt_of_not_sym _ gdims g a ha)
+    (s := k.boundsState lz cond flip condMax) ⟨hok, hall⟩
+  have hs := InBounds.Lemmas.prog_sound _ _ _ (lz := lz) (osizes := osizes)
+    hL (fun _ => rfl) k.body [] () _ _ k.initState hgood rfl
+    (fun _ _ x => nomatch x) (Bound.Lemmas.ShOK.zerosN _ _) (fun ν' _ lid => ?_) (hpre g hg)
+  · exact ⟨hs.1, hs.2.1⟩
+  · have hlpos : ∀ j, 0 < k.groupAxes.getD j 1 :=
+      Bound.Lemmas.pos_of_axesSize_pos k.groupAxes (Nat.lt_of_le_of_lt (Nat.zero_le _) lid.isLt)
+    have := AbsEnv.Lemmas.EnvOK.axisEnvFrom (R := R) (ok := InBounds.SValOK ν')
+      (fun j => some ({ lo := [InBounds.SPoly.const 0], hi := [InBounds.SPoly.const ((k.groupAxes.getD j 1 : Nat) - 1)] } :
+        InBounds.SV)) k.groupAxes lid.val hlpos (fun j m hm v hv => by
+          simp only [Option.some.injEq] at hv
+          subst hv
+          refine InBounds.Lemmas.holds_range ν' ?_ ?_ <;> rw [InBounds.Lemmas.SPoly.eval_const] <;> omega)
+      k.groupAxes.length 0
+    rw [← List.range_eq_range'] at this
+    simpa [Kernel.initState, axisEnv] using this
+
 /-- **Soundness of `Kernel.boundsWhen`**, with lazy guards or without. Let `cs` be the conditions of the kernel,
 and take any launch over a grid of `gdims` groups in which they hold and whose calls satisfy their preconditions.
 Then in every group, every load that is performed is inside its buffer and every store inside the buffer it goes
-to. -/
+to. When the analysis took a bound under a condition, `cs` holds only where the conditions of the run with those bounds
+or of the run without them hold (`InBounds.Lemmas.orConds_sound`), and that run is sound (`soundState`). -/
 theorem Kernel.Lemmas.Internal.sound (k : Kernel) (lz : Bool) (cs : List InBounds.Cond) (h : k.boundsWhen lz = some cs)
     (params : Env R k.sig.params) (bufs : Bufs R k.sig.bufs) (gdims osizes eranges : List Nat) (enonneg : List Bool)
     (hcs : k.condsHold cs params bufs gdims osizes eranges enonneg = true)
@@ -512,35 +548,35 @@ theorem Kernel.Lemmas.Internal.sound (k : Kernel) (lz : Bool) (cs : List InBound
     (hpre : k.CallsPre params bufs gdims) (g : Nat) (hg : g < axesSize gdims) :
     k.body.GLoadsInBounds lz k.groupSize gdims params bufs g () k.initState ∧
       k.body.StoresInBounds k.sharedSizes osizes k.groupSize gdims params bufs g () k.initState := by
+  have hall := List.all_eq_true.mp hcs
+  -- the conditions of a run, from conditions `prune` kept of them
+  have run : ∀ cond flip condMax : Bool, (k.boundsState lz cond flip condMax).ok = true →
+      (∀ c ∈ InBounds.prune (k.boundsState lz cond flip condMax).conds.reverse,
+        c.holds (k.atoms params bufs gdims osizes eranges) (fun j => decide (0 ≤ params.intAt j))
+          (fun b => enonneg.getD b false) = true) →
+      k.body.GLoadsInBounds lz k.groupSize gdims params bufs g () k.initState ∧
+        k.body.StoresInBounds k.sharedSizes osizes k.groupSize gdims params bufs g () k.initState :=
+    fun cond flip condMax hok hp =>
+      Kernel.Lemmas.Internal.soundState k lz cond flip condMax hok params bufs gdims osizes eranges enonneg
+      (fun c hc => InBounds.Lemmas.prune_sound _ _ _ _ hp c (List.mem_reverse.mpr hc)) he hnn hpre g hg
   simp only [Kernel.boundsWhen] at h
   split at h
-  case isFalse => exact absurd h (by simp)
-  case isTrue hok =>
-    simp only [Option.some.injEq] at h
-    subst h
-    have hall := InBounds.Lemmas.prune_sound _ _ _ _ (List.all_eq_true.mp hcs)
-    have hL := Kernel.Lemmas.Internal.sLaunchOK k params bufs gdims osizes eranges enonneg he hnn g hg
-    -- the conditions of the launch do not see the indices of the group
-    have hgood := InBounds.Lemmas.good_congr (ν' := InBounds.gixAt (k.atoms params bufs gdims osizes eranges) gdims g)
-      (fun j => decide (0 ≤ params.intAt j)) (fun b => enonneg.getD b false)
-      (fun a ha => InBounds.Lemmas.gixAt_of_not_sym _ gdims g a ha)
-      (s := (InBounds.progSV k.sharedSizes k.groupSize lz k.body [] _ {}).2)
-      ⟨hok, fun c hc => hall c (List.mem_reverse.mpr hc)⟩
-    have hs := InBounds.Lemmas.prog_sound _ _ _ (lz := lz) (osizes := osizes)
-      hL (fun _ => rfl) k.body [] () _ _ k.initState hgood rfl
-      (fun _ _ x => nomatch x) (Bound.Lemmas.ShOK.zerosN _ _) (fun ν' _ lid => ?_) (hpre g hg)
-    · exact ⟨hs.1, hs.2.1⟩
-    · have hlpos : ∀ j, 0 < k.groupAxes.getD j 1 :=
-        Bound.Lemmas.pos_of_axesSize_pos k.groupAxes (Nat.lt_of_le_of_lt (Nat.zero_le _) lid.isLt)
-      have := AbsEnv.Lemmas.EnvOK.axisEnvFrom (R := R) (ok := InBounds.SValOK ν')
-        (fun j => some ({ lo := [InBounds.SPoly.const 0], hi := [InBounds.SPoly.const ((k.groupAxes.getD j 1 : Nat) - 1)] } :
-          InBounds.SV)) k.groupAxes lid.val hlpos (fun j m hm v hv => by
-            simp only [Option.some.injEq] at hv
-            subst hv
-            refine InBounds.Lemmas.holds_range ν' ?_ ?_ <;> rw [InBounds.Lemmas.SPoly.eval_const] <;> omega)
-        k.groupAxes.length 0
-      rw [← List.range_eq_range'] at this
-      simpa [Kernel.initState, axisEnv] using this
+  · split at h
+    · exact absurd h (by simp)
+    · rename_i hne
+      simp only [Option.some.injEq] at h
+      subst h
+      obtain ⟨P, hP, hPh⟩ := InBounds.Lemmas.orAll_sound _ _ _
+        (by simp only [List.isEmpty_iff] at hne; simpa using hne) (InBounds.Lemmas.prune_sound _ _ _ _ hall)
+      obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hP
+      obtain ⟨hrm, hrok⟩ := List.mem_filter.mp hr
+      simp only [List.mem_cons, List.mem_nil_iff, or_false] at hrm
+      rcases hrm with rfl | rfl | rfl | rfl <;> exact run _ _ _ hrok hPh
+  · split at h
+    · simp only [Option.some.injEq] at h
+      subst h
+      exact run true false true (by assumption) hall
+    · exact absurd h (by simp)
 
 end Kernel
 
