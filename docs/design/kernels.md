@@ -189,17 +189,21 @@ interpreter. The launch on operands stays inlined (`Tests/Kernel/Host/LaunchCode
   (`InBounds.weakest`; no launch is lost by it, `InBounds.Lemmas.weakest_holds_iff`). So a launch that fails the condition of
   one run keeps the verdict of another; what the bounds of `max` changed, and the few launches that they lose, is in "Tables,
   natural subtraction, residues, huge pages" below. With the two orders of a selection, the bound of a kernel's one such
-  selection is the maximum of its sides
-  (with several, `St.flip` exchanges all of them at once; the mixed combinations are not tried): `x[select(gid < p, gid,
+  selection is the maximum of its sides (with several, `St.flip` exchanges all of them at once; the mixed combinations are not tried): `x[select(gid < p, gid,
   p - 4)]` with `p = 4` over ten work items of ten scalars runs without bounds tests (one bound would be `groups`, one
   too large). A kernel that takes no such bound is analysed once, with the conditions it had.
-* **Alternatives, not one conjunction.** "All of one list hold" as one conjunction has a disjunction for each choice of one
-  condition from every list: for the halo fill of any boundary (`fill` of `Tests/Kernel/Host/HaloFill/Kernel.lean`, whose runs
-  find 24, 28, 21 and 22 conditions) 33274, which `prune` compares pairwise, at the registration and again at the first launch
-  of every process. The alternatives are the 95 conditions of the runs. The test of a launch evaluates the lists one after
-  the other until one holds, and the C of the entry computes what only a later list reads when the ones before it failed
-  (`Host.Jit.Entry.test`): a launch that the first list accepts evaluates no more than for a kernel with one list.
-@@MEASURE@@
+* **Alternatives, not one conjunction.** "All of one list hold" as one conjunction has a disjunction for each choice of
+  one condition from every list: for the halo fill of any boundary (`fill` of
+  `Tests/Kernel/Host/HaloFill/Kernel.lean`, whose runs find 24, 28, 21 and 22 conditions) 33274, which `prune`
+  compares pairwise, at the registration and again at the first launch of every process. The alternatives are the 95
+  conditions of the runs. The test of a launch evaluates the lists one after the other until one holds, and the C of
+  the entry computes what only a later list reads when the ones before it failed (`Host.Jit.Entry.test`): a launch
+  that the first list accepts evaluates no more than for a kernel with one list. Measured on 2026-12-24 at load 4 of
+  20 cores: `Kernel.boundsWhen` of `fill` 20 ms, and the module that registers `fill` at both floats and the plane
+  `fill2` (42, 53, 36 and 39 conditions) at `Float64` compiles in 2.1 s
+  (`Tests/Kernel/Host/HaloFill/Registered.lean`). `hostStepBench` against the parent, one thread, six rounds in
+  alternating order, the least time of a step: `burgers 100` 3.52 against 3.55 µs, `euler 100` 3.31 against 3.30,
+  `maxwell 1024` 7.66 against 7.62, `axpb 1` 145 against 134 ns (the runs of each side spread over 134–236 ns).
 * Measured (`Benchmarks/OfFnKBench.lean`, one thread, the base `142fc09b` against this, alternated three times on an idle
   P-core pair, load 5–8 of 20, minimum of three). The rows split by whether their C changed (`--text`); the rows whose C is the same are
   the control:
@@ -255,9 +259,10 @@ What Lanyon and SciLeanAMR met in table-driven and stencil kernels, and what the
   guards for `0` and `-1` (`b == 0 ? a : (b == -1 ? 0 : a % b)`), and clang does not move a division out of a branch: in a
   scalar inner loop the `idiv` of `(i + (n - 1)) % n` ran once per entry. A parameter that the conditions of the bounds
   make at least `1`, in every one of their lists (a residue by `n` asks `n ≥ 1`, and `n ≥ 0` is asked of every parameter
-  that bounds an index) is divided with C's operators in the host copy without tests, which runs only under those conditions (the entry tests
-  them before it sets `all_in`; that they imply it is `Kernel.Lemmas.one_le_of_mem_positiveParams`; that the entry in C
-  tests them is listed in the trusted part of `Codegen/Lower.lean`). The bounds analysis is slower than the
+  that bounds an index) is divided with C's operators in the host copy without tests, which runs only under those
+  conditions (the entry tests them before it sets `all_in`; that they imply it is
+  `Kernel.Lemmas.one_le_of_mem_positiveParams`; that the entry in C tests them is listed in the trusted part of
+  `Codegen/Lower.lean`). The bounds analysis is slower than the
   lowering, so it runs once per kernel and precision: the first launch in a process (`Host.Jit.findEntry`, before the
   lookup of the code, so for registered and cached kernels too) and the registration pass its conditions
   (`Kernel.GuardedConds`) both to the entry (`Host.Plan.of`) and to the body. The body alone asks for them only when the
@@ -564,6 +569,10 @@ by `Tests/Kernel/Host/Fallbacks.lean`).
 * **Fall-backs**: one attribute for every map of a namespace (SciLeanAMR 129).
 * **Reductions along an axis** (`Tensor.sumRows`): one pass of a compiled kernel in the place of a copy and a sum per
   column.
+* **The clamp `min(a, b)` of a selection `a`** in `compile_ofFn`: it is written `select(a <= b, a, b)`, and a guard
+  bounds only expressions with a key (`InBounds.IKey`), which a selection has not. So the index is not bounded by `b`,
+  and no list of conditions holds for a launch of `fill` (`Tests/Kernel/Host/HaloFill.lean`): the halo fills run with
+  bounds tests. Either `min` and `max` on `ℕ` are translated to `IBin.min` and `IBin.max`, or a selection gets a key.
 * **Indices read from an `int[d]`**: `Kernel.bound` follows them (`Prim.picks`), the bounds analysis does not, so a load at
   such an index is tested.
 * **Neighbours by an equality**: `select(i + 1 == n, 0, i + 1)` and `select(i == 0, n - 1, i - 1)` keep their tests at every

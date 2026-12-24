@@ -55,6 +55,12 @@ def fill {n : Nat} (lo hi : Nat) (g : R^[1, 2, 3]) (u : R^[n, 3]) : Tensor (R^�
   Tensor.ofFnK fun c : Fin (n + 2 + 2) =>
     fillCell (fun s : Fin 2 => if s.val = 0 then lo else hi) (fun s => ⊞ (k : Fin 3) => g[((0 : Fin 1), s, k)]) u c
 
+/-- The kernel of `fill` with the parameters and the buffers of its launch. -/
+def fillLaunch {n : Nat} (lo hi : Nat) (g : R^[1, 2, 3]) (u : R^[n, 3]) :
+    KernelLang.OfFnKernel R fun c : Fin (n + 2 + 2) =>
+      fillCell (fun s : Fin 2 => if s.val = 0 then lo else hi) (fun s => ⊞ (k : Fin 3) => g[((0 : Fin 1), s, k)]) u c := by
+  compile_ofFn
+
 /-- `fill` by Lean's loop. -/
 def fillLoop {n : Nat} (lo hi : Nat) (g : R^[1, 2, 3]) (u : R^[n, 3]) : Tensor (R^⟦3⟧) (Fin (n + 2 + 2)) :=
   Tensor.ofFn fun c : Fin (n + 2 + 2) =>
@@ -82,5 +88,25 @@ def fill2Loop {n m : Nat} (lo hi lo' hi' : Nat) (g : R^[2, 2, 3]) (u : R^[n, m, 
   Tensor.ofFn fun c : Fin (n + 2 + 2) × Fin (m + 2 + 2) =>
     fillCell2 (fun a s => if a.val = 0 then if s.val = 0 then lo else hi else if s.val = 0 then lo' else hi')
       (fun a s => ⊞ (k : Fin 3) => g[(a, s, k)]) u c
+
+/-! ### At the floats
+
+Here and not in the module of the test, which sets `compiler.extract_closed false`: a launch specialized there would build its
+kernel, and find its code, each time. -/
+
+/-- `fill` at `Float64`. -/
+@[noinline] def fill64 {n : Nat} (lo hi : Nat) (g : Float^[1, 2, 3]) (u : Float^[n, 3]) :
+    Tensor (Float^⟦3⟧) (Fin (n + 2 + 2)) :=
+  fill lo hi g u
+
+/-- `fill` at `Float32`. -/
+@[noinline] def fill32 {n : Nat} (lo hi : Nat) (g : Float32^[1, 2, 3]) (u : Float32^[n, 3]) :
+    Tensor (Float32^⟦3⟧) (Fin (n + 2 + 2)) :=
+  fill lo hi g u
+
+/-- `fill2` at `Float64`. -/
+@[noinline] def fill2At64 {n m : Nat} (lo hi lo' hi' : Nat) (g : Float^[2, 2, 3]) (u : Float^[n, m, 3]) :
+    Tensor (Float^⟦3⟧) (Fin (n + 2 + 2) × Fin (m + 2 + 2)) :=
+  fill2 lo hi lo' hi' g u
 
 end NumLean.Tests.KernelLang.Host.HaloFill

@@ -954,8 +954,8 @@ def prune (cs : List Cond) : List Cond := (pruneFwd (pruneFwd cs).reverse).rever
 /-- All of `ds` hold evidently wherever all of `cs` do: each is implied by one of `cs` (`Cond.impliedBy`). -/
 def allImplied (ds cs : List Cond) : Bool := ds.all fun d => cs.any fun c => d.impliedBy c
 
-/-- **The alternatives that are kept**: the lists of conditions without the ones that evidently imply all the conditions of
-another list, which holds wherever they do. So one of the kept lists holds exactly when one of all does
+/-- **The alternatives that are kept**: the lists of conditions without the ones that evidently imply all the
+conditions of another list, which holds wherever they do. So one of the kept lists holds exactly when one of all does
 (`InBounds.Lemmas.weakest_holds_iff`). -/
 def weakest (alts : List (List Cond)) : List (List Cond) :=
   alts.foldl (fun kept cs =>
@@ -1060,21 +1060,21 @@ def Kernel.boundsState (k : Kernel) (lz : Bool) (cond flip : Bool) (condMax : Bo
     some { lo := [InBounds.SPoly.const 0], hi := [InBounds.SPoly.const ((k.groupAxes.getD j 1 : Nat) - 1)] }
   (InBounds.progSV k.sharedSizes k.groupSize lz k.body [] lranges { cond := cond, flip := flip, condMax := condMax }).2
 
-/-- **The conditions on the numbers of a launch under which every load of the kernel is inside its buffer and
-every store inside its output or its shared array**, found once per kernel, as alternatives: the launch is in bounds when
-all the conditions of **one** of the lists hold (`Kernel.condsHold`). `none` when some load or store has no
-bounds (the launch keeps its tests); `some alts` has a list. With `lz := true` the loads are the ones performed by code
-that evaluates `select`, `&&` and `||` lazily (`Prog.GuardedLoadsInBounds`); with `lz := false` every load of the semantics
+/-- **The conditions on the numbers of a launch under which every load of the kernel is inside its buffer and every
+store inside its output or its shared array**, found once per kernel, as alternatives: the launch is in bounds when
+all the conditions of **one** of the lists hold (`Kernel.condsHold`). `none` when some load or store has no bounds
+(the launch keeps its tests); `some alts` has a list. With `lz := true` the loads are the ones performed by code that
+evaluates `select`, `&&` and `||` lazily (`Prog.GuardedLoadsInBounds`); with `lz := false` every load of the semantics
 (`Prog.LoadsInBounds`).
 
-A kernel for which the analysis took no bound under a condition of the launch (`InBounds.St.used`) is analysed once and has
-one list. Otherwise there is a list for each of four runs: that one, the one with the sides of a
-selection exchanged (`InBounds.St.flip`: the bound of `select(c, a, b)` is the one of `a` under `a ≥ b`, or the one of
-`b` under `b ≥ a`, their maximum, when the kernel has one such selection: the run exchanges all of them at once), the
-one without the upper bounds of `max` under a condition (`InBounds.St.condMax`), and the one without any such bound;
-without the runs that found no bounds and those whose conditions imply the ones of another (`InBounds.weakest`). The lists are
-not joined into one: a conjunction equivalent to "one of the lists holds" has a condition for each choice of one from every
-list, tens of thousands for a halo fill (`Tests/Kernel/Host/HaloFill.lean`). -/
+A kernel for which the analysis took no bound under a condition of the launch (`InBounds.St.used`) is analysed once
+and has one list. Otherwise there is a list for each of four runs: that one, the one with the sides of a selection
+exchanged (`InBounds.St.flip`: the bound of `select(c, a, b)` is the one of `a` under `a ≥ b`, or the one of `b` under
+`b ≥ a`, their maximum, when the kernel has one such selection: the run exchanges all of them at once), the one
+without the upper bounds of `max` under a condition (`InBounds.St.condMax`), and the one without any such bound;
+without the runs that found no bounds and those whose conditions imply the ones of another (`InBounds.weakest`). The
+lists are not joined into one: a conjunction equivalent to "one of the lists holds" has a condition for each choice of
+one from every list, tens of thousands for a halo fill (`Tests/Kernel/Host/HaloFill.lean`). -/
 def Kernel.boundsWhen (k : Kernel) (lz : Bool := false) : Option (List (List InBounds.Cond)) :=
   let s := k.boundsState lz true false
   let runs := if s.used then
@@ -1118,11 +1118,12 @@ def Kernel.GuardedConds.positiveParams {k : Kernel} (c : k.GuardedConds) : List 
     (InBounds.positiveParams cs).filter fun j => alts.all fun ds => (InBounds.positiveParams ds).contains j
 
 /-- **The `int` parameters that are at least `1` wherever the code without bounds tests runs**: those with a condition
-`k p_j ≥ c`, `c ≥ 1`, and the condition `p_j ≥ 0` (`InBounds.positiveParams`), in every list of the conditions of the kernel
-with lazy guards (`Kernel.boundsWhen k true`), of which the host tests that one holds before it runs that code (`Host.verdict`, `Host.Jit.entryPiece`). A
-residue by a parameter `n` gives the condition `n ≥ 1` (`InBounds.ibinCore`), and the code divides by such a parameter
-with C's operators, without the guards for `0` and `-1` (`Codegen.expr`). That they are at least `1` under these
-conditions is `Kernel.Lemmas.one_le_of_mem_positiveParams`. It runs the bounds analysis. -/
+`k p_j ≥ c`, `c ≥ 1`, and the condition `p_j ≥ 0` (`InBounds.positiveParams`), in every list of the conditions of the
+kernel with lazy guards (`Kernel.boundsWhen k true`), of which the host tests that one holds before it runs that code
+(`Host.verdict`, `Host.Jit.entryPiece`). A residue by a parameter `n` gives the condition `n ≥ 1`
+(`InBounds.ibinCore`), and the code divides by such a parameter with C's operators, without the guards for `0` and
+`-1` (`Codegen.expr`). That they are at least `1` under these conditions is
+`Kernel.Lemmas.one_le_of_mem_positiveParams`. It runs the bounds analysis. -/
 def Kernel.positiveParams (k : Kernel) : List Nat :=
   k.guardedConds.positiveParams
 
@@ -1130,10 +1131,10 @@ section Atoms
 
 variable {R : Type} {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt]
 
-/-- Whether the conditions `alts` hold for a launch of the kernel, all those of one of the lists: for its numbers (`Kernel.atoms`), its `int`
-parameters, and the buffers of integers that `enonneg` says have no negative element. -/
-def Kernel.condsHold (k : Kernel) (alts : List (List InBounds.Cond)) (params : Env R k.sig.params) (bufs : Bufs R k.sig.bufs)
-    (gdims osizes eranges : List Nat) (enonneg : List Bool := []) : Bool :=
+/-- Whether the conditions `alts` hold for a launch of the kernel, all those of one of the lists: for its numbers
+(`Kernel.atoms`), its `int` parameters, and the buffers of integers that `enonneg` says have no negative element. -/
+def Kernel.condsHold (k : Kernel) (alts : List (List InBounds.Cond)) (params : Env R k.sig.params)
+    (bufs : Bufs R k.sig.bufs) (gdims osizes eranges : List Nat) (enonneg : List Bool := []) : Bool :=
   alts.any fun cs => cs.all fun c =>
     c.holds (k.atoms params bufs gdims osizes eranges) (fun j => decide (0 ≤ params.intAt j))
       (fun b => enonneg.getD b false)
