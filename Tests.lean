@@ -211,6 +211,7 @@ public import Tests.Kernel.OfFn.MapChain
 public import Tests.Kernel.Host.ComplexMapCompile
 public import Tests.Kernel.Host.Concurrent
 public import Tests.Kernel.Host.Digest
+public import Tests.Kernel.Host.HaloFill
 public import Tests.Kernel.Host.JitCore
 public import Tests.Kernel.Host.JitGeneric
 public import Tests.Kernel.Host.JitLayout
@@ -375,6 +376,7 @@ def groups : List (String × IO Unit) := [
   ("Scalar.ElementaryCalls.run", NumLean.Tests.ElementaryCalls.run),
   ("KernelLang.Host.Digest.run", NumLean.Tests.KernelLang.Host.Digest.run),
   ("KernelLang.AxisGroups.run", NumLean.Tests.KernelLang.AxisGroups.run),
+  ("KernelLang.Host.HaloFill.run", NumLean.Tests.KernelLang.Host.HaloFill.run),
   ("KernelLang.Host.JitCore.run", NumLean.Tests.KernelLang.Host.JitCore.run),
   ("KernelLang.Host.JitLayout.run", NumLean.Tests.KernelLang.Host.JitLayout.run),
   ("KernelLang.Host.JitOne.run", NumLean.Tests.KernelLang.Host.JitOne.run),

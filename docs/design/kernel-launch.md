@@ -529,6 +529,7 @@ The measurements are in `docs/performance/host.md` (2026-12-16).
 lake build hostKernelLaunchBench
 taskset -c 6 .lake/build/bin/hostKernelLaunchBench launch 10       # launches on one core
 NUMLEAN_THREADS=1 .lake/build/bin/hostKernelLaunchBench large 10   # and without NUMLEAN_THREADS: the team
+.lake/build/bin/hostKernelLaunchBench tested 10                   # launches that no list of conditions accepts
 NUMLEAN_JIT=off taskset -c 6 .lake/build/bin/hostKernelLaunchBench first 30   # first launches, part by part
 NUMLEAN_JIT=off .lake/build/bin/hostKernelLaunchBench check        # the registered entries serve the launches
 ```

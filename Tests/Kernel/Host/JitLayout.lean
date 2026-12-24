@@ -353,7 +353,7 @@ def planAtoms (p : Host.Plan) : List Atom :=
     | .any alts => alts.flatMap fun s => ofTerms s.neg.terms ++ ofTerms s.pos.terms
     | .param j => [.param j]
     | .elems b => [.erange b]
-  (((p.bound.map (ofTerms ·.terms)).getD []) ++ (p.conds.getD []).flatMap ofCond).eraseDups
+  (((p.bound.map (ofTerms ·.terms)).getD []) ++ (p.conds.getD []).flatten.flatMap ofCond).eraseDups
 
 /-- The offset `0` and the strides of 32 axes, twice (`updN`): the axes 0, 16 and 31 are those of `2 × 2 × 3` entries. -/
 def manyInts (j : Nat) : Int :=
@@ -369,7 +369,7 @@ def caseManyWords : IO Unit := do
   let k := (updN .axpy 32).toKernel
   let p := Host.Plan.of k
   let atoms := (planAtoms p).length
-  let conds := (p.conds.getD []).length
+  let conds := (p.conds.getD []).flatten.length
   need s!"the test of `updN .axpy 32` has {atoms} numbers and {conds} conditions, expected more than 64" (atoms > 64 && conds > 64)
   let x : Float^[12] := vecF 3
   let y : Float^[12] := vecF 4

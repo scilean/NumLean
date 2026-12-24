@@ -27,7 +27,8 @@ Before the C of a kernel runs, a launch decides (`Host.verdict`, a `Host.Verdict
 
   Otherwise the verdict is `Verdict.semantics`: the launch runs the semantics instead;
 * whether the code without bounds tests may run: `Kernel.launchInBounds … (lz := true)`, the conditions of
-  `Machine/InBounds.lean` at the numbers of the launch, with the lazy guards that the generated code has.
+  `Machine/InBounds.lean` at the numbers of the launch, with the lazy guards that the generated code has: all the conditions
+  of one of their lists hold.
 
 **The test that runs is C**, printed for each kernel (`Host.Jit.entryPiece`, `Host/Jit/Entry.lean`): it is `Host.verdict`, or safer.
 `Host.Plan` is what a kernel contributes to it, computed once per kernel: whether it calls a primitive with a precondition, its
@@ -68,9 +69,9 @@ structure Plan where
   pre : Bool
   /-- `Kernel.bound`. -/
   bound : Option Bound.Poly
-  /-- `Kernel.boundsWhen` with lazy guards, each condition without the alternatives that are no polynomials in
-  the numbers of a launch (`Host.condLaunch`). -/
-  conds : Option (List InBounds.Cond)
+  /-- `Kernel.boundsWhen` with lazy guards, lists of conditions of which one must hold, each condition without the
+  alternatives that are no polynomials in the numbers of a launch (`Host.condLaunch`). -/
+  conds : Option (List (List InBounds.Cond))
   /-- `Codegen.gridRank`. -/
   grid : Option Nat
   /-- The numbers of scalars of the elements of the outputs. -/
@@ -87,7 +88,7 @@ def condLaunch : InBounds.Cond → InBounds.Cond
 def Plan.of (k : Kernel) (c : k.GuardedConds := k.guardedConds) : Plan where
   pre := k.hasPre
   bound := k.bound
-  conds := c.conds.map (List.map condLaunch)
+  conds := c.conds.map (List.map (List.map condLaunch))
   grid := Codegen.gridRank k
   owidths := k.sig.outs.map Ty.width
 

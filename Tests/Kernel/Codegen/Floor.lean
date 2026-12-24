@@ -184,14 +184,14 @@ declared inside the `if` and inside the loop), the condition of the `if` is not 
 #guard (tileK 16).toKernel.bound.isSome
 
 -- the conditions of the code without bounds tests: `groups ≤ size xs`, `16 ≤ size tile`, `groups ≤ size out`
-/-- info: some [NumLean.KernelLang.InBounds.Cond.any
-   [{ pos := { terms := [([NumLean.KernelLang.Bound.Atom.size 0], 1)] },
-      neg := { terms := [([NumLean.KernelLang.Bound.Atom.groups], 1)] } }],
- NumLean.KernelLang.InBounds.Cond.any
-   [{ pos := { terms := [([NumLean.KernelLang.Bound.Atom.size 1], 1)] }, neg := { terms := [([], 16)] } }],
- NumLean.KernelLang.InBounds.Cond.any
-   [{ pos := { terms := [([NumLean.KernelLang.Bound.Atom.osize 0], 1)] },
-      neg := { terms := [([NumLean.KernelLang.Bound.Atom.groups], 1)] } }]] -/
+/-- info: some [[NumLean.KernelLang.InBounds.Cond.any
+    [{ pos := { terms := [([NumLean.KernelLang.Bound.Atom.size 0], 1)] },
+       neg := { terms := [([NumLean.KernelLang.Bound.Atom.groups], 1)] } }],
+  NumLean.KernelLang.InBounds.Cond.any
+    [{ pos := { terms := [([NumLean.KernelLang.Bound.Atom.size 1], 1)] }, neg := { terms := [([], 16)] } }],
+  NumLean.KernelLang.InBounds.Cond.any
+    [{ pos := { terms := [([NumLean.KernelLang.Bound.Atom.osize 0], 1)] },
+       neg := { terms := [([NumLean.KernelLang.Bound.Atom.groups], 1)] } }]]] -/
 #guard_msgs in #eval IO.println (repr ((tileK 16).toKernel.boundsWhen true))
 
 /-- The inputs of a launch of `tileK 16` over `n` points: `xs` and a tile of `16` entries. -/
