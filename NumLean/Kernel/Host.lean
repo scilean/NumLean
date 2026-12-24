@@ -126,7 +126,7 @@ What the product means is the plain `Ops.gemmNew` (`Kernel/Ops/Gemm.lean`): `Ops
 ### A reduction: `x.dot y` at `Float64`
 
 1. `Tensor/LinAlg.lean`: `Tensor.dot` is one call of `TensorRingOps.tensorDot`.
-2. `Auto`, `Dispatch`, `Ring`: as above; `Host.tensorRingOps` has `tensorDot` the entry `0` of `Ops.dotByChunksDense`.
+2. `Auto`, `Dispatch`, `Ring`: as above; `Host.tensorRingOps` has `tensorDot` the entry `0` of `Ops.dotByBlocksDense`.
 3. `Kernel/Ops/ReduceDense.lean`: `dotByChunksDense` reads a matrix stored by columns as its contiguous range and calls
    `Ops.dotByChunks` (`Reduce.lean`), which launches `dotChunkN4` (`Kernel/Lib/Reduce/Chunk.lean`): `16` lanes over
    consecutive entries.

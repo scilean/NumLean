@@ -33,6 +33,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
   - `Index/UntypedIndex.lean`: Untyped indices
   - `Index/FinHTuple/`: Bounded hierarchical tuples
     - `Index/FinHTuple/Map.lean`: `FinHTupleMap`: bounded affine maps between hierarchical tuples
+    - `Index/FinHTuple/Permute.lean`: The associators of the products of shapes: `FinHTupleMap.assoc`, `assocInv`
   - `Index/HTuple/`: Hierarchical tuples
     - `Index/HTuple/Algebra.lean`: Operations and algebra of `HTuple`
     - `Index/HTuple/Map.lean`: Affine maps between hierarchical tuples
@@ -43,7 +44,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
   - `Index/Idx/`: Idx: integer indices with bounds
     - `Index/Idx/Instances.lean`: Index-type instances of `Idx`
     - `Index/Idx/Machine.lean`: Machine-integer indices `Idx64 lo hi` and `Idx32 lo hi`
-  - `Index/Internal/`: tier 3, 7 files
+  - `Index/Internal/`: tier 3, 8 files
 - `Interface/`: Interface: the tensor classes and their host implementations
   - `Interface/ArrayType.lean`: `ArrayType`: unsized array storage
   - `Interface/Host.lean`: Host implementations of the `Interface/` classes
@@ -79,6 +80,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
   - `Kernel/Relation.lean`: Relation: index maps given in both directions, for adjoints of gathers
   - `Kernel/Ring.lean`: Ring: `TensorRingOps` from the kernels
   - `Kernel/Run.lean`: Run: a kernel on tensors
+  - `Kernel/Scan.lean`: Prefix sums over the axes a layout selects: `Tensor.scan`
   - `Kernel/Softmax.lean`: The maximum, the minimum, `logsumexp` and `softmax`, on the element-wise maps
   - `Kernel/TuningFiles.lean`: Tuning files: how the tuning table of a backend is chosen when NumLean is built
   - `Kernel/Codegen/`: Codegen: a kernel as C text
@@ -174,6 +176,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Kernel/IR/Uses.lean`: What a tree reads and calls
     - `Kernel/IR/WP.lean`: Hoare triples about statements, for Lean's `vcgen`
     - `Kernel/IR/Internal/`: tier 3, 7 files
+  - `Kernel/Internal/`: tier 3, 1 file
   - `Kernel/Lib/`: Lib: kernels and the functions to call from kernels
     - `Kernel/Lib/Floor.lean`: The floor of a real whose range the caller proves: `floorIn lo hi`
     - `Kernel/Lib/Gather.lean`: Gathering the entries of a layout
@@ -236,10 +239,11 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Kernel/Ops/Gemv.lean`: The matrix-vector product: `gemvNewByLanes`, `gemvByLanes`, `gemvNewByChunks`, `gemvByChunks`
     - `Kernel/Ops/Ger.lean`: The rank-one update: `gerGathered`, `gerByEntry`, `gerByRows`
     - `Kernel/Ops/Reduce.lean`: The sum and the dot product: `sumByLanes`, `dotByLanes`, `sumByChunks`, `dotByChunks`
+    - `Kernel/Ops/ReduceBlocks.lean`: The threaded sum and dot product of the host: `sumByBlocks`, `dotByBlocks`
     - `Kernel/Ops/ReduceDense.lean`: The sum and the dot product of the host: `sumByChunksDense`, `dotByChunksDense`
     - `Kernel/Ops/ScatterAdd.lean`: The ordered scatter-add as one launch: `scatterAdd`
     - `Kernel/Ops/Update.lean`: Updates in place through layouts: `update`, `axpy`, `mul`, `copySlice`, `axpySelf`, `scal`, `scatterOp`
-    - `Kernel/Ops/Internal/`: tier 3, 12 files
+    - `Kernel/Ops/Internal/`: tier 3, 13 files
       - `Kernel/Ops/Internal/ScatterAdd/`: The ordered scatter-add through NumLean's layouts as one launch: the proofs
     - `Kernel/Ops/ScatterAdd/`: The ordered scatter-add as one launch: `scatterAdd`
       - `Kernel/Ops/ScatterAdd/Plan.lean`: The plan of the ordered scatter-add: which entries add into which destination
@@ -280,7 +284,8 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Loop/Range/RcoLoops.lean`: `for_all` over `Std.Rco` ranges and folds over product ranges
 - `Mathlib/`: Mathlib: results that Mathlib does not have
   - `Mathlib/AdjointSpace/`: Adjoint spaces
-  - `Mathlib/Algebra/`: not tiered, 1 file
+  - `Mathlib/Algebra/`: not tiered, 2 files
+    - `Mathlib/Algebra/BigOperators/`: not tiered, 1 file
     - `Mathlib/Algebra/Star/`: not tiered, 1 file
   - `Mathlib/Analysis/`: not tiered, 8 files
     - `Mathlib/Analysis/Complex/`: not tiered, 1 file
@@ -434,6 +439,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
 - `Tensor/`: Tensor: tensors of static shape over packed storage
   - `Tensor/Basic.lean`: Tensors: `Tensor X I` stores one `X` value for every index in `I` in a packed array, and reads and writes them by index: `xs[i]`, `xs.set i x`.
   - `Tensor/Compressed.lean`: `CompressedPattern`: the layout of CSR and CSC
+  - `Tensor/Counts.lean`: Offsets from counts, and the compaction by a mask
   - `Tensor/HasFlatRepr.lean`: Tensors as elements of tensors
   - `Tensor/Indirect.lean`: Indirect access: lookup maps, gathers, scatters, ragged tensors, bucketing
   - `Tensor/LinAlg.lean`: Linear algebra on tensors and views
@@ -450,7 +456,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Tensor/Algebra/NormedRCLike.lean`: Normed tensors over a Mathlib `RCLike` scalar
     - `Tensor/Algebra/Ops.lean`: Entry-wise tensor operations
     - `Tensor/Algebra/ToRn.lean`: The exact real image `toRn` of a tensor
-  - `Tensor/Internal/`: tier 3, 51 files
+  - `Tensor/Internal/`: tier 3, 53 files
     - `Tensor/Internal/Bucket/`: tier 3, 5 files
     - `Tensor/Internal/Compressed/`: tier 3, 2 files
     - `Tensor/Internal/Gather/`: tier 3, 4 files

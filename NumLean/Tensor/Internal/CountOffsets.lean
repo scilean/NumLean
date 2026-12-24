@@ -81,13 +81,16 @@ decreasing_by
 
 /-- The exclusive prefix sum of the counters `s ≤ s' < m`: push the running total `total` plus the
 counter, `total` being the sum of the counters before `s`. `out` holds the entries before `s` and the first
-one (`hout`), so `s + 1` is its number of entries and the push is `pushAt` at `s + 1`. -/
-@[specialize] def prefixLoop (counts : Buffer UInt64) (m : USize) (hm : m.toNat ≤ counts.size)
+one (`hout`), so `s + 1` is its number of entries and the push is `pushAt` at `s + 1`. The counters are a
+store of any entry type `κ`: the `Buffer UInt64` of `countOffsetsStore`, or the store of an `IndexArray` of
+counts (`Offsets.ofCounts`, `Tensor/Internal/Counts.lean`). -/
+@[specialize] def prefixLoop {κ : Type} [IndexInteger κ] (counts : Store κ) (m : USize)
+    (hm : m.toNat ≤ size counts)
     (total s : USize) (out : Store μ) (hout : size out = s.toNat + 1) : Store μ :=
   if hs : s < m then
-    have hs' : s.toNat < counts.size := Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp hs) hm
+    have hs' : s.toNat < size counts := Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp hs) hm
     have hs1 : (s + 1).toNat = size out := by rw [USize.toNat_add_one_of_lt hs, hout]
-    let total := total + (counts.uget s hs').toUSize
+    let total := total + toUSize (uget counts s hs')
     prefixLoop counts m hm total (s + 1) (pushAt out (s + 1) hs1 (ofNatUSize total.toNat total))
       (by rw [size_pushAt, hs1])
   else
@@ -114,9 +117,9 @@ counting sort `bucketKernel` (`Tensor/Internal/Bucket/Kernels.lean`). -/
     rw [USize.toNat_toUSize_of_lt _ hfit.2, hk]
   let counts := countLoop sk n.toUSize hn nBuckets nBuckets.toUSize (USize.toNat_toUSize_of_lt _ hfit.1)
     (Buffer.replicate nBuckets (0 : UInt64)) (Buffer.Lemmas.size_replicate _ _) 0
-  have hm : (nBuckets.toUSize).toNat ≤ counts.1.size := by
-    rw [USize.toNat_toUSize_of_lt _ hfit.1, counts.2]
-  prefixLoop counts.1 nBuckets.toUSize hm 0 0
+  have hm : (nBuckets.toUSize).toNat ≤ size (ι := UInt64) counts.1 := by
+    rw [USize.toNat_toUSize_of_lt _ hfit.1]; exact counts.2.symm.le
+  prefixLoop (κ := UInt64) counts.1 nBuckets.toUSize hm 0 0
     (push (emptyWithCapacity (ι := μ) (nBuckets + 1)) (ofNatUSize 0 0))
     (by rw [size_push, size_emptyWithCapacity]; rfl)
 

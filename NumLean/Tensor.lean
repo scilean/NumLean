@@ -19,6 +19,8 @@ public import NumLean.Tensor.Basic
 public import NumLean.Tensor.BasicLemmas
 public import NumLean.Tensor.Compressed
 public import NumLean.Tensor.CompressedLemmas
+public import NumLean.Tensor.Counts
+public import NumLean.Tensor.CountsLemmas
 public import NumLean.Tensor.HasFlatRepr
 public import NumLean.Tensor.HasFlatReprLemmas
 public import NumLean.Tensor.Indirect
@@ -33,6 +35,8 @@ public import NumLean.Tensor.Internal.Compressed.Get
 public import NumLean.Tensor.Internal.CountOffsets
 public import NumLean.Tensor.Internal.CountOffsetsDispatch
 public import NumLean.Tensor.Internal.CountOffsetsSpec
+public import NumLean.Tensor.Internal.Counts
+public import NumLean.Tensor.Internal.CountsKept
 public import NumLean.Tensor.Internal.Flat
 public import NumLean.Tensor.Internal.Gather.Dispatch
 public import NumLean.Tensor.Internal.Gather.Kernels
@@ -100,6 +104,8 @@ functions only), in the `…Lemmas` file next to its API file.
 * `Operations.lean`: `curry`/`uncurry`, `push`/`append`/`appendRows`, `transpose`/`transposeBlocks`, `linearInterp`.
   The element-wise maps and their reductions (`map`, `zipWith`, `mapMax`, `mapSum`) are in `Kernel/Map.lean`, `maxEntry`, `minEntry`
   and `softmax` in `Kernel/Softmax.lean`, `ofReal`, `re`, `im` (real and complex tensors) in `Kernel/Model.lean`.
+* `Counts.lean`: `Offsets.ofCounts` (the row starts of segments of given lengths: the exclusive prefix sum of an
+  `IndexArray`), `Offsets.ofMask` (the rank table of a mask), `compact` (the entries a mask keeps).
 * `Indirect.lean`: `gather` and `scatterAdd` (through a `LookupMap`), `View.scatterAdd` (through the layouts of two
   views), `countOffsets`, ragged tensors `Ragged X nSegments nValues` (on `Offsets`) and their segmented reductions
   (`segmentFold`, `segmentGatherDot`, `scatterAddScaled` and their row-block forms), `Offsets.positions` (the segment of each value), stable bucketing

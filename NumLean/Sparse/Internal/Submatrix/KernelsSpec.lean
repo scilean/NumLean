@@ -114,8 +114,9 @@ theorem toNat_uget_selectPointers [Zero X] (L : CompressedLayout X nOuter nInner
   rw [getElem_pointers_submatrixFormula, Fin.sum_filter_castSucc_lt]
   let C : Nat → Nat := fun i =>
     if h : i < outerSel.nnz then (keptInSegment L.pattern.pointers L.pattern.indices (rankOffsets innerSel) outerSel[(⟨i, h⟩ : Fin _)]).length else 0
-  have hC : ∀ (i : Nat) (hi : i < m.toNat), (counts.get i (by omega)).toNat = C i := by
+  have hC : ∀ (i : Nat), i < m.toNat → (toList (ι := UInt64) counts).getD i 0 = C i := by
     intro i hi
+    rw [getD_toList_uint64 counts i (by omega) (by have := m.toNat_lt_size; omega)]
     simp only [C, show i < outerSel.nnz by omega, ↓reduceDIte]
     exact hcounts ⟨i, by omega⟩
   have hiu : o'.1.toUSize.toNat = o'.1 := USize.toNat_toUSize_of_lt _ (by have := m.toNat_lt_size; omega)
@@ -130,7 +131,7 @@ theorem toNat_uget_selectPointers [Zero X] (L : CompressedLayout X nOuter nInner
   have h0 : toNat (ofNatUSize 0 0 : μ) = 0 := hμ 0 (Nat.succ_pos _)
   -- the pointers are the running totals of the counters
   have hL : toList (selectPointers μ counts m hm cap) = _ :=
-    toList_prefixLoop_of_le counts m hm C hC L.pattern.nnz hnnz hμ htot
+    toList_prefixLoop_of_le (κ := UInt64) counts m hm C hC L.pattern.nnz hnnz hμ htot
       (push (emptyWithCapacity (ι := μ) cap) (ofNatUSize 0 0)) (by rw [size_push, size_emptyWithCapacity]; rfl)
       (by rw [toList_push, toList_emptyWithCapacity, h0, List.nil_append])
   rw [← getElem_toList, List.getElem_of_eq hL, List.getElem_map, List.getElem_range, hiu]

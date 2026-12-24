@@ -31,8 +31,8 @@ structures take their rounding laws field by field from here: the device structu
 | `tensorGemv_error_le` | `gemvByLanes_error_le`, `gemvByChunks_error_le` | `α * row` or `fma β y (α * row)`, `row` the tree of fused lanes |
 | `tensorGemvNew_error_le` | `gemvNewByLanes_error_le`, `gemvNewByChunks_error_le` | `α * row` |
 
-The bounds of `sumByChunksDense`, `dotByChunksDense` (the sum and the dot product of the host) are in
-`Ring/ReduceDenseLemmas.lean`.
+The bounds of `sumByChunksDense`, `dotByChunksDense` are in `Ring/ReduceDenseLemmas.lean`, those of the sum and the
+dot product of the host (`sumByBlocksDense`, `dotByBlocksDense`) in `Ops/ReduceBlocksLemmas.lean`.
 
 **Adding a zero is exact.** The reductions (the last eight theorems) also need the hypothesis `AddZeroExact`
 (`NumLean/Rounding/Scalar.lean`): a finite sum with an operand of value `0` has the value of the other operand.

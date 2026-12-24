@@ -9,6 +9,7 @@ public import NumLean.Kernel.Ops.GerLemmas
 public import NumLean.Kernel.Host.Ring
 public import NumLean.Kernel.Ring.TensorRingOpsLemmas
 public import NumLean.Kernel.Ring.ReduceDenseLemmas
+public import NumLean.Kernel.Ops.ReduceBlocksLemmas
 
 /-!
 # `TensorRingOps` of the host: the laws
@@ -24,14 +25,14 @@ public import NumLean.Kernel.Ring.ReduceDenseLemmas
   field as the class states it, for a real scalar with `LawfulRoundingROps` where adding a zero is exact, from the
   bounds of the operations (`Ring/RoundingLemmas.lean`, `Ring/ReduceDenseLemmas.lean`): `axpy_error_le`,
   `axpySelf_error_le`, `scal_error_le`, `mul_error_le`, `gerByEntry_error_le` (the five methods it shares with
-  `tensorRingOpsByLanes`), `sumByChunksDense_error_le`, `dotByChunksDense_error_le`, `gemvByChunks_error_le`,
+  `tensorRingOpsByLanes`), `sumByBlocksDense_error_le`, `dotByBlocksDense_error_le` (`Ops/ReduceBlocksLemmas.lean`), `gemvByChunks_error_le`,
   `gemvNewByChunks_error_le`, `gemm_error_le`, `gemmNew_error_le`;
   `Host.Lemmas.lawfulRoundingTensorRingOps`: the same for `Host.tensorRingOps t`;
 * **`Host.Lemmas.lawfulRoundingTensorRingOps32`, `lawfulRoundingTensorRingOps64`**: the rounding laws of the two
   structures of the host.
 
 The compiled structure is not the device structure `tensorRingOpsByLanes` on floats: its four reductions add in
-the order of the host (`Ops.sumByChunksDense`, …), not in the lanes of a device. Both satisfy the same rounding
+the order of the host (`Ops.sumByBlocksDense`, …), not in the lanes of a device. Both satisfy the same rounding
 laws.
 -/
 
@@ -70,11 +71,11 @@ theorem tensorRingOpsSpec_real_eq [inst : TensorRingOps Rs ℝ] [LawfulTensorRin
     (tensorRingOpsSpec : TensorRingOps Rs ℝ) = inst := by
   have hstar : ∀ x : ℝ, star x = x := fun _ => rfl
   refine TensorRingOps.Lemmas.ext _ _ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  · funext r n shape xs xmap; exact sumByChunksDense_eq_tensorSum xs xmap
+  · funext r n shape xs xmap; exact sumByBlocksDense_eq_tensorSum xs xmap
   · funext r m n shape a xs xmap ys ymap hymap; exact axpy_eq_tensorAxpy_real a xs xmap ys ymap hymap
   · funext r n shape a data srcMap dstMap hdst h; exact axpySelf_eq_tensorAxpySelf a data srcMap dstMap hdst h
   · funext r n shape a xs xmap hxmap; exact scal_eq_tensorScal a xs xmap hxmap
-  · funext r m n shape xs xmap ys ymap; exact dotByChunksDense_eq_tensorDot hstar xs xmap ys ymap
+  · funext r m n shape xs xmap ys ymap; exact dotByBlocksDense_eq_tensorDot hstar xs xmap ys ymap
   · funext r m n shape xs xmap ys ymap hymap; exact mul_eq_tensorMul xs xmap ys ymap hymap
   · funext an xn yn ra rc rows cols conjA alpha beta A amap x xmap y ymap hymap
     exact gemvByChunks_eq_tensorGemv conjA alpha beta A amap x xmap y ymap hymap
@@ -104,8 +105,8 @@ variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTen
 theorem lawfulRoundingTensorRingOpsSpec [KernelOps R] (h0 : AddZeroExact R) :
     @LawfulRoundingTensorRingOps Rs R _ _ _ _ tensorRingOpsSpec :=
   letI : TensorRingOps Rs R := tensorRingOpsSpec
-  { tensorSum_error_le := sumByChunksDense_error_le h0
-    tensorDot_error_le := dotByChunksDense_error_le h0
+  { tensorSum_error_le := sumByBlocksDense_error_le h0
+    tensorDot_error_le := dotByBlocksDense_error_le h0
     tensorScal_error_le := scal_error_le
     tensorMul_error_le := mul_error_le
     tensorAxpy_error_le := axpy_error_le
