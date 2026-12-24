@@ -838,20 +838,19 @@ def nextColumn : ElemKernel .real := kernel% (ny : int) [ez] : real @[i < _nx, j
 -- `max(gid - 2, 0) ≤ groups - 3` when `groups ≥ 3`, else `≤ groups` (the run without such a bound of `max`,
 -- `St.condMax`); `min(…, n - 1) ≥ 0` when `n ≥ 1`
 #guard conds clampMinMax.toKernel true = some
-  ["p0 ≥ 0", "1 ≤ p0", "groups ≤ osize0", "(3 ≤ groups or 3 + 3 groups ≤ size0 or 3 p0 ≤ size0)",
-    "(3 groups ≤ 6 + size0 or 3 p0 ≤ size0)"]
+  ["3 ≤ groups", "p0 ≥ 0", "1 ≤ p0", "(3 groups ≤ 6 + size0 or 3 p0 ≤ size0)", "groups ≤ osize0",
+   "or all of", "p0 ≥ 0", "1 ≤ p0", "(3 + 3 groups ≤ size0 or 3 p0 ≤ size0)", "groups ≤ osize0"]
 #guard conds clampSel.toKernel true = some
-  ["p1 ≥ 0", "p0 ≥ 0", "2 ≤ 2 p0", "1 ≤ p0", "groups ≤ osize0",
-    "(2 ≤ groups + p0 or 3 ≤ 2 p0 or p0 ≤ 1 + groups or 2 p0 ≤ 3)",
-    "(2 ≤ groups + p0 or 3 ≤ 2 p0 or 3 + 3 groups ≤ size0 or 3 p0 ≤ size0)",
-    "(3 ≤ groups or 3 groups + 6 p0 ≤ 6 + size0 or 3 p0 ≤ size0 or 3 + 3 groups ≤ size0)",
-    "(3 groups + 6 p0 ≤ 6 + size0 or 3 p0 ≤ size0 or p0 ≤ 1 + groups or 2 p0 ≤ 3)",
-    "(2 + p0 ≤ groups or 2 p0 ≤ 0 or 3 groups + 6 p0 ≤ 6 + size0 or 3 p0 ≤ size0 or 3 + 3 groups ≤ size0)",
-    "(3 groups ≤ 6 + size0 or 3 p0 ≤ size0)"]
+  ["p1 ≥ 0", "p0 ≥ 0", "2 ≤ 2 p0", "1 ≤ p0", "3 ≤ groups", "(2 + p0 ≤ groups or 2 p0 ≤ 0)",
+     "(3 groups ≤ 6 + size0 or 3 p0 ≤ size0)", "groups ≤ osize0",
+   "or all of", "p1 ≥ 0", "p0 ≥ 0", "2 ≤ 2 p0", "1 ≤ p0", "(2 ≤ groups + p0 or 3 ≤ 2 p0)",
+     "(3 groups + 6 p0 ≤ 6 + size0 or 3 p0 ≤ size0)", "groups ≤ osize0",
+   "or all of", "p1 ≥ 0", "p0 ≥ 0", "2 ≤ 2 p0", "1 ≤ p0", "(p0 ≤ 1 + groups or 2 p0 ≤ 3)",
+     "(3 + 3 groups ≤ size0 or 3 p0 ≤ size0)", "groups ≤ osize0"]
 -- `jn ≤ ny - 1` when `ny ≥ 1`: the flat index is below `gaxis0_2 ny`; or, without that bound, `jn ≤ gdim1`
 #guard conds nextColumn.toKernel true = some
-  ["p0 ≥ 0", "(gaxis0_2 p0 ≤ size0 or 1 + gdim1 + gaxis0_2 p0 ≤ size0 + p0)", "groups ≤ osize0",
-    "(1 ≤ p0 or 1 + gdim1 + gaxis0_2 p0 ≤ size0 + p0)"]
+  ["p0 ≥ 0", "1 ≤ p0", "(gaxis0_2 p0 ≤ size0 or 1 + gdim1 + gaxis0_2 p0 ≤ size0 + p0)", "groups ≤ osize0",
+   "or all of", "p0 ≥ 0", "1 + gdim1 + gaxis0_2 p0 ≤ size0 + p0", "groups ≤ osize0"]
 
 /-- The previous column, wrapping to `ny - 1` (to `0` on a wall, `w = 1`), on a flat buffer (Maxwell's `exK`). -/
 def prevColumn : ElemKernel .real := kernel% (ny w : int) [bz] : real @[i < _nx, j < _ny] =>
@@ -861,10 +860,11 @@ def prevColumn : ElemKernel .real := kernel% (ny w : int) [bz] : real @[i < _nx,
 -- `jp ≥ 0` when `(ny - 1)(1 - w) ≥ 0`; `jp ≤ ny - 1` when `ny - 1 ≥ gdim1 - 2` (`upperIfWrap`), or `jp ≤ gdim1 - 2` when
 -- `gdim1 - 2 ≥ ny - 1` (the run with the sides exchanged, `St.flip`), or the positive parts (the run without either)
 #guard conds prevColumn.toKernel true = some
-  ["p0 ≥ 0", "p1 ≥ 0", "1 ≤ p0", "1 + p0 p1 ≤ p0 + p1", "groups ≤ osize0",
-    "(gdim1 ≤ 1 + p0 or 1 + p0 ≤ gdim1 or 1 + gdim1 + gaxis0_2 p0 ≤ size0)",
-    "(gdim1 ≤ 1 + p0 or gdim1 + gaxis0_2 p0 ≤ 1 + size0 + p0)", "(gaxis0_2 p0 ≤ size0 or 1 + p0 ≤ gdim1)",
-    "(gaxis0_2 p0 ≤ size0 or gdim1 + gaxis0_2 p0 ≤ 1 + size0 + p0)"]
+  ["p0 ≥ 0", "p1 ≥ 0", "1 ≤ p0", "1 + p0 p1 ≤ p0 + p1", "gdim1 ≤ 1 + p0", "gaxis0_2 p0 ≤ size0", "groups ≤ osize0",
+   "or all of", "p0 ≥ 0", "p1 ≥ 0", "1 ≤ p0", "1 + p0 p1 ≤ p0 + p1", "1 + p0 ≤ gdim1",
+     "gdim1 + gaxis0_2 p0 ≤ 1 + size0 + p0", "groups ≤ osize0",
+   "or all of", "p0 ≥ 0", "p1 ≥ 0", "1 ≤ p0", "1 + p0 p1 ≤ p0 + p1", "1 + gdim1 + gaxis0_2 p0 ≤ size0",
+     "groups ≤ osize0"]
 
 /-- `prevColumn` on a grid `nx × my` with the parameters `ny`, `w` and a buffer of `se` scalars. -/
 def prevColumnL (nx my : Nat) (ny w : Int) (se : Nat) : Bool × Bool :=
