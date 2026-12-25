@@ -96,5 +96,12 @@ end
 example : ((1 : ℕ) : Float64) = 1 := RealModelOps.Lemmas.natCast_one
 example : ((0 : ℕ) : Float32) = 0 := RealModelOps.Lemmas.natCast_zero
 example : ((1 : ℕ) : ℝ) = 1 := RealModelOps.Lemmas.natCast_one (Rs := Array ℝ)
+example (n : ℕ) : (((n : ℕ) : ℤ) : Float64) = (n : Float64) := RealModelOps.Lemmas.intCast_natCast n
+example (n : ℕ) : (((n : ℕ) : ℤ) : Float32) = (n : Float32) := by simp
+example (n : ℕ) : (((n : ℕ) : ℤ) : ℝ) = (n : ℝ) := RealModelOps.Lemmas.intCast_natCast (Rs := Array ℝ) n
+
+-- the law in the compiled code, beyond the exact integers too
+#guard ([0, 1, 2 ^ 24 + 1, 2 ^ 53 + 1, 2 ^ 53 + 3, 2 ^ 64 - 1, 2 ^ 64 + 2 ^ 11 + 1, 10 ^ 40, 10 ^ 400] : List ℕ).all fun n =>
+  (((n : ℤ) : Float64).toBits == (n : Float64).toBits) && (((n : ℤ) : Float32).toBits == (n : Float32).toBits)
 
 end NumLean.Tests.KernelLang.LaunchLemmas

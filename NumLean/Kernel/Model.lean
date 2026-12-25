@@ -99,6 +99,10 @@ class RealModelOps (R : Type) (Rs : outParam Type) extends
   natCast_zero : ((0 : ℕ) : R) = 0 := by first | rfl | simp
   /-- See `natCast_zero`. -/
   natCast_one : ((1 : ℕ) : R) = 1 := by first | rfl | simp
+  /-- **The cast of a natural number through the integers is its cast**, for every `n`: a kernel casts integers (`real(↑n)`) and
+  host code natural numbers, and with this law the same expression is one value in every model. `rfl` at the floats, whose integer
+  cast is defined by the natural one (`Float.ofInt`, beyond the exact integers too), and `Int.cast_natCast` at `ℝ`. -/
+  intCast_natCast : ∀ n : ℕ, ((n : ℤ) : R) = (n : R) := by intro n; first | rfl | simp
 
 -- the small tensors of a model, at low priority: at a concrete scalar its own instance is found first, and it is
 -- the same one (`Tests/Algebra/VectorSpaceDiamonds.lean`)
