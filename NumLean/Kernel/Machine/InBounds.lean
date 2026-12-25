@@ -120,7 +120,7 @@ What the analysis does not follow gives no bounds:
   `x[select(gid < p, gid, p - 4)]` is in bounds when `max(groups - 1, p - 4)` is below the size of `x`;
 * relations between two integers other than the ones above: a local enters a bound only as itself (not a local
   that may be negative, not a real relation between two locals that are both assigned in a loop), and at most
-  three symbolic and three other bounds of a value are kept (`cap`);
+  three symbolic and three other bounds of a value are kept (`cap`; `upperSums` says which for a sum);
 * a bound that is too large a polynomial (`SPoly.small`): an arithmetic operation uses and keeps only the bounds
   of bounded size (`InBounds.ibin`, `SV.trim`), so that a sequence of squarings does not make the analysis
   compute with polynomials of exponential size;
@@ -408,6 +408,18 @@ def SV.scale (c : Int) (v : SV) : SV :=
 def pairs (f : SPoly → SPoly → SPoly) (a b : List SPoly) : List SPoly :=
   cap (a.flatMap fun x => b.map fun y => f x y)
 
+/-- The sums of an upper bound of `a` and one of `b`, as `cap` keeps them. With `clamps`, when more than four are in the numbers of the
+launch, the sum of the last such bound of `a` and the last one of `b` takes the third place: `InBounds.uppersOfMin` puts the bound of a
+clamp last, and a load `u[min(i, n - 1) * m + min(j, m - 1)]` is in bounds by the bounds of both clamps, which are the last of all
+sums. The run without bounds under a condition of the launch (`St.cond`) asks for it: there a clamp is all that bounds the index. -/
+def upperSums (clamps : Bool) (a b : List SPoly) : List SPoly :=
+  let sums := a.flatMap fun x => b.map fun y => x.add y
+  let la := a.filter (·.launch)
+  let lb := b.filter (·.launch)
+  if clamps && la.length * lb.length > 4 then
+    cap ((sums.filter (·.launch)).take 2 ++ List.zipWith SPoly.add la.getLast?.toList lb.getLast?.toList ++ sums)
+  else cap sums
+
 /-- The quotient bounds of a sum: of two quotients by the same `c`, and of a quotient by `c` and a value with an
 upper bound. -/
 def addQ (a b : SV) : List (SPoly × SPoly) :=
@@ -439,7 +451,7 @@ def mayHold (alts : List SPoly) : Bool := alts.any fun p => p.launch && !p.pos.t
 (`InBounds.ibin` is this on the bounds of bounded size). -/
 def ibinCore (op : IBin) (a b : SV) (s : St) : Option SV × St :=
   match op with
-  | .add => (some { lo := pairs SPoly.add a.lo b.lo, hi := pairs SPoly.add a.hi b.hi, qhi := addQ a b }, s)
+  | .add => (some { lo := pairs SPoly.add a.lo b.lo, hi := upperSums (!s.cond) a.hi b.hi, qhi := addQ a b }, s)
   | .sub => (some { lo := pairs SPoly.sub a.lo b.hi, hi := pairs SPoly.sub a.hi b.lo }, s)
   | .mul =>
     match a.lit?, b.lit? with

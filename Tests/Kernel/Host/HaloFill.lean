@@ -23,7 +23,8 @@ The four runs of the bounds analysis find different conditions for the halo fill
 * `run` (the group `KernelLang.Host.HaloFill.run`):
   * the launches of both fills for every pair of codes of the sides of an axis, on grids of one to a few cells, at `Float64`
     and `Float32`: the bits are those of Lean's loop, and every launch runs without bounds tests, by the bound `n - 1` of the clamp
-    `min(a, n - 1)`: a list of conditions holds, and the entry in C says so;
+    `min(a, n - 1)`: a list of conditions holds, and the entry in C says so (`fill`), or `Host.Jit.testedLaunches` counts
+    none of them (`fill2`);
   * **the entry in C tries every list**: on launches of the periodic neighbour `prev` (`Tests/Kernel/Machine/Neighbours.lean`,
     four lists of conditions), its verdict is that of `Host.verdict`; the first list that holds is the first, the second or
     the third for some launch (the fourth holds only where one of these does). On numbers beyond `2^31`, `2^63` and `2^64`
@@ -101,7 +102,8 @@ def checkFill (f : Found) (n : Nat) : IO (List (List Bool)) := do
       throw <| IO.userError s!"fill {lo} {hi} over {n} cells: the entry gives {v}, the lists of conditions {holds}"
     pure holds
 
-/-- **The launches of `fill2`** over `n × m` cells: the bits. -/
+/-- **The launches of `fill2`** over `n × m` cells: the bits. That a list of conditions holds for each is in `run`: none is counted as
+a launch with bounds tests. -/
 def checkFill2 (n m : Nat) : IO Unit := do
   let g : Float^[2, 2, 3] := (vecF 5 : Float^[12]).reindex rfl
   let u : Float^[n, m, 3] := (vecF 9 : Float^[n * (m * 3)]).reindex rfl
@@ -178,8 +180,12 @@ def run : IO Unit := do
     let seen ← checkFill f n
     IO.println s!"halo fill over {n} cells: the lists of conditions that hold: {seen.eraseDups}"
   let t2 ← IO.monoMsNow
+  let tested ← Host.Jit.testedLaunches
   checkFill2 1 2
   checkFill2 4 3
+  let tested' ← Host.Jit.testedLaunches
+  unless tested' == tested do
+    throw <| IO.userError s!"fill2: launches run with bounds tests: {tested'}, before {tested}"
   let t3 ← IO.monoMsNow
   IO.println s!"periodic neighbour: the lists of conditions that hold, and how often: {← checkPrev}"
   let (seen, _) ← checkBig "prev" prev.toKernel rfl (bigInts.map fun n => ([n], (n, ())))

@@ -161,6 +161,27 @@ theorem Lemmas.mem_pairs {f : SPoly → SPoly → SPoly} {a b : List SPoly} {p :
   obtain ⟨x, hx, y, hy, rfl⟩ := this
   exact ⟨x, hx, y, hy, rfl⟩
 
+/-- A polynomial of `upperSums clamps a b` is the sum of one of `a` and one of `b`. -/
+theorem Lemmas.mem_upperSums {clamps : Bool} {a b : List SPoly} {p : SPoly} (h : p ∈ upperSums clamps a b) :
+    ∃ x ∈ a, ∃ y ∈ b, p = x.add y := by
+  have sums {p : SPoly} (h : p ∈ a.flatMap fun x => b.map fun y => x.add y) : ∃ x ∈ a, ∃ y ∈ b, p = x.add y := by
+    simp only [List.mem_flatMap, List.mem_map] at h
+    obtain ⟨x, hx, y, hy, rfl⟩ := h
+    exact ⟨x, hx, y, hy, rfl⟩
+  have last {l : List SPoly} {x : SPoly} (h : x ∈ (l.filter (·.launch)).getLast?.toList) : x ∈ l :=
+    (List.mem_filter.mp (List.mem_of_getLast? (Option.mem_toList.mp h))).1
+  simp only [upperSums] at h
+  split at h
+  · rcases List.mem_append.mp (Lemmas.mem_of_mem_cap h) with h | h
+    · rcases List.mem_append.mp h with h | h
+      · exact sums (List.mem_filter.mp (List.mem_of_mem_take h)).1
+      · rw [← List.map_uncurry_zip_eq_zipWith] at h
+        obtain ⟨⟨x, y⟩, hxy, rfl⟩ := List.mem_map.mp h
+        have := List.of_mem_zip hxy
+        exact ⟨x, last this.1, y, last this.2, rfl⟩
+    · exact sums h
+  · exact sums (Lemmas.mem_of_mem_cap h)
+
 /-! ### Conditions and the state -/
 
 variable (pos epos : Nat → Bool)
@@ -782,7 +803,7 @@ theorem Lemmas.ibinCore_sound (hν : Coh ν) (op : IBin) {a b : SV} {s : St} {x 
       rw [Lemmas.SPoly.eval_add]
       exact Int.add_le_add (hx.1 p hp) (hy.1 q hq)
     · intro h hh
-      obtain ⟨p, hp, q, hq, rfl⟩ := Lemmas.mem_pairs hh
+      obtain ⟨p, hp, q, hq, rfl⟩ := Lemmas.mem_upperSums hh
       rw [Lemmas.SPoly.eval_add]
       exact Int.add_le_add (hx.2.1 p hp) (hy.2.1 q hq)
   case sub =>
