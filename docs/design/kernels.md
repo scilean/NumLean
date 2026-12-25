@@ -175,6 +175,10 @@ against the same launches in definitions of their own.
 The launches whose object was a constant before (entries that are numbers) take the same time within the noise. The cost before grows with the kernel: SciLeanAll
 measured 0.5 ms per launch for a stage of Burgers' equation and 90 ms for one of Euler's in two dimensions, on an earlier NumLean.
 
+The second constant of a kernel adds 1 % to the generated C of a module of kernels (`KernelLaunchBench/Generic.lean`: 961 → 972 kB) and no compile time that was
+resolved: the least user time of six runs is 6.9 → 6.7 s, 6.3 → 6.5 s and 4.6 → 6.3 s for three such modules, and in the profile of the last one
+no phase takes longer.
+
 ## The forms of a launch: updates, several outputs, windows
 
 * **`Tensor.updateK u f`** (`Kernel/Map.lean`) is `ofFn fun j => f j u[j]` launched by `compile_map`: the read of `u` at
