@@ -442,13 +442,14 @@ LEAN_EXPORT uint8_t numlean_jit_dir_private(b_lean_obj_arg path) {
 /* Cells: the code of a kernel, by precision                                                                    */
 /* ---------------------------------------------------------------------------------------------------------- */
 
-#define JIT_CELL_SLOTS 9
+#define JIT_CELL_SLOTS 10
 #define CELL_TESTED 8
+#define CELL_REBUILT 9
 
 typedef struct {
   /* the entries (0, 1), the mark of a resolution that found no entry (2, 3), by precision; the facts of the kernel
      that a launch reads (4 to 7, `Host.Jit.Prepared.setFacts`); the number of launches that ran with bounds tests
-     (8, `Host.Jit.testedLaunches`) */
+     (8, `Host.Jit.testedLaunches`); the number of launches of a kernel object made for them (9, `Host.Jit.rebuiltLaunches`) */
   _Atomic size_t slot[JIT_CELL_SLOTS];
 } jit_cell;
 
@@ -457,6 +458,20 @@ LEAN_EXPORT size_t numlean_jit_cell_tested_add(b_lean_obj_arg c) {
   jit_cell* p = (jit_cell*)lean_get_external_data(c);
   return atomic_fetch_add_explicit(&p->slot[CELL_TESTED], 1, memory_order_relaxed);
 }
+
+/* `Host.Jit.Cell.rebuiltAdd (c : @& Cell) : BaseIO USize`: count a launch whose kernel object is not lasting; the count
+   before. */
+LEAN_EXPORT size_t numlean_jit_cell_rebuilt_add(b_lean_obj_arg c) {
+  jit_cell* p = (jit_cell*)lean_get_external_data(c);
+  return atomic_fetch_add_explicit(&p->slot[CELL_REBUILT], 1, memory_order_relaxed);
+}
+
+/* An object that outlives the call: a constant, or one that is shared between threads (as every value of the memo is). The
+   memo finds it by its address; another object is found by comparing its whole graph. */
+static inline int lasting_object(lean_object* o) { return lean_is_scalar(o) || lean_is_persistent(o) || lean_is_mt(o); }
+
+/* `Host.Jit.isLasting (k : @& Kernel) : Bool`. */
+LEAN_EXPORT uint8_t numlean_jit_is_lasting(b_lean_obj_arg k) { return lasting_object(k); }
 
 /* A launch with bounds tests on a fast path (verdict `1`): counted when the kernel has been counted before; `0`, and not
    counted, for its first one, which takes the general way, where Lean registers the kernel and reports it
@@ -1088,7 +1103,7 @@ LEAN_EXPORT lean_obj_res numlean_jit_memo(b_lean_obj_arg key, uint64_t tag, lean
     pthread_mutex_unlock(&g_jmemo_mutex);
     // an object that outlives the call (a constant, or one that is shared between threads) is worth an entry by
     // its address; an object made for this call is not
-    int lasting = lean_is_persistent(key) || lean_is_mt(key);
+    int lasting = lasting_object(key);
     uint64_t h = 0;
     long budget = MEMO_BUDGET;
     int structural = deep_hash(key, &h, &budget, 0);

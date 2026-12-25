@@ -70,18 +70,22 @@ NumLean/Kernel/Host/Gemm.lean machineImpl unsafe=1
 NumLean/Kernel/Host/Gemm.lean machineOf implemented_by=1
 NumLean/Kernel/Host/Jit/Launch.lean Cell.new extern=1
 NumLean/Kernel/Host/Jit/Launch.lean Cell.peek extern=1 unsafe=1
+NumLean/Kernel/Host/Jit/Launch.lean Cell.rebuiltAdd extern=1
 NumLean/Kernel/Host/Jit/Launch.lean Cell.set extern=1 unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean Cell.testedAdd extern=1
 NumLean/Kernel/Host/Jit/Launch.lean Maybe.isNone extern=1 unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean Prepared.beginWith unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean Prepared.begin_ unsafe=1
+NumLean/Kernel/Host/Jit/Launch.lean Prepared.countRebuilt unsafe=1 unsafeCast=1
 NumLean/Kernel/Host/Jit/Launch.lean Prepared.entry unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean Prepared.flags unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean Prepared.launchOuts unsafe=1 unsafeCast=2
+NumLean/Kernel/Host/Jit/Launch.lean Prepared.noteRebuilt unsafe=1 unsafeCast=1
 NumLean/Kernel/Host/Jit/Launch.lean Prepared.noteTested unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean Prepared.ofKernelKept unsafe=1 unsafeCast=1
 NumLean/Kernel/Host/Jit/Launch.lean Prepared.ofKernelMemo implemented_by=1
 NumLean/Kernel/Host/Jit/Launch.lean Prepared.ofKernelMemoImpl unsafe=1 unsafeCast=1
+NumLean/Kernel/Host/Jit/Launch.lean Prepared.ofObject unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean Prepared.refused unsafe=1 unsafeCast=2
 NumLean/Kernel/Host/Jit/Launch.lean Prepared.resolveCell unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean Prepared.setFacts unsafe=1
@@ -95,6 +99,7 @@ NumLean/Kernel/Host/Jit/Launch.lean describeText unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean findEntry unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean finish extern=1 unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean givenName unsafe=1
+NumLean/Kernel/Host/Jit/Launch.lean isLasting extern=1 unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean keep extern=1 unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean keptPrepared extern=1 unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean kernelCompiled implemented_by=1
@@ -115,6 +120,8 @@ NumLean/Kernel/Host/Jit/Launch.lean newBytes extern=1 unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean noCtx unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean prepare extern=1 unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean push64 extern=1
+NumLean/Kernel/Host/Jit/Launch.lean rebuiltLaunches implemented_by=1
+NumLean/Kernel/Host/Jit/Launch.lean rebuiltLaunchesImpl unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean teamAbove unsafe=1
 NumLean/Kernel/Host/Jit/Launch.lean testedLaunches implemented_by=1
 NumLean/Kernel/Host/Jit/Launch.lean testedLaunchesImpl unsafe=1

@@ -6,6 +6,7 @@ module
 
 public import NumLean.Kernel.Host.Jit.KernelOps
 public import NumLean.Kernel.OfFn.Internal.Meta
+public import NumLean.Kernel.OfFnSplit
 public meta import NumLean.Kernel.OfFn.Internal.Meta
 
 /-!
@@ -27,7 +28,7 @@ imports only this file would launch on the interpreter, without an error.
 * on indices: the index of the work item, pairs `(a, b)` and their projections `.1`, `.2` (the components of the
   work item are its indices along the axes of the launch: no division), `Fin.val`, `Fin.succ`, `Fin.castSucc`,
   `⟨n, h⟩`, `if`;
-* on natural numbers: `+ - * / %` (truncated subtraction), literals, `if`; a closed number that reduces to a literal
+* on natural numbers: `+ - * / %` (truncated subtraction), `min`, `max`, literals, `if`; a closed number that reduces to a literal
   (`4 * 3`, a constant, the index of a component) is that literal, any other closed number a launch parameter;
 * conditions: `< ≤ =` on natural numbers and on `Fin n`, `< ≤` on scalars, `¬ ∧ ∨`, and `b = true` for a boolean `b`
   built from `decide p`, `!`, `&&`, `||`, `ROps.isNaN`, `ROps.isInf`, `==` on scalars, or computed by the caller (a launch
@@ -61,8 +62,9 @@ elements are scalars, or small tensors of a literal shape (`KernelElem`, a kerne
 
 The user's definitions in the body are inlined first (`prepare`), so that their `let`s are shared by the kernel.
 
-**The kernel of a site.** In a declaration `d` the kernel is declared as the constant `d.ofFnK_<i>`: one object for every launch,
-and a name for `kernel_precompile` and for tests. It does not depend on the values that the body captures, which are its
+**The kernel of a site.** In a declaration `d` the kernel is declared as the constant `d.ofFnK_<i>`, a name for
+`kernel_precompile` and for tests, and what a launch hands to the backend as the constant `d.ofFnK_<i>.object` (`ElemKernel.toKernel`):
+one object for every launch, also where `d` is generic or launches inside a lambda. It does not depend on the values that the body captures, which are its
 parameters and buffers, so one kernel serves every call. No code is made for it here: it is launched as every kernel
 (`Tensor.ofFnK`), and compiled with the module by `@[jit_precompile …]` on `d` (`Kernel/Host/Jit/Precompile.lean`), or at its
 first launch.
@@ -76,32 +78,53 @@ namespace NumLean.KernelLang
 
 open Lean Meta Elab Lean.Elab.Tactic
 
-/-- The closed kernel `k` as the constant `d.ofFnK_<i>` of the declaration `d` that is elaborated; `k` itself outside a
-declaration. -/
-meta def Compile.kernelConst (k : Lean.Expr) : TermElabM Lean.Expr := do
-  let some decl ← Term.getDeclName? | return k
+/-- The closed term `value` as the constant `name`. -/
+meta def Compile.declareConst (name : Name) (value : Lean.Expr) (height : UInt32) : TermElabM Lean.Expr := do
+  let type ← inferType value
+  -- exported with its body, whatever the visibility of the declaration: `@[jit_precompile]` reads it, and a caller in another
+  -- module that inlines the declaration launches it
+  withExporting <| addAndCompile <|
+    .defnDecl (mkDefinitionValEx name [] type value (.regular height) .safe [name])
+  enableRealizationsForConst name
+  return mkConst name
+
+/-- The closed kernel `k`, and the kernel object `k.toKernel` of its launches, as the constants `d.ofFnK_<i>` and
+`d.ofFnK_<i>.object` of the declaration `d` that is elaborated; the two terms themselves outside a declaration (its launches then
+build the object each time, which `Host.Jit.rebuiltLaunches` counts). -/
+meta def Compile.kernelConst (k : Lean.Expr) : TermElabM (Lean.Expr × Lean.Expr) := do
+  let object (k : Lean.Expr) := mkAppM ``ElemKernel.toKernel #[k]
+  let some decl ← Term.getDeclName? | return (k, ← object k)
   -- a name that a module may use, also of a private declaration
   let decl := privateToUserName decl
   let env ← getEnv
   let mut i := 1
   while env.contains (decl ++ Name.mkSimple s!"ofFnK_{i}") do i := i + 1
   let name := decl ++ Name.mkSimple s!"ofFnK_{i}"
-  let type ← inferType k
-  -- exported with its body, whatever the visibility of the declaration: `@[jit_precompile]` reads it, and a caller in another
-  -- module that inlines the declaration launches it
-  withExporting <| addAndCompile <|
-    .defnDecl (mkDefinitionValEx name [] type k (.regular 0) .safe [name])
-  enableRealizationsForConst name
-  return mkConst name
+  let kernel ← declareConst name k 0
+  return (kernel, ← declareConst (name.str "object") (← object kernel) 1)
 
-/-- **`compile_ofFn`** on the main goal `OfFnKernel R f`, or one for every value of some variables
+/-- The term of `OfFnKernel R f` of a translation, its kernel and its kernel object constants; the kernel. -/
+meta def Compile.Result.toTerm (r : Compile.Result) : TermElabM (Lean.Expr × Lean.Expr) := do
+  let (kernel, object) ← Compile.kernelConst r.kernel
+  let object_eq ← mkEqRefl object -- the constant unfolds to it
+  return (kernel, mkAppN (mkConst ``OfFnKernel.mk) (r.goal.toArray ++ #[kernel, r.params, r.ins, r.evalAtEq, object, object_eq]))
+
+/-- **`compile_ofFn`** on the main goal `OfFnKernel R f` or `SplitKernel R m f`, or one for every value of some variables
 (`∀ u, OfFnKernel R (g u)`): the translation (`Compile.compileOfFn`) for those variables, its kernel a constant. -/
 @[tactic compileOfFn] meta def evalCompileOfFn : Tactic := fun _ => do
   let (_, goal) ← (← getMainGoal).intros
   goal.withContext do
-  let r ← Compile.compileOfFn (← goal.getType)
-  let kernel ← Compile.kernelConst r.kernel
-  goal.assign (mkAppN (mkConst ``OfFnKernel.mk) (r.goal.toArray ++ #[kernel, r.params, r.ins, r.evalAtEq]))
+    let ty ← whnfR (← instantiateMVars (← goal.getType))
+    if ty.isAppOf ``SplitKernel then
+      let args := ty.getAppArgs
+      let r ← Compile.compileOfFn (← inferType (mkApp (mkAppN (mkConst ``SplitKernel.toOfFn) args) (mkMVar goal)))
+      let (kernel, c) ← r.toTerm
+      let split ← mkAppOptM ``ElemKernel.toKernelSplit #[args[args.size - 2]!, kernel]
+      let object ← match kernel with
+        | .const n _ => Compile.declareConst (n.str "splitObject") split 1
+        | _ => pure split
+      goal.assign (mkAppN (mkConst ``SplitKernel.mk) (args ++ #[c, object, ← mkEqRefl object]))
+    else goal.assign (← (← Compile.compileOfFn ty).toTerm).2
   replaceMainGoal []
 
 end NumLean.KernelLang

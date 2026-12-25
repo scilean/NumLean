@@ -470,17 +470,19 @@ def caseExterns : IO Unit := do
   let cc ← Host.Jit.findCompiler
   Host.Jit.ccSet "cc-b"
   unless (← Host.Jit.ccGet) == cc do throw <| IO.userError "jit externs: ccSet"
-  -- a cell: set, then peek, the nine slots (the entries, the marks, the facts, the launches with bounds tests); a slot past
-  -- them is `0`; `testedAdd` counts in the slot `8`
+  -- a cell: set, then peek, the ten slots (the entries, the marks, the facts, the two counts of launches); a slot past
+  -- them is `0`; `testedAdd` counts in the slot `8`, `rebuiltAdd` in the slot `9`
   let cell := Host.Jit.Cell.new "a cell" (updKernel 1)
   unsafe cell.set 2 7
   unsafe cell.set 7 9
-  unsafe cell.set 9 11
+  unsafe cell.set 10 11
   let t0 ← cell.testedAdd
   let t1 ← cell.testedAdd
-  unless (unsafe cell.peek 2) == 7 && (unsafe cell.peek 7) == 9 && (unsafe cell.peek 9) == 0 && t0 == 0 && t1 == 1 &&
-      (unsafe cell.peek 8) == 2 do
-    throw <| IO.userError "jit externs: Cell.set, Cell.peek, Cell.testedAdd"
+  let r0 ← cell.rebuiltAdd
+  let r1 ← cell.rebuiltAdd
+  unless (unsafe cell.peek 2) == 7 && (unsafe cell.peek 7) == 9 && (unsafe cell.peek 10) == 0 && t0 == 0 && t1 == 1 &&
+      (unsafe cell.peek 8) == 2 && r0 == 0 && r1 == 1 && (unsafe cell.peek 9) == 2 do
+    throw <| IO.userError "jit externs: Cell.set, Cell.peek, Cell.testedAdd, Cell.rebuiltAdd"
   -- the number of operations below which a launch does not ask for its team: there the team is one thread, and it is the
   -- least such number when the process has several
   for p in [HostPrec.f32, HostPrec.f64] do

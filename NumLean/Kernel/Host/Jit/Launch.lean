@@ -51,7 +51,7 @@ opaque CellPointed : NonemptyType
 /-- **A cell**: the code of a kernel by precision, `0` until resolved (an external object of `c/numlean_jit.c`):
 slots `0`, `1` the entries of `f32`, `f64`; `2`, `3` the mark `noCode` of a precision whose resolution found no
 code; `4` to `7` what a launch reads of the facts of the kernel (`Prepared.flags`); `8` the number of its launches that
-ran with bounds tests (`testedLaunches`). A prepared
+ran with bounds tests (`testedLaunches`); `9` the number of its launches with a kernel object made for them (`rebuiltLaunches`). A prepared
 kernel holds the cell `Cell.new name k` of its kernel (`Prepared.cell_eq`). -/
 def Cell : Type := CellPointed.type
 
@@ -74,6 +74,10 @@ run by its launches; only `Prepared.resolveCell` sets a slot. -/
 decides nothing of a launch but whether a fast path of C leaves a launch to the general way (`c/numlean_jit.c`,
 `tested_fast`), which computes the same; a count added by another caller only changes what `testedLaunches` reports. -/
 @[extern "numlean_jit_cell_tested_add"] opaque Cell.testedAdd (c : @& Cell) : BaseIO USize
+
+/-- Count a launch of the kernel of the cell with a kernel object that does not last (slot `9`); the count before. Safe: only
+`rebuiltLaunches` reads the slot. -/
+@[extern "numlean_jit_cell_rebuilt_add"] opaque Cell.rebuiltAdd (c : @& Cell) : BaseIO USize
 
 /-! ### Prepared kernels -/
 
@@ -508,15 +512,53 @@ long (a constant of the program). The result is the one that is kept: that of an
 is. `unsafe`: `cell` must be the cell of `c`. -/
 @[extern "numlean_jit_keep"] unsafe def keep (k : @& Kernel) (c : Prepared k) (_cell : @& Cell) : Prepared k := c
 
+/-- The kernel object `k` outlives the launch: a constant of the program, or a value that the memo of the runtime keeps
+(`Kernel.memo`). `unsafe`: the answer depends on the object and not on its value. -/
+@[extern "numlean_jit_is_lasting"] unsafe opaque isLasting (k : @& Kernel) : Bool
+
+/-- **The kernels launched with an object made for the launch**: the cell of each, and its description, in the order of their
+second such launch. -/
+initialize rebuiltRef : IO.Ref (Array (Cell × String)) ← IO.mkRef #[]
+
+/-- Count a launch of the kernel of `c` with an object that does not last. The first one prepares the kernel, as for every kernel; at
+the second the kernel is registered and reported under `NUMLEAN_JIT=warn` (`note`). The result is `c`, as a `NonScalar`. -/
+@[noinline, nospecialize] unsafe def Prepared.countRebuilt {k : Kernel} (c : Prepared k) : BaseIO NonScalar := do
+  if (← c.cell.rebuiltAdd) == 1 then
+    let d := s!"the kernel {describe c.kern c.name} (host)"
+    rebuiltRef.modify (·.push (c.cell, d))
+    note s!"NumLean: {d} is launched with a kernel object made for the launch, not with a constant: each launch builds the \
+      object and finds the compiled code by comparing the whole kernel. Give the launch an object built once: `K := …` of \
+      `ElemKernel.run`, a constant or `Kernel.memo`; `compile_ofFn` in a declaration makes one. Counted in \
+      `Host.Jit.rebuiltLaunches`"
+  return unsafeCast c
+
+/-- `c`, after `Prepared.countRebuilt`: the value is the result of the action, so that the compiler keeps the action. -/
+@[noinline, nospecialize] unsafe def Prepared.noteRebuilt {k : Kernel} (c : Prepared k) : Prepared k :=
+  unsafeCast (unsafeBaseIO c.countRebuilt)
+
+/-- The run-time body of `rebuiltLaunches`. -/
+unsafe def rebuiltLaunchesImpl : BaseIO (List (String × Nat)) := do
+  return (← rebuiltRef.get).toList.map fun (cell, d) => (d, (cell.peek 9).toNat)
+
+/-- **The launches whose kernel object was made for the launch** since the start of the process: each kernel, launched so at
+least twice, by its description, with the number of these launches. They give the right value and run compiled code, but each builds
+the object and compares it with the kernels seen before, microseconds where a launch costs a fraction of one. A test or a
+benchmark asserts it empty. An action: the counts are a state of the process. -/
+@[implemented_by rebuiltLaunchesImpl]
+opaque rebuiltLaunches : BaseIO (List (String × Nat))
+
+/-- `Prepared.ofKernelMemo k` for a launch of the object `k`; `lasting` is `isLasting k` **before** the memo sees `k`, which it marks
+as shared when it keeps it: an argument of a call, so it is computed first. -/
+@[noinline, nospecialize] unsafe def Prepared.ofObject (k : Kernel) (lasting : Bool) : Prepared k :=
+  let c := Prepared.ofKernelMemo k
+  if lasting then keep k c c.cell else c.noteRebuilt
+
 /-- **The prepared kernel that the launches of the object `k` share**: the kept one, kept here at the first launch of a constant;
-`Prepared.ofKernelMemo k` for another object. A launch that `launchOne` gives back fills the cell of *this* one, which is the one
+`Prepared.ofKernelMemo k` for another object, which is counted when it does not last (`noteRebuilt`). A launch that `launchOne` gives back fills the cell of *this* one, which is the one
 that `launchOne` reads, so the next launch finds it complete, whatever the memo holds. -/
 @[noinline, nospecialize] unsafe def Prepared.ofKernelKept (k : Kernel) : Prepared k :=
   let x := keptPrepared k
-  if x.isNone then
-    let c := Prepared.ofKernelMemo k
-    keep k c c.cell
-  else unsafeCast x
+  if x.isNone then .ofObject k (isLasting k) else unsafeCast x
 
 /-! ### One output that is the storage of an input
 
@@ -751,8 +793,8 @@ gives nothing, `launchNewOuts`. -/
       if covered then
         let x := launchOne k (precSlot (precOf hsc.prec)) proved params ins gdims m
         if x.isNone then launchNewOuts hsc k (.ofKernelKept k) params ins gdims [m] covered h hc proved else (unsafeCast x, ())
-      else launchNewOuts hsc k (.ofKernelMemo k) params ins gdims [m] covered h hc proved
-    | ms, h, hc => launchNewOuts hsc k (.ofKernelMemo k) params ins gdims ms covered h hc proved
+      else launchNewOuts hsc k (.ofKernelKept k) params ins gdims [m] covered h hc proved
+    | ms, h, hc => launchNewOuts hsc k (.ofKernelKept k) params ins gdims ms covered h hc proved
 
 /-- **The launch into fresh outputs at an optional host scalar.** Logically that of the interpreter. Trusted as
 `launchWith`; with `covered` the outputs have no contents before the launch, which stores to all of them (`_hc`). One such

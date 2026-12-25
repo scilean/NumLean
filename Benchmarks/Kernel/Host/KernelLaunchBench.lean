@@ -7,6 +7,7 @@ module
 public import Benchmarks.Kernel.Host.Common
 public import Benchmarks.Kernel.Host.KernelLaunchBench.Kernels
 public import Benchmarks.Kernel.Host.KernelLaunchBench.Registered
+public import Benchmarks.Kernel.Host.KernelLaunchBench.Generic
 public import Tests.Kernel.Host.HaloFill.Kernel
 
 /-!
@@ -24,8 +25,10 @@ Not a test: `lake build hostKernelLaunchBench && taskset -c CPU .lake/build/bin/
 * `large`: `bz` and `value` on many points by the launch of the host, to be run with several `NUMLEAN_THREADS` and no
   `taskset` (a launch chooses its team);
 * `first`: the first and the second launch of each kernel in the process, and what the first one computes;
-* `tested`: launches that no list of conditions accepts, which evaluate every list and run with bounds tests: the halo fills
-  of `Tests/Kernel/Host/HaloFill/Kernel.lean`, on one axis (95 conditions) and on two (170), the first launch and a later one;
+* `halo`: launches that only the last of many lists of conditions accepts, so that all are evaluated: the halo fills
+  of `Tests/Kernel/Host/HaloFill/Kernel.lean`, on one axis (74 conditions) and on two (127), the first launch and a later one;
+* `generic`: the launches of `KernelLaunchBench/Generic.lean` at `n = 1, 128, 1000, 10^4`, written inside a generic definition
+  and as definitions of their own; the two are to take the same time;
 * `check`, run with `NUMLEAN_JIT=off`: the registered entries serve launches that the interpreter would refuse.
 -/
 
@@ -270,12 +273,12 @@ def first (reps : Nat) : IO Unit := do
   parts reps "upd" (updN .axpy 1).toKernel
   parts reps "value" (pointValue.built 2)
 
-/-! ### Launches that no list of conditions accepts -/
+/-! ### Halo fills: launches with many lists of conditions -/
 
 open NumLean.Tests.KernelLang.Host in
 /-- The launches of the halo fill of an axis (`plane := false`) or of a plane, periodic: the first one, a later one, and a hash of
 the bits. -/
-def testedRows (reps : Nat) (plane : Bool) : IO Unit := do
+def haloRows (reps : Nat) (plane : Bool) : IO Unit := do
   let row {J : Type} {nJ : Nat} [IndexType J nJ] (nm : String) (f : Float → Tensor (Float^⟦3⟧) J) : IO Unit := do
     let t0 ← IO.monoNanosNow
     let y ← IO.lazyPure fun _ => f 0.5
@@ -298,6 +301,34 @@ def testedRows (reps : Nat) (plane : Bool) : IO Unit := do
     for n in [1, 100, 100000] do
       let u : Float^[n, 3] := (Host.mk id (n * 3) 9 : Float^[n * 3]).reindex rfl
       row s!"fill {n}" fun a => HaloFill.fill64 (if a == a then 3 else 0) 3 g u
+
+/-! ### Launches inside a generic definition -/
+
+/-- The operations `ops` on `n` entries, named `path`: the time of each, and whether the bits are those of `ref`. -/
+@[noinline] def genericRows (reps n : Nat) (path : String) (ops ref : StepOps Float n) : IO Unit := do
+  let u : Float^[n] := Host.mk id n 1
+  let v : Float^[n] := Host.mk id n 2
+  let w : Float^[n + 1] := Host.mk id (n + 1) 3
+  let go (nm : String) (op : StepOps Float n → Float^[n] → Float^[n]) : IO Unit := do
+    row nm path n (← time reps n u (op ops)) (bits (op ops u) == bits (op ref u))
+  go "stage" fun o => o.stage 0.001
+  go "map" fun o => o.scale 0.5
+  go "updateK" fun o x => o.relax 0.1 x v
+  let num (nm : String) (op : StepOps Float n → Float → Float) : IO Unit := do
+    row nm path n (← time reps n 0.0 (op ops)) ((op ops 1.0).toBits == (op ref 1.0).toBits)
+  num "mapMax" fun o s => s + o.speed w
+  num "mapSum" fun o s => s + o.total u
+
+/-- The stages `ops` on `n` entries of two numbers, as `genericRows`. -/
+@[noinline] def vecRows (reps n : Nat) (path : String) (ops ref : VecOps Float 2 n) : IO Unit := do
+  let x : Float^[n, 2] := (Host.mk id (n * 2) 1 : Float^[n * 2]).reindex rfl
+  let u : Tensor (Float^⟦2⟧) (Fin n) := Tensor.ofFnK fun i => ⊞ (k : Fin 2) => x[(i, k)]
+  let bits (v : Tensor (Float^⟦2⟧) (Fin n)) : Array UInt64 :=
+    (Array.finRange n).flatMap fun i => #[v[i][(0 : Fin 2)].toBits, v[i][(1 : Fin 2)].toBits]
+  let go (nm : String) (op : VecOps Float 2 n → Tensor (Float^⟦2⟧) (Fin n) → Tensor (Float^⟦2⟧) (Fin n)) : IO Unit := do
+    row nm path n (← time reps n u (op ops)) (bits (op ops u) == bits (op ref u))
+  go "small tensors 1" fun o => o.euler 0.001
+  go "small tensors 2" fun o v => o.combine 0.5 0.001 u v
 
 /-- **The registered entries serve the launches** (`hostKernelLaunchBench check`, run with `NUMLEAN_JIT=off`): launches
 so large that the interpreter would stop the program, with the bits of other compiled code or of a loop, and no kernel
@@ -344,9 +375,17 @@ def main (args : List String) : IO Unit := do
   if args.head? == some "first" then
     first reps
     return
-  if args.head? == some "tested" then
-    testedRows reps false
-    testedRows reps true
+  if args.head? == some "halo" then
+    haloRows reps false
+    haloRows reps true
+    return
+  if args.head? == some "generic" then
+    IO.println s!"load {(← IO.FS.readFile "/proc/loadavg").trimAscii}\n| kernel | path | n | time | bits |\n|---|---|---|---|---|"
+    for n in [1, 128, 1000, 10000] do
+      genericRows reps n "own definition" handOps handOps
+      genericRows reps n "in a generic one" genericOps handOps
+      vecRows reps n "own definition" handVec handVec
+      vecRows reps n "in a generic one" genericVec handVec
     return
   if args.head? == some "check" then
     check

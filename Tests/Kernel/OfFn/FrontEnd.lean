@@ -90,6 +90,9 @@ def burgers : Law R := ⟨fun v => v * v / 2⟩
 def rhsBurgers {n : Nat} [NeZero n] (u : R^[n]) : R^[n] := rhs burgers u
 def rhsLinear {n : Nat} [NeZero n] (a : R) (u : R^[n]) : R^[n] := rhs ⟨fun v => a * v⟩ u
 
+/-- The kernel object of a site is a constant beside its kernel, and it is that of the kernel. -/
+example : rhsBurgers.ofFnK_1.object = rhsBurgers.ofFnK_1.toKernel := rfl
+
 /-! ### An update in place -/
 
 /-- The neighbour `j + 1` on a periodic axis. -/
