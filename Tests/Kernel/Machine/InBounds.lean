@@ -846,7 +846,8 @@ def nextColumn : ElemKernel .real := kernel% (ny : int) [ez] : real @[i < _nx, j
    "or all of", "p1 ≥ 0", "p0 ≥ 0", "2 ≤ 2 p0", "1 ≤ p0", "(2 ≤ groups + p0 or 3 ≤ 2 p0)",
      "(3 groups + 6 p0 ≤ 6 + size0 or 3 p0 ≤ size0)", "groups ≤ osize0",
    "or all of", "p1 ≥ 0", "p0 ≥ 0", "2 ≤ 2 p0", "1 ≤ p0", "(p0 ≤ 1 + groups or 2 p0 ≤ 3)",
-     "(3 + 3 groups ≤ size0 or 3 p0 ≤ size0)", "groups ≤ osize0"]
+     "(3 + 3 groups ≤ size0 or 3 p0 ≤ size0)", "groups ≤ osize0",
+   "or all of", "p1 ≥ 0", "p0 ≥ 0", "2 ≤ 2 p0", "1 ≤ p0", "3 p0 ≤ size0", "groups ≤ osize0"]
 -- `jn ≤ ny - 1` when `ny ≥ 1`: the flat index is below `gaxis0_2 ny`; or, without that bound, `jn ≤ gdim1`
 #guard conds nextColumn.toKernel true = some
   ["p0 ≥ 0", "1 ≤ p0", "(gaxis0_2 p0 ≤ size0 or 1 + gdim1 + gaxis0_2 p0 ≤ size0 + p0)", "groups ≤ osize0",
@@ -922,5 +923,60 @@ def clampAll (_ : Unit) : List (Bool × Bool) × List (Bool × Bool) :=
 #guard clampSelL 6 6 1 17 6 = (false, false)
 #guard nextColumnL 3 4 4 12 = (true, true)
 #guard nextColumnL 3 4 4 11 = (false, false)
+
+/-! ### Quotients and remainders by a literal -/
+
+/-- The coarse cell of a fine one, `x[gid / 2]`. -/
+def halfK : ElemKernel .real := kernel% [x] : real => return x[gid / 2]
+
+/-- A vector load at a quotient: three scalars from `3 (gid / 4)`. -/
+def quarterVecK : ElemKernel (.vec 3) := kernel% [x] : real[3] => return vload(x, 3, gid / 4)
+
+/-- The block of an entry of a table, `x[t[gid] / M]`. -/
+def blockK : ElemKernel .real := kernel% (M : int) [t : int, x] : real => return x[t[gid] / M]
+
+/-- The periodic neighbour at distance 3 on an axis of 8 cells, `x[((gid - 3) % 8 + 8) % 8]`. -/
+def wrapK : ElemKernel .real := kernel% [x] : real => return x[((gid - 3) % 8 + 8) % 8]
+
+/-- A remainder of a dividend that a condition of the launch makes non-negative, `x[(p - 3) % 8]`. -/
+def remParamK : ElemKernel .real := kernel% (p : int) [x] : real => return x[(p - 3) % 8]
+
+#guard conds halfK.toKernel true = some ["groups ≤ 2 size0", "groups ≤ osize0"]
+#guard (conds blockK.toKernel true).isSome
+#guard conds wrapK.toKernel true = some ["8 ≤ size0", "groups ≤ osize0"]
+
+/-- `halfK` over `g` work items with a buffer of `sx` scalars. -/
+def halfL (g sx : Nat) : Bool × Bool :=
+  (halfK.toKernel.inBounds (R := Float32) () (rbuf sx, ()) [g] [g] [] (lz := true),
+    brute halfK.toKernel (R := Float32) () (rbuf sx, ()) [g] [g] (lz := true))
+
+/-- `quarterVecK` over `g` work items with a buffer of `sx` scalars. -/
+def quarterVecL (g sx : Nat) : Bool × Bool :=
+  (quarterVecK.toKernel.inBounds (R := Float32) () (rbuf sx, ()) [g] [g] [] (lz := true),
+    brute quarterVecK.toKernel (R := Float32) () (rbuf sx, ()) [g] [g] (lz := true))
+
+/-- `wrapK` over `g` work items with a buffer of `sx` scalars. -/
+def wrapL (g sx : Nat) : Bool × Bool :=
+  (wrapK.toKernel.inBounds (R := Float32) () (rbuf sx, ()) [g] [g] [] (lz := true),
+    brute wrapK.toKernel (R := Float32) () (rbuf sx, ()) [g] [g] (lz := true))
+
+/-- `remParamK` over `g` work items with the parameter `p` and a buffer of `sx` scalars. -/
+def remParamL (g : Nat) (p : Int) (sx : Nat) : Bool × Bool :=
+  (remParamK.toKernel.inBounds (R := Float32) (p, ()) (rbuf sx, ()) [g] [g] [] (lz := true),
+    brute remParamK.toKernel (R := Float32) (p, ()) (rbuf sx, ()) [g] [g] (lz := true))
+
+-- a launch of a quotient by a literal is accepted exactly when it is in bounds
+#guard agree ((List.range 12).flatMap fun g => (List.range 9).map fun sx => halfL g sx)
+#guard halfL 11 6 = (true, true)
+-- three scalars per quotient: sound, and up to two elements of the buffer more than needed are asked
+#guard sound ((List.range 14).flatMap fun g => (List.range 14).map fun sx => quarterVecL g sx)
+#guard quarterVecL 12 9 = (false, true)
+#guard quarterVecL 12 11 = (true, true)
+-- the wrapped index: exact from 8 groups on, else the whole axis is asked
+#guard let l := (List.range 12).flatMap fun g => (List.range 11).map fun sx => wrapL g sx; sound l && accepted l = 36
+#guard wrapL 8 8 = (true, true)
+#guard wrapL 8 7 = (false, false)
+#guard let l := (List.range 3).flatMap fun g => (ints (-2) 14).flatMap fun p => (List.range 10).map fun sx => remParamL g p sx
+  sound l && accepted l > 0
 
 end NumLean.Tests.KernelLang.MachineInBounds

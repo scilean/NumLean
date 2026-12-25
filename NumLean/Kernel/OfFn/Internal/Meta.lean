@@ -486,6 +486,9 @@ partial def compileNat (e : Lean.Expr) : CM Emit := do
   if e.isAppOfArity ``HMul.hMul 6 then return ← bin ``Lemmas.natMul ``IBin.mul
   if e.isAppOfArity ``HDiv.hDiv 6 then return ← bin ``Lemmas.natDiv ``IBin.div
   if e.isAppOfArity ``HMod.hMod 6 then return ← bin ``Lemmas.natMod ``IBin.mod
+  -- a node of its own, not the selection that it unfolds to: the bounds analysis takes both arguments as bounds
+  if e.isAppOfArity ``Min.min 4 || e.isAppOfArity ``Nat.min 2 then return ← bin ``Lemmas.natMin ``IBin.min
+  if e.isAppOfArity ``Max.max 4 || e.isAppOfArity ``Nat.max 2 then return ← bin ``Lemmas.natMax ``IBin.max
   if e.isAppOfArity ``HSub.hSub 6 then
     let a ← compileNat e.appFn!.appArg!
     let b ← compileNat e.appArg!

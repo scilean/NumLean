@@ -208,7 +208,7 @@ theorem Lemmas.holds_symVar {Γ : List Ty} (v : Var Γ .int) (ρ : Env R Γ) (hl
 
 /-- A load is inside its buffer when the conditions asked for it hold. -/
 theorem Lemmas.checkLoad_sound {size : SPoly} {n m : Nat} (hsz : size.eval ν = (m : Nat)) {r : Option SV} {s : St}
-    {x : Int} (hr : ∀ v, r = some v → v.Holds ν x) (g : (checkLoad size n r s).Good ν pos epos) :
+    {x : Int} (hr : ∀ v, r = some v → v.Holds ν x) {quot : Bool} (g : (checkLoad size n r s quot).Good ν pos epos) :
     0 ≤ x ∧ (n : Int) * x + (n : Int) ≤ (m : Int) := by
   unfold checkLoad at g
   cases r with
@@ -221,6 +221,21 @@ theorem Lemmas.checkLoad_sound {size : SPoly} {n m : Nat} (hsz : size.eval ν = 
     obtain ⟨p, hp, hp0⟩ := g1.2
     refine ⟨x0, ?_⟩
     rcases List.mem_append.mp (Lemmas.mem_of_mem_uniq hp) with hp | hp
+    case inr =>
+      split at hp
+      case isFalse => exact absurd hp List.not_mem_nil
+      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
+      obtain ⟨h0, h1⟩ := hx.2.2 q (List.mem_filter.mp hq).1
+      simp only [Lemmas.SPoly.eval_sub, Lemmas.SPoly.eval_add, Lemmas.SPoly.eval_mul, Lemmas.SPoly.eval_const, hsz] at hp0
+      generalize q.1.eval ν = d at *
+      have h2 := Int.mul_le_mul_of_nonneg_left h1 (show (0 : Int) ≤ n by omega)
+      have h3 : d * ((n : Int) * x + n) < d * ((m : Int) + 1) := by
+        have e : d * ((n : Int) * x + n) = n * (d * x) + d * n := by ring
+        rw [e, Int.mul_add d, Int.mul_one]
+        omega
+      have h4 := Int.lt_of_mul_lt_mul_left h3 h0
+      omega
+    rcases List.mem_append.mp hp with hp | hp
     · obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
       obtain ⟨hq1, hq2⟩ := List.mem_filter.mp hq
       have hqn : q.1 = SPoly.const n := by simpa using hq2
@@ -236,7 +251,7 @@ theorem Lemmas.checkLoad_sound {size : SPoly} {n m : Nat} (hsz : size.eval ν = 
 
 /-- A good state after the conditions of a load is a good state before. -/
 theorem Lemmas.checkLoad_good_before {size : SPoly} {n : Nat} {r : Option SV} {s : St}
-    (g : (checkLoad size n r s).Good ν pos epos) : s.Good ν pos epos := by
+    {quot : Bool} (g : (checkLoad size n r s quot).Good ν pos epos) : s.Good ν pos epos := by
   unfold checkLoad at g
   cases r with
   | none => exact absurd g.1 (by simp [St.fail])
@@ -519,7 +534,7 @@ theorem Lemmas.expr_sound {Γ : List Ty} (ρa : AEnv) (ρ : Env R Γ) (hρ : Env
   | @load τ b i ih =>
     intro F s hF g hp
     -- the loads of the index, and the load itself, from the conditions of the load
-    have key : ∀ s' : St, (checkLoad (cx.size b.idx) 1 (exprSV cx ρa i F s).1.sv? (exprSV cx ρa i F s).2) = s' →
+    have key : ∀ s' : St, (checkLoad (cx.size b.idx) 1 (exprSV cx ρa i F s).1.sv? (exprSV cx ρa i F s).2 i.isQuot) = s' →
         s'.Good ν pos epos →
         (Expr.load b i).GLoads cx.lz (fun {_} b i => c.InBuf b i) c ρ := by
       intro s' hs' g'

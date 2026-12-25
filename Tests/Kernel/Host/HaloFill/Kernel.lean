@@ -91,8 +91,7 @@ def fill2Loop {n m : Nat} (lo hi lo' hi' : Nat) (g : R^[2, 2, 3]) (u : R^[n, m, 
 
 /-! ### At the floats
 
-Here and not in the module of the test, which sets `compiler.extract_closed false`: a launch specialized there would build its
-kernel, and find its code, each time. -/
+In this module, for the test and for the benchmark `hostKernelLaunchBench halo`. -/
 
 /-- `fill` at `Float64`. -/
 @[noinline] def fill64 {n : Nat} (lo hi : Nat) (g : Float^[1, 2, 3]) (u : Float^[n, 3]) :

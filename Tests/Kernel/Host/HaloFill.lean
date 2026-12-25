@@ -19,12 +19,11 @@ The four runs of the bounds analysis find different conditions for the halo fill
 `Kernel.boundsWhen` keeps them as alternatives.
 
 * **The number of conditions** is at most the sum over the runs, for one axis and for two. Joined into one conjunction,
-  the conditions of `fill` would be 33274, and its registration (`HaloFill/Registered.lean`) would take minutes.
+  the conditions of `fill` would be tens of thousands, and its registration (`HaloFill/Registered.lean`) would take minutes.
 * `run` (the group `KernelLang.Host.HaloFill.run`):
   * the launches of both fills for every pair of codes of the sides of an axis, on grids of one to a few cells, at `Float64`
-    and `Float32`: the bits are those of Lean's loop. No list of conditions holds for them: `compile_ofFn` writes the clamp
-    `min(a, n - 1)` as `select(a <= n - 1, a, n - 1)`, and the analysis draws nothing of `a` from that guard, as `a` is a
-    selection (`InBounds.IKey`). So they run with bounds tests, and the entry in C says so;
+    and `Float32`: the bits are those of Lean's loop, and every launch runs without bounds tests, by the bound `n - 1` of the clamp
+    `min(a, n - 1)`: a list of conditions holds, and the entry in C says so;
   * **the entry in C tries every list**: on launches of the periodic neighbour `prev` (`Tests/Kernel/Machine/Neighbours.lean`,
     four lists of conditions), its verdict is that of `Host.verdict`; the first list that holds is the first, the second or
     the third for some launch (the fourth holds only where one of these does). On numbers beyond `2^31`, `2^63` and `2^64`
@@ -45,8 +44,8 @@ open NumLean.Tests.KernelLang.MachineNeighbours (prev next2)
 /-- The number of conditions of each alternative of a kernel. -/
 def sizes (k : Kernel) : Option (List Nat) := (k.boundsWhen true).map (·.map List.length)
 
-#guard sizes fill.ofFnK_1.toKernel == some [24, 28, 21, 22]
-#guard sizes fill2.ofFnK_1.toKernel == some [42, 53, 36, 39]
+#guard sizes fill.ofFnK_1.toKernel == some [21, 19, 18, 16]
+#guard sizes fill2.ofFnK_1.toKernel == some [36, 32, 30, 29]
 
 /-! ### Launches -/
 
@@ -87,8 +86,8 @@ def bits32 {J : Type} {nJ : Nat} [IndexType J nJ] (x : Tensor (Float32^⟦3⟧) 
 /-- The codes of the two sides of an axis: periodic, or any two of an end cell, a mirror and a value. -/
 def codes : List (Nat × Nat) := (3, 3) :: (List.range 3).flatMap fun lo => (List.range 3).map fun hi => (lo, hi)
 
-/-- **The launches of `fill`** over `n` cells: the bits; the verdict of the entry is "without bounds tests" exactly when one of
-the lists of conditions holds. Returns which lists hold, for each pair of codes. -/
+/-- **The launches of `fill`** over `n` cells: the bits; a list of conditions holds and the verdict of the entry is "without
+bounds tests". Returns which lists hold, for each pair of codes. -/
 def checkFill (f : Found) (n : Nat) : IO (List (List Bool)) := do
   let g : Float^[1, 2, 3] := (vecF 5 : Float^[6]).reindex rfl
   let g32 : Float32^[1, 2, 3] := (vecF32 5 : Float32^[6]).reindex rfl
@@ -98,7 +97,7 @@ def checkFill (f : Found) (n : Nat) : IO (List (List Bool)) := do
     same s!"fill {lo} {hi} over {n} cells" (bits64 (fill64 lo hi g u)) (bits64 (fillLoop lo hi g u))
     same s!"fill {lo} {hi} over {n} cells at Float32" (bits32 (fill32 lo hi g32 u32)) (bits32 (fillLoop lo hi g32 u32))
     let (v, holds) := fillVerdict f hostScalar64 lo hi g u
-    unless v == if holds.any id then 2 else 1 do
+    unless v == 2 && holds.any id do
       throw <| IO.userError s!"fill {lo} {hi} over {n} cells: the entry gives {v}, the lists of conditions {holds}"
     pure holds
 
