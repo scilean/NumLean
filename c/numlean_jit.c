@@ -473,6 +473,22 @@ static inline int lasting_object(lean_object* o) { return lean_is_scalar(o) || l
 /* `Host.Jit.isLasting (k : @& Kernel) : Bool`. */
 LEAN_EXPORT uint8_t numlean_jit_is_lasting(b_lean_obj_arg k) { return lasting_object(k); }
 
+/* The object of the last question for code that was counted on this thread (`Host.Jit.askedSet`); an address, never followed. */
+static _Thread_local lean_object* g_asked;
+
+/* `Host.Jit.askedSet (k : @& Kernel) : BaseIO Unit`: not for a lasting object, whose launch counts nothing. */
+LEAN_EXPORT lean_obj_res numlean_jit_asked_set(b_lean_obj_arg k) {
+  g_asked = lasting_object(k) ? NULL : k;
+  return lean_box(0);
+}
+
+/* `Host.Jit.askedTake (k : @& Kernel) : BaseIO Bool`: whether the last question was for `k`; it is forgotten. */
+LEAN_EXPORT uint8_t numlean_jit_asked_take(b_lean_obj_arg k) {
+  int same = g_asked == k;
+  g_asked = NULL;
+  return same;
+}
+
 /* A launch with bounds tests on a fast path (verdict `1`): counted when the kernel has been counted before; `0`, and not
    counted, for its first one, which takes the general way, where Lean registers the kernel and reports it
    (`Host.Jit.Prepared.noteTested`). */
@@ -1139,5 +1155,16 @@ LEAN_EXPORT lean_obj_res numlean_jit_memo(b_lean_obj_arg key, uint64_t tag, lean
     if (structural) memo_put(&g_jsmemo, key, tag, h, v);
     if (lasting || !structural) memo_put_addr(key, tag, v);
     return v;
+}
+
+// `memoForgets (k : @& Kernel) : BaseIO Bool`: another object of the structure of `k` may not be found: the graph cannot be
+// compared, or the table of structures has dropped entries.
+LEAN_EXPORT uint8_t numlean_jit_memo_forgets(b_lean_obj_arg k) {
+    pthread_mutex_lock(&g_jmemo_mutex);
+    int full = g_jsmemo.puts > MEMO_CAP;
+    pthread_mutex_unlock(&g_jmemo_mutex);
+    uint64_t h;
+    long budget = MEMO_BUDGET;
+    return full || !deep_hash(k, &h, &budget, 0);
 }
 

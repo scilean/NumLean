@@ -19,15 +19,27 @@ Code that calls `Tensor.ofFnK`, `updateK`, `ofWindowK`, `map`, `zipWith`, `mapSu
 | an instance of `KernelElem` | `run` and `runOn` take `(K : Kernel) (hK : K = k.toKernel)` after their other arguments; hand them to `ElemKernel.run` as `(K := K) (hK := hK)` |
 | `KernelElem.run k params ins J`, `getElem_run … j` | `KernelElem.run k params ins J K hK`, `getElem_run … K hK j`; `K := k.toKernel`, `hK := rfl` is the launch of before |
 | a function with an argument `c : OfFnKernel (R^⟦2⟧) f` for `Tensor.ofFnK₂ f c` (`ofFnK₃`) | `c : SplitKernel R 2 f` (`R 3`), with the same default `by compile_ofFn` |
+| `KernelOps.loopOr R kind n c.kernel.toKernel loop launch h`, a loop of your own for small sizes | `KernelOps.loopOr R kind n c.object loop launch h`: the question for the code finds the constant by address, as the launch does |
 | a program that reads the arguments of `OfFnKernel.mk` from the end (`NumLeanADKernel/Site/Lift.lean`) | two more arguments at the end: `kernel`, `params`, `ins` are at `n - 6`, `n - 5`, `n - 4` |
 
 An argument `(c := by compile_ofFn)` that a library added only so that the launch object is a constant is no longer needed.
+
+Two things that change without an edit:
+
+* **A list of the declarations that a module generates grows**: each site adds `d.ofFnK_<i>.object` (`splitObject` for `ofFnK₂`,
+  `ofFnK₃`). A test that pins such a list, or its length, is updated.
+* **A kernel with `min` or `max` on ℕ has another text, and so another digest**: they are the operations `min` and `max` of the kernel
+  language, not a selection. What was compiled for the old text is not used; the next build or launch compiles the new one. The values
+  are the same.
 
 ## When the fast path is not taken
 
 A launch whose kernel object is made for the launch (`k.toKernel` of a kernel computed at run time) works as before and costs a
 hash and a comparison of the kernel. It is no longer silent: `Host.Jit.rebuiltLaunches` counts such launches per kernel, and
-`NUMLEAN_JIT=warn` prints one line per kernel, at the second.
+`NUMLEAN_JIT=warn` prints one line per kernel, at the second; at the first for a kernel too large to be compared, which is prepared
+again at every launch. A question for the code (`KernelOps.loopOr`, `KernelOps.compiled`) with such an object counts too, and the
+launch that follows it does not count again. The usual causes: `k.toKernel` where the object is meant, and a kernel made from a
+run-time number, which should be a parameter of the kernel.
 
 ## The law `intCast_natCast`
 

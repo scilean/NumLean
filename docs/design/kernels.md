@@ -158,6 +158,13 @@ is that of `kernel.toKernel`, so no bit of a result changes.
 `Kernel.memo`, with the number of these launches, and `NUMLEAN_JIT=warn` prints a line at the second one, which says what to do
 ("No silent fall-backs"). The count is made where the kept kernel was not found, so a launch of a constant pays nothing.
 
+* A kernel that the memo of the runtime does not recognise in another object (`Host.Jit.memoForgets`: its graph has more than 200000
+  objects, or the memo is full and has dropped entries) is prepared again at every launch, the most expensive case. It is counted and
+  reported at its first launch, by its description, since its launches have no cell in common.
+* A question for the code (`Host.Jit.kernelCompiled`, in `KernelOps.loopOr` above the floor) finds the kernel as a launch does: the
+  kept one by address, else by comparing, and then it is counted. The launch that follows it with the same object does not count
+  again, so a map is one launch in the list.
+
 **Rejected.** An attribute on the generic definition: the author would have to know of the problem. The object as a default argument beside
 the launch (SciLeanAll's stand-in): three more pairs in public signatures, and it cannot reach the launch inside `mapMax`. A memo by the address of
 the per-element kernel: a lock and a lookup at each launch, and trusted.
@@ -582,7 +589,7 @@ know of it and when:
 | a launch of more than `semanticsSmall` work items without compiled code | at run time (`runSemanticsLarge`) | a stop, unless `NUMLEAN_ALLOW_SEMANTICS=1` (above) |
 | a launch of at most `semanticsSmall` work items without compiled code, or whose numbers the host's test refuses | at run time (`runSemanticsSmall`, `Run/Semantics.lean`) | counted per launch description (`interpretedLaunches`); a line on standard error at the first one of each under `NUMLEAN_JIT=warn`; **a stop** as above under `NUMLEAN_STRICT_COMPILED=1` |
 | a launch of compiled code whose bounds conditions fail, so that the C with bounds tests runs | at run time, by the C test of the launch | counted per kernel (`Host.Jit.testedLaunches`); a line at the first one of each kernel under `NUMLEAN_JIT=warn`; the verdict of an `ofFnK` call site is a value (`Tensor.ofFnKVerdict`) |
-| a launch whose kernel object is made for the launch, no constant, so that the compiled code is found by comparing the kernel | at run time, where no kept kernel is found (`Prepared.ofKernelKept`) | counted per kernel from the second one on (`Host.Jit.rebuiltLaunches`); a line at the second one under `NUMLEAN_JIT=warn` |
+| a launch whose kernel object is made for the launch, no constant, so that the compiled code is found by comparing the kernel | at run time, where no kept kernel is found (`Prepared.ofKernelKept`) | counted per kernel from the second one on (`Host.Jit.rebuiltLaunches`), from the first one on when the memo does not recognise the kernel (`memoForgets`); a line at that one under `NUMLEAN_JIT=warn`; so too a question for the code (`kernelCompiled`) |
 | a definition whose kernels compile at their first launch (the JIT) | at elaboration (`linter.numlean.jitSites`) | a warning, unless the definition has `@[jit_precompile …]`, `@[jit_unfold]`, or says that the JIT is meant: `@[jit_at_launch]` |
 | which kernels a library launches | at elaboration | `kernels_of% p`, the closed kernels that the declarations under `p` launch, for a test that asks each for compiled code |
 

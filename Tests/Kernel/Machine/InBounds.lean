@@ -950,6 +950,12 @@ def halfL (g sx : Nat) : Bool × Bool :=
   (halfK.toKernel.inBounds (R := Float32) () (rbuf sx, ()) [g] [g] [] (lz := true),
     brute halfK.toKernel (R := Float32) () (rbuf sx, ()) [g] [g] (lz := true))
 
+/-- `blockK` over `g` work items with the block size `M`, the table `t`, whose elements are known to be at most `mag` in magnitude
+and, with `nonneg`, not negative, and a buffer of `sx` scalars. -/
+def blockL (g : Nat) (M : Int) (t : List Int) (mag : Nat) (nonneg : Bool) (sx : Nat) : Bool × Bool :=
+  (blockK.toKernel.inBounds (R := Float32) (M, ()) (ibuf t, rbuf sx, ()) [g] [g] [mag] [nonneg] (lz := true),
+    brute blockK.toKernel (R := Float32) (M, ()) (ibuf t, rbuf sx, ()) [g] [g] (lz := true))
+
 /-- `quarterVecK` over `g` work items with a buffer of `sx` scalars. -/
 def quarterVecL (g sx : Nat) : Bool × Bool :=
   (quarterVecK.toKernel.inBounds (R := Float32) () (rbuf sx, ()) [g] [g] [] (lz := true),
@@ -968,6 +974,13 @@ def remParamL (g : Nat) (p : Int) (sx : Nat) : Bool × Bool :=
 -- a launch of a quotient by a literal is accepted exactly when it is in bounds
 #guard agree ((List.range 12).flatMap fun g => (List.range 9).map fun sx => halfL g sx)
 #guard halfL 11 6 = (true, true)
+-- a quotient of a table entry by a parameter: sound for blocks of `-1` to `5` over tables with and without a negative entry
+#guard let l := (List.range 5).flatMap fun g => (ints (-1) 7).flatMap fun M => (List.range 12).flatMap fun sx =>
+    [blockL g M [9, 0, 4, 7] 9 true sx, blockL g M [9, 0, 4, 7] 9 false sx, blockL g M [3, -1, 2, 0] 3 false sx]
+  sound l && accepted l > 0
+#guard blockL 4 1 [9, 0, 4, 7] 9 true 10 = (true, true)
+#guard blockL 4 1 [9, 0, 4, 7] 9 true 9 = (false, false)
+#guard blockL 5 1 [9, 0, 4, 7] 9 true 10 = (false, false)
 -- three scalars per quotient: sound, and up to two elements of the buffer more than needed are asked
 #guard sound ((List.range 14).flatMap fun g => (List.range 14).map fun sx => quarterVecL g sx)
 #guard quarterVecL 12 9 = (false, true)

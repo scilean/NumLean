@@ -205,22 +205,6 @@ first call). `0` when there is none: two loads once the resolution found none (`
   if e != 0 then e else
   if c.cell.peek (precSlot p + 2) == noCode then 0 else unsafeBaseIO (c.resolveCell p)
 
-/-- The run-time body of `Host.Jit.kernelCompiled`: whether the prepared kernel of the object `k` has a body at the precision of
-`hs`. A call with the certificate as its argument, not inlined and not specialized: the cases of the precision at the call site
-would make the compiler share the loop of `KernelOps.loopOr` as a closure, built before the test of the size. A call site that
-names its kernel asks once: the answer is a constant to the compiler. -/
-@[noinline, nospecialize] unsafe def kernelCompiledImpl {R Rs : Type} [ROps R] [ArrayType Rs R] [HasDefaultFlatRepr R Rs]
-    (hs : HostScalar R Rs) (k : Kernel) : Trunc HasCode :=
-  Trunc.mk (if (Prepared.ofKernelMemo k).entry (match hs.prec with | .f32 => .f32 | .f64 => .f64) == 0 then .no else .yes)
-
-/-- **Whether the host has compiled code for the kernel `k` at the host scalar `hs`**: the JIT compiles or loads it at the
-first question. For `KernelOps.compiled`. **Trusted:** that the compiled code returns, which is all that its type says: the
-answer is a setting of the process (`NUMLEAN_JIT`, a C compiler that fails), and all values of `Trunc HasCode` are equal, so no
-statement depends on it (an `opaque` `HasCode` here would let `native_decide` prove `False` from two answers). -/
-@[implemented_by kernelCompiledImpl]
-opaque kernelCompiled {R Rs : Type} [ROps R] [ArrayType Rs R] [HasDefaultFlatRepr R Rs] (hs : HostScalar R Rs)
-  (k : Kernel) : Trunc HasCode
-
 /-! ### The team -/
 
 /-- **The team word of a launch** of `ops` operations (the word of the context that the entry writes, `Kernel.work`) in a process
@@ -516,32 +500,77 @@ is. `unsafe`: `cell` must be the cell of `c`. -/
 (`Kernel.memo`). `unsafe`: the answer depends on the object and not on its value. -/
 @[extern "numlean_jit_is_lasting"] unsafe opaque isLasting (k : @& Kernel) : Bool
 
+/-- The memo of the runtime would not recognise the kernel of the object `k` in another object: its graph is too large to compare or has
+an object without contents to compare, or the memo has dropped entries (it is full), so that what is new to it may be a kernel it
+had. `unsafe`: the answer is a state of the process. -/
+@[extern "numlean_jit_memo_forgets"] unsafe opaque memoForgets (k : @& Kernel) : BaseIO Bool
+
+/-- Remember, on this thread, that the object `k` was counted by a question for its code (`kernelCompiled`): nothing for a
+lasting object, as the memo makes those that it keeps, since their launches count nothing. -/
+@[extern "numlean_jit_asked_set"] unsafe opaque askedSet (k : @& Kernel) : BaseIO Unit
+
+/-- Whether the last question remembered on this thread (`askedSet`) was for the object `k`; it is forgotten. -/
+@[extern "numlean_jit_asked_take"] unsafe opaque askedTake (k : @& Kernel) : BaseIO Bool
+
 /-- **The kernels launched with an object made for the launch**: the cell of each, and its description, in the order of their
 second such launch. -/
 initialize rebuiltRef : IO.Ref (Array (Cell × String)) ← IO.mkRef #[]
 
+/-- **The kernels launched with an object made for the launch that the memo does not recognise** (`memoForgets`): their launches have
+no cell in common, so they are counted by description. At most `forgottenRows` kernels, and one row for all others. -/
+initialize forgottenRef : IO.Ref (Array (String × Nat)) ← IO.mkRef #[]
+
+/-- The number of kernels that `forgottenRef` tells apart. -/
+def forgottenRows : Nat := 64
+
+/-- Count a launch in `forgottenRef` under the description `d`; whether it is the first one of its row. -/
+def countForgotten (d : String) : BaseIO Bool :=
+  forgottenRef.modifyGet fun rows =>
+    let d := if rows.size < forgottenRows || rows.any (·.1 == d) then d else "other kernels (host)"
+    match rows.findIdx? (·.1 == d) with
+    | some i => (false, rows.modify i fun (d, n) => (d, n + 1))
+    | none => (true, rows.push (d, 1))
+
+/-- The line of `NUMLEAN_JIT=warn` for the kernel `d` launched with an object made for the launch; `found`: how each launch finds the
+compiled code. -/
+def noteRebuiltText (d found : String) : String :=
+  s!"NumLean: {d} is launched with a kernel object made for the launch, not with a constant: each launch builds the \
+    object and {found}. Give the launch an object built once: `K := …` of `ElemKernel.run`, a constant or `Kernel.memo`; \
+    `compile_ofFn` in a declaration makes one. A kernel made from a run-time number is another kernel for each value: make the \
+    number a parameter of the kernel. Counted in `Host.Jit.rebuiltLaunches`"
+
 /-- Count a launch of the kernel of `c` with an object that does not last. The first one prepares the kernel, as for every kernel; at
-the second the kernel is registered and reported under `NUMLEAN_JIT=warn` (`note`). The result is `c`, as a `NonScalar`. -/
+the second the kernel is registered and reported under `NUMLEAN_JIT=warn` (`note`). A kernel that the memo does not recognise
+(`memoForgets`) is prepared again at every launch, so it is counted and reported at the first. The result is `c`, as a `NonScalar`. -/
 @[noinline, nospecialize] unsafe def Prepared.countRebuilt {k : Kernel} (c : Prepared k) : BaseIO NonScalar := do
-  if (← c.cell.rebuiltAdd) == 1 then
+  let before ← c.cell.rebuiltAdd
+  if before == 0 then
+    if ← memoForgets c.kern then
+      let d := s!"the kernel {describe c.kern c.name} (host)"
+      if ← countForgotten d then
+        note (noteRebuiltText d "prepares the kernel again, because it is too large to be compared with the kernels seen before, \
+          or these are too many to be kept")
+  else if before == 1 then
     let d := s!"the kernel {describe c.kern c.name} (host)"
     rebuiltRef.modify (·.push (c.cell, d))
-    note s!"NumLean: {d} is launched with a kernel object made for the launch, not with a constant: each launch builds the \
-      object and finds the compiled code by comparing the whole kernel. Give the launch an object built once: `K := …` of \
-      `ElemKernel.run`, a constant or `Kernel.memo`; `compile_ofFn` in a declaration makes one. Counted in \
-      `Host.Jit.rebuiltLaunches`"
+    note (noteRebuiltText d "finds the compiled code by comparing the whole kernel")
   return unsafeCast c
 
-/-- `c`, after `Prepared.countRebuilt`: the value is the result of the action, so that the compiler keeps the action. -/
-@[noinline, nospecialize] unsafe def Prepared.noteRebuilt {k : Kernel} (c : Prepared k) : Prepared k :=
-  unsafeCast (unsafeBaseIO c.countRebuilt)
+/-- `c`, after `Prepared.countRebuilt` unless the question for the code of the object `obj` just counted this launch (`kernelCompiled`):
+the value is the result of the action, so that the compiler keeps the action. -/
+@[noinline, nospecialize] unsafe def Prepared.noteRebuilt {k : Kernel} (c : Prepared k) (obj : Kernel) : Prepared k :=
+  unsafeCast <| unsafeBaseIO do
+    if ← askedTake obj then return (unsafeCast c : NonScalar)
+    c.countRebuilt
 
 /-- The run-time body of `rebuiltLaunches`. -/
 unsafe def rebuiltLaunchesImpl : BaseIO (List (String × Nat)) := do
-  return (← rebuiltRef.get).toList.map fun (cell, d) => (d, (cell.peek 9).toNat)
+  let known := (← rebuiltRef.get).toList.map fun (cell, d) => (d, (cell.peek 9).toNat)
+  return known ++ (← forgottenRef.get).toList
 
 /-- **The launches whose kernel object was made for the launch** since the start of the process: each kernel, launched so at
-least twice, by its description, with the number of these launches. They give the right value and run compiled code, but each builds
+least twice (once, when the memo of the runtime would not recognise it: `memoForgets`), by its description, with the number of these
+launches. A generic operation that asks for the code first and then launches (`KernelOps.loopOr`) counts one. They give the right value and run compiled code, but each builds
 the object and compares it with the kernels seen before, microseconds where a launch costs a fraction of one. A test or a
 benchmark asserts it empty. An action: the counts are a state of the process. -/
 @[implemented_by rebuiltLaunchesImpl]
@@ -551,7 +580,7 @@ opaque rebuiltLaunches : BaseIO (List (String × Nat))
 as shared when it keeps it: an argument of a call, so it is computed first. -/
 @[noinline, nospecialize] unsafe def Prepared.ofObject (k : Kernel) (lasting : Bool) : Prepared k :=
   let c := Prepared.ofKernelMemo k
-  if lasting then keep k c c.cell else c.noteRebuilt
+  if lasting then keep k c c.cell else c.noteRebuilt k
 
 /-- **The prepared kernel that the launches of the object `k` share**: the kept one, kept here at the first launch of a constant;
 `Prepared.ofKernelMemo k` for another object, which is counted when it does not last (`noteRebuilt`). A launch that `launchOne` gives back fills the cell of *this* one, which is the one
@@ -559,6 +588,38 @@ that `launchOne` reads, so the next launch finds it complete, whatever the memo 
 @[noinline, nospecialize] unsafe def Prepared.ofKernelKept (k : Kernel) : Prepared k :=
   let x := keptPrepared k
   if x.isNone then .ofObject k (isLasting k) else unsafeCast x
+
+/-- The run-time body of `Host.Jit.kernelCompiled`: whether the prepared kernel of the object `k` has a body at the precision of
+`hs`. A call with the certificate as its argument, not inlined and not specialized: the cases of the precision at the call site
+would make the compiler share the loop of `KernelOps.loopOr` as a closure, built before the test of the size. A call site that
+names its kernel asks once: the answer is a constant to the compiler. An object that does not last is counted here
+(`Prepared.countRebuilt`), whether or not a launch follows; `askedSet` keeps the launch from counting it again. -/
+@[noinline, nospecialize] unsafe def kernelCompiledImpl {R Rs : Type} [ROps R] [ArrayType Rs R] [HasDefaultFlatRepr R Rs]
+    (hs : HostScalar R Rs) (k : Kernel) : Trunc HasCode :=
+  let p := precOf hs.prec
+  let x := keptPrepared k
+  if !x.isNone then answer (Prepared.entry (k := k) (unsafeCast x) p) else
+  if isLasting k then answer ((Prepared.ofObject k true).entry p) else
+  answer (unsafeBaseIO (ask p))
+where
+  /-- The answer for an entry. -/
+  answer (e : USize) : Trunc HasCode := Trunc.mk (if e == 0 then .no else .yes)
+  /-- The entry of an object made for the call, which is counted. -/
+  ask (p : Prec) : BaseIO USize := do
+    let c := Prepared.ofKernelMemo k
+    let _ ← c.countRebuilt
+    let e := c.entry p
+    -- with code a launch follows
+    if e != 0 then askedSet k
+    return e
+
+/-- **Whether the host has compiled code for the kernel `k` at the host scalar `hs`**: the JIT compiles or loads it at the
+first question. For `KernelOps.compiled`. **Trusted:** that the compiled code returns, which is all that its type says: the
+answer is a setting of the process (`NUMLEAN_JIT`, a C compiler that fails), and all values of `Trunc HasCode` are equal, so no
+statement depends on it (an `opaque` `HasCode` here would let `native_decide` prove `False` from two answers). -/
+@[implemented_by kernelCompiledImpl]
+opaque kernelCompiled {R Rs : Type} [ROps R] [ArrayType Rs R] [HasDefaultFlatRepr R Rs] (hs : HostScalar R Rs)
+  (k : Kernel) : Trunc HasCode
 
 /-! ### One output that is the storage of an input
 
