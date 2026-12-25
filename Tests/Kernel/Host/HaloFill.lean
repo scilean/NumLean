@@ -24,7 +24,7 @@ The four runs of the bounds analysis find different conditions for the halo fill
   * the launches of both fills for every pair of codes of the sides of an axis, on grids of one to a few cells, at `Float64`
     and `Float32`: the bits are those of Lean's loop, and every launch runs without bounds tests, by the bound `n - 1` of the clamp
     `min(a, n - 1)`: a list of conditions holds, and the entry in C says so (`fill`), or `Host.Jit.testedLaunches` counts
-    none of them (`fill2`);
+    none of them (`fill2`). Other clamped indices on two axes and fills on three are not covered (`docs/design/kernels.md`);
   * **the entry in C tries every list**: on launches of the periodic neighbour `prev` (`Tests/Kernel/Machine/Neighbours.lean`,
     four lists of conditions), its verdict is that of `Host.verdict`; the first list that holds is the first, the second or
     the third for some launch (the fourth holds only where one of these does). On numbers beyond `2^31`, `2^63` and `2^64`

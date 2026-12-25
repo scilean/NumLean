@@ -410,8 +410,13 @@ def pairs (f : SPoly → SPoly → SPoly) (a b : List SPoly) : List SPoly :=
 
 /-- The sums of an upper bound of `a` and one of `b`, as `cap` keeps them. With `clamps`, when more than four are in the numbers of the
 launch, the sum of the last such bound of `a` and the last one of `b` takes the third place: `InBounds.uppersOfMin` puts the bound of a
-clamp last, and a load `u[min(i, n - 1) * m + min(j, m - 1)]` is in bounds by the bounds of both clamps, which are the last of all
-sums. The run without bounds under a condition of the launch (`St.cond`) asks for it: there a clamp is all that bounds the index. -/
+clamp last, and a load at `min(i, n - 1) * m + min(j, m - 1)` is in bounds by the bounds of both clamps, which are the last of all
+sums. The run without bounds under a condition of the launch (`St.cond`) asks for it: there a clamp is all that bounds the index.
+
+This covers two axes whose `i` and `j` are selections with several bounds, as in `fill2` of `Tests/Kernel/Host/HaloFill/Kernel.lean`. It
+does not cover the plain clamp `u[min(i - 2, n - 1), min(j - 2, m - 1)]`: each index has two such bounds, so there are four sums, and
+`cap` drops the last, the one needed. Nor does it cover three axes. Launches of such kernels run with bounds tests: slower, with the same
+values. -/
 def upperSums (clamps : Bool) (a b : List SPoly) : List SPoly :=
   let sums := a.flatMap fun x => b.map fun y => x.add y
   let la := a.filter (·.launch)

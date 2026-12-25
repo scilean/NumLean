@@ -262,12 +262,19 @@ no phase takes longer.
   alternating order, the least time of a step: `burgers 100` 3.52 against 3.55 µs, `euler 100` 3.31 against 3.30,
   `maxwell 1024` 7.66 against 7.62, `axpb 1` 145 against 134 ns (the runs of each side spread over 134–236 ns).
   A launch that no list accepts evaluates all of them and runs with bounds tests.
-* **Halo fills run without bounds tests**: the last list of `fill` and of `fill2`, that of the run without bounds under a condition,
+* **The halo fills `fill` (one axis) and `fill2` (two axes) run without bounds tests**: the last list of each, that of the run without bounds under a condition,
   holds for every launch. Its index is `min(a, n - 1)` with a selection `a` of the cases of the sides, and four things make the bound `n - 1` arrive at the load:
   `compile_ofFn` writes `min` and `max` on `ℕ` as `IBin.min` and `IBin.max`; the upper bounds of a `min` keep one of its second operand
   however many the first has (`InBounds.uppersOfMin`); the bounds of a sum of two clamped indices, `min(i, n - 1) * m + min(j, m - 1)`, keep
-  the sum of the bounds of both clamps (`InBounds.upperSums`, in the run without bounds under a condition); and the lower bounds of a `max` are kept without those that another
-  one is evidently at least, so that `0` is not lost among `-n` and `-2 - n`.
+  the sum of the bounds of both clamps when there are more than four sums, as for the selections `i` and `j` of `fill2` (`InBounds.upperSums`, in
+  the run without bounds under a condition); and the lower bounds of a `max` are kept without those that another
+  one is evidently at least, so that `0` is not lost among `-n` and `-2 - n`. `Tests/Kernel/Host/HaloFill.lean` asserts it for these two fills.
+  **Not covered yet**, so these launches run with bounds tests, slower and with the same values:
+  * the plain clamp on two axes, `u[min(i - 2, n - 1), min(j - 2, m - 1)]`: each index has two bounds in the numbers of the launch, and of the four sums
+    `cap` keeps the first three, without the one needed (on one axis the plain clamp runs without tests);
+  * the plain clamp on three axes;
+  * the fill on three axes with the index of `fill` on each (`fillCoord`): the clamp of the middle axis is missing among the sums kept; the cause is not known.
+
   Measured on 2026-12-25 (`hostKernelLaunchBench halo` against the commit before, one core, the least of three alternating runs, **indicative**: load 13 to 22 of
   20 cores), a later launch at `Float64`: `fill` 2.04 → 1.74 µs over 1 cell, 4.47 → 3.11 µs over 100, 2.56 → 1.11 ms over 10⁵; `fill2`
   3.75 → 3.84 µs over 1 × 1, 45.0 → 24.8 µs over 32 × 32, 3.77 → 1.40 ms over 300 × 300 (the second numbers of `fill2` from a later
