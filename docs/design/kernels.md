@@ -270,7 +270,8 @@ no phase takes longer.
   one is evidently at least, so that `0` is not lost among `-n` and `-2 - n`.
   Measured on 2026-12-25 (`hostKernelLaunchBench halo` against the commit before, one core, the least of three alternating runs, **indicative**: load 13 to 22 of
   20 cores), a later launch at `Float64`: `fill` 2.04 → 1.74 µs over 1 cell, 4.47 → 3.11 µs over 100, 2.56 → 1.11 ms over 10⁵; `fill2`
-  3.75 → 3.99 µs over 1 × 1, 45.0 → 42.7 µs over 32 × 32, 3.77 → 2.83 ms over 300 × 300. The same bits.
+  3.75 → 3.84 µs over 1 × 1, 45.0 → 24.8 µs over 32 × 32, 3.77 → 1.40 ms over 300 × 300 (the second numbers of `fill2` from a later
+  measurement, three runs at load 12 to 14, one thread). The same bits.
 * Measured (`Benchmarks/OfFnKBench.lean`, one thread, the base `142fc09b` against this, alternated three times on an idle
   P-core pair, load 5–8 of 20, minimum of three). The rows split by whether their C changed (`--text`); the rows whose C is the same are
   the control:
