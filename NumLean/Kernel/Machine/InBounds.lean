@@ -48,7 +48,9 @@ has none when it depends on something the analysis does not follow; the list is 
   non-negative; what is needed and is not evident from the bounds becomes a condition of the launch
   (`St.need`): "one of these polynomials is non-negative". A quotient or a remainder of non-negative integers is
   between `0` and the dividend; by a positive literal, a literal bound is divided, and a remainder is below the
-  literal.
+  literal. A remainder by a literal `c` of an integer that no condition makes non-negative (`gid - 3`) is between
+  `1 - c` and `c - 1`: `((gid - 3) % 8 + 8) % 8` is below `8`. A load at a quotient by `c` of an integer that is
+  at most `h` is inside a buffer when `h` is below `c` times its size (`quotAlts`; for a table `t`, `x[t[i] / M]`).
 * A quotient by `c`, a literal or a polynomial (a parameter, a product of parameters), also keeps that `c`
   times it is at most the dividend (the field `qhi` of `SV`), through sums, products and the variable of a loop
   that it bounds: the vector load at `i * (K / c) + k / c` is inside a buffer of `I * K` scalars, and for
@@ -118,7 +120,7 @@ What the analysis does not follow gives no bounds:
   `x[select(gid < p, gid, p - 4)]` is in bounds when `max(groups - 1, p - 4)` is below the size of `x`;
 * relations between two integers other than the ones above: a local enters a bound only as itself (not a local
   that may be negative, not a real relation between two locals that are both assigned in a loop), and at most
-  three symbolic and three other bounds of a value are kept (`cap`);
+  three symbolic and three other bounds of a value are kept (`cap`; `upperSums` says which for a sum);
 * a bound that is too large a polynomial (`SPoly.small`): an arithmetic operation uses and keeps only the bounds
   of bounded size (`InBounds.ibin`, `SV.trim`), so that a sequence of squarings does not make the analysis
   compute with polynomials of exponential size;
@@ -406,6 +408,23 @@ def SV.scale (c : Int) (v : SV) : SV :=
 def pairs (f : SPoly → SPoly → SPoly) (a b : List SPoly) : List SPoly :=
   cap (a.flatMap fun x => b.map fun y => f x y)
 
+/-- The sums of an upper bound of `a` and one of `b`, as `cap` keeps them. With `clamps`, when more than four are in the numbers of the
+launch, the sum of the last such bound of `a` and the last one of `b` takes the third place: `InBounds.uppersOfMin` puts the bound of a
+clamp last, and a load at `min(i, n - 1) * m + min(j, m - 1)` is in bounds by the bounds of both clamps, which are the last of all
+sums. The run without bounds under a condition of the launch (`St.cond`) asks for it: there a clamp is all that bounds the index.
+
+This covers two axes whose `i` and `j` are selections with several bounds, as in `fill2` of `Tests/Kernel/Host/HaloFill/Kernel.lean`. It
+does not cover the plain clamp `u[min(i - 2, n - 1), min(j - 2, m - 1)]`: each index has two such bounds, so there are four sums, and
+`cap` drops the last, the one needed. Nor does it cover three axes. Launches of such kernels run with bounds tests: slower, with the same
+values. -/
+def upperSums (clamps : Bool) (a b : List SPoly) : List SPoly :=
+  let sums := a.flatMap fun x => b.map fun y => x.add y
+  let la := a.filter (·.launch)
+  let lb := b.filter (·.launch)
+  if clamps && la.length * lb.length > 4 then
+    cap ((sums.filter (·.launch)).take 2 ++ List.zipWith SPoly.add la.getLast?.toList lb.getLast?.toList ++ sums)
+  else cap sums
+
 /-- The quotient bounds of a sum: of two quotients by the same `c`, and of a quotient by `c` and a value with an
 upper bound. -/
 def addQ (a b : SV) : List (SPoly × SPoly) :=
@@ -425,11 +444,19 @@ def mulFront (a b : SV) : List SPoly :=
   | some d => (a.qhi.filter (·.1 == d)).map (·.2)
   | none => []
 
+/-- The upper bounds of `min(a, b)`, from those of `a` and `b`: at most as many as `cap` keeps, one of `b` in the numbers of the
+launch among them however many `a` has, as `b` is the bound of a clamp `min(a, n - 1)`. -/
+def uppersOfMin (a b : List SPoly) : List SPoly := cap (a.take 2 ++ (b.filter (·.launch)).take 1 ++ a.drop 2 ++ b)
+
+/-- Whether the launch can satisfy the condition that one of `alts` is non-negative, unless its numbers are zero: a polynomial
+in the numbers of the launch with a positive part. `-3`, the lower bound of `gid - 3`, has none. -/
+def mayHold (alts : List SPoly) : Bool := alts.any fun p => p.launch && !p.pos.terms.isEmpty
+
 /-- The bounds of a binary integer operation from the bounds of its operands, with the conditions it needs
 (`InBounds.ibin` is this on the bounds of bounded size). -/
 def ibinCore (op : IBin) (a b : SV) (s : St) : Option SV × St :=
   match op with
-  | .add => (some { lo := pairs SPoly.add a.lo b.lo, hi := pairs SPoly.add a.hi b.hi, qhi := addQ a b }, s)
+  | .add => (some { lo := pairs SPoly.add a.lo b.lo, hi := upperSums (!s.cond) a.hi b.hi, qhi := addQ a b }, s)
   | .sub => (some { lo := pairs SPoly.sub a.lo b.hi, hi := pairs SPoly.sub a.hi b.lo }, s)
   | .mul =>
     match a.lit?, b.lit? with
@@ -445,7 +472,7 @@ def ibinCore (op : IBin) (a b : SV) (s : St) : Option SV × St :=
               qhi := mulQ a b }, s)
   -- a quotient or a remainder of non-negative integers (rounding toward zero; by zero: `0` and the dividend) is
   -- between `0` and the dividend; by a positive literal `c` a literal bound is divided, `c` times the quotient is
-  -- at most the dividend, and a remainder is below `c`
+  -- at most the dividend, and a remainder is below `c`, and above `-c` for a dividend of any sign
   | .div =>
     match b.lit? with
     | some c =>
@@ -464,7 +491,11 @@ def ibinCore (op : IBin) (a b : SV) (s : St) : Option SV × St :=
   | .mod =>
     match b.lit? with
     | some c =>
-      if 0 < c then (some { lo := [SPoly.const 0], hi := cap (SPoly.const (c - 1) :: a.hi) }, s.need a.lo)
+      if 0 < c then
+        if a.lo.any (·.nonneg) || mayHold a.lo then
+          (some { lo := [SPoly.const 0], hi := cap (SPoly.const (c - 1) :: a.hi) }, s.need a.lo)
+        -- a dividend that may be negative and that no condition makes non-negative: the remainder has its sign
+        else (some { lo := [SPoly.const (1 - c)], hi := [SPoly.const (c - 1)] }, s)
       else if c = 0 then (some a, s) else (none, s)
     | none =>
       -- by a polynomial `d` in the numbers of the launch: below `d`, with the condition that `d` is positive
@@ -479,11 +510,11 @@ def ibinCore (op : IBin) (a b : SV) (s : St) : Option SV × St :=
   | .min =>
     if b.geq a then (some (a.minOf b), s) else if a.geq b then (some (b.minOf a), s) else
     let r := lowerOfBoth a.lo b.lo s
-    (some { lo := r.1, hi := cap (a.hi ++ b.hi) }, r.2)
+    (some { lo := r.1, hi := uppersOfMin a.hi b.hi }, r.2)
   | .max =>
     if a.geq b then (some (a.maxOf b), s) else if b.geq a then (some (b.maxOf a), s) else
     match upperOfMax a.hi b.hi s with
-    | (some h, s') => (some { lo := cap (a.lo ++ b.lo), hi := h }, s')
+    | (some h, s') => (some { lo := cap (maxima (a.lo ++ b.lo)), hi := h }, s')
     | (none, _) => (none, s)
 
 /-- The bounds of a value that are polynomials of bounded size (`SPoly.small`). -/
@@ -611,6 +642,12 @@ def _root_.NumLean.KernelLang.Expr.key? {Γ : List Ty} : {τ : Ty} → Expr S Γ
   | _, .dim b k => some (.dim b.idx k)
   | _, _ => none
 
+/-- The expression is written as a quotient of integers. A sum of a quotient and an offset is none: its bounds are those of the
+sum, and the kernels of `Lib/` would get conditions that no launch of them needs. -/
+def _root_.NumLean.KernelLang.Expr.isQuot {Γ : List Ty} {τ : Ty} : Expr S Γ τ → Bool
+  | .ibin .div _ _ => true
+  | _ => false
+
 /-- What the walk knows of the value of an expression: bounds of an integer, or, for a condition, the facts that
 hold when it is true and the facts that hold when it is false. -/
 inductive AV where
@@ -666,16 +703,25 @@ def Cx.osize (cx : Cx) (j : Nat) : SPoly :=
 guard too. -/
 def Cx.guard (cx : Cx) (G F : Facts) : Facts := if cx.lz then G ++ F else F
 
+/-- The conditions of `checkLoad` from a quotient: for each `(d, h)` with `d` times the index at most `h`, the polynomial
+`d * size + d - n * h - d * n - 1`. When it is non-negative, `d` times the scalar after the last one is below `d * (size + 1)`, so the
+load is inside; for `n = 1` it is non-negative whenever the greatest quotient is inside. Only for a `d` other than `n` for which `SPoly.quotBound` has no bound of the quotient: a literal, or a dividend
+that is not below a product of numbers of the launch (an entry of a table). -/
+def quotAlts (size : SPoly) (n : Nat) (qhi : List (SPoly × SPoly)) : List SPoly :=
+  (qhi.filter fun p => p.1 != SPoly.const n && p.1.launch && p.2.launch && (SPoly.quotBound p.2 p.1).isNone).map fun p =>
+    (((p.1.mul size).add p.1).sub (((SPoly.const n).mul p.2).add (p.1.mul (SPoly.const n)))).sub (SPoly.const 1)
+
 /-- A load of `n` consecutive scalars from the position `n i` of a buffer of `size` elements, the index `i` with
 the bounds `r`: the conditions that it is inside the buffer. The last scalar is at `n i + n - 1`, and `n i` is at
-most `n` times an upper bound of `i`, or a bound of `n` times `i` (a quotient by `n`). -/
-def checkLoad (size : SPoly) (n : Nat) (r : Option SV) (s : St) : St :=
+most `n` times an upper bound of `i`, or a bound of `n` times `i` (a quotient by `n`). With `quot`,
+which the walk gives for an index that is written as a quotient (`Expr.isQuot`), also the conditions of `quotAlts`: `x[gid / 2]` is inside a buffer of at least half as many elements as there are groups. -/
+def checkLoad (size : SPoly) (n : Nat) (r : Option SV) (s : St) (quot : Bool := false) : St :=
   match r with
   | none => s.fail
   | some v =>
     (s.need v.lo).need (uniq
       (((v.qhi.filter (·.1 == SPoly.const n)).map fun p => (size.sub p.2).sub (SPoly.const n)) ++
-        (v.hi.map fun h => (size.sub ((SPoly.const n).mul h)).sub (SPoly.const n))))
+        (v.hi.map fun h => (size.sub ((SPoly.const n).mul h)).sub (SPoly.const n)) ++ (if quot then quotAlts size n v.qhi else [])))
 
 /-- A store at an index with the bounds `r` to a buffer of `size` elements: the conditions that it is inside. -/
 def checkStore (size : SPoly) (r : Option SV) (s : St) : St :=
@@ -726,7 +772,7 @@ def exprSV (cx : Cx) {Γ : List Ty} (ρ : AEnv) : {τ : Ty} → Expr S Γ τ →
       s)
   | .int, .load b i, F, s =>
     let r := exprSV cx ρ i F s
-    let s' := checkLoad (cx.size b.idx) 1 r.1.sv? r.2
+    let s' := checkLoad (cx.size b.idx) 1 r.1.sv? r.2 i.isQuot
     -- an element of a buffer of integers of the launch: non-negative (a condition), at most its proved magnitude
     if cx.ns ≤ b.idx then
       (.int { lo := [SPoly.const 0], hi := [SPoly.atom (.erange (b.idx - cx.ns))] },
@@ -734,10 +780,10 @@ def exprSV (cx : Cx) {Γ : List Ty} (ρ : AEnv) : {τ : Ty} → Expr S Γ τ →
     else (.none, s')
   | _, .load b i, F, s =>
     let r := exprSV cx ρ i F s
-    (.none, checkLoad (cx.size b.idx) 1 r.1.sv? r.2)
+    (.none, checkLoad (cx.size b.idx) 1 r.1.sv? r.2 i.isQuot)
   | _, .loadv b n i, F, s =>
     let r := exprSV cx ρ i F s
-    (.none, checkLoad (cx.size b.idx) n r.1.sv? r.2)
+    (.none, checkLoad (cx.size b.idx) n r.1.sv? r.2 i.isQuot)
   | _, .litInt n, _, s => (.int (.point (.const n)), s)
   | _, .litNat _, _, s => (.none, s)
   | _, .litSci _ _ _, _, s => (.none, s)

@@ -129,6 +129,63 @@ interpreter. The launch on operands stays inlined (`Tests/Kernel/Host/LaunchCode
   instance. The other functions of `RCOps` are refused with a message: their formulas need `sinh`, `cosh`, `atan2` or the sign
   of a zero, which the IR has not (see "Open").
 
+### The launch object of a site
+
+**The problem.** A backend finds what it prepared of a kernel by the address of the kernel object, when that is a constant of the
+program: one call of C. `compile_ofFn` declared the per-element kernel `d.ofFnK_<i>` as a constant, but a launch hands over
+`d.ofFnK_<i>.toKernel`, which the call site computed. Where that is a closed term, the Lean compiler makes it a constant by
+itself, also inside a lambda of a generic definition. It is not closed when a part of its type is a variable: a library function that takes
+the kernels of its launches as arguments, with entries of `m` components (the stage operations of a time stepper).
+Then every launch builds the object and the memo finds it by hashing and comparing the whole kernel, and nothing says so.
+
+**The design.**
+
+* `compile_ofFn` declares two constants: the kernel `d.ofFnK_<i>` and its object `d.ofFnK_<i>.object := d.ofFnK_<i>.toKernel`.
+* `OfFnKernel` carries the object: the fields `object : Kernel` and `object_eq : object = kernel.toKernel`. They have no default,
+  so that a hand-written `OfFnKernel` names its object. So the object goes wherever the kernel goes, also through a kernel that a
+  library takes as an argument (`c : OfFnKernel R f := by compile_ofFn`), and no signature of a caller changes.
+* Every launch of an `OfFnKernel` hands the object on: `KernelElem.run` and `runOn` take `K` and `hK`, as `ElemKernel.run` does,
+  and `Tensor.ofFnK`, `updateK`, `map`, `zipWith`, `mapSum`, `mapMax` and what is made of them give them. `Kernel.built` launches `K`.
+* A launch with several outputs has another object (`toKernelSplit`), so `ofFnK₂` and `ofFnK₃` take a `SplitKernel`: an
+  `OfFnKernel` with that object, the constant `d.ofFnK_<i>.splitObject`.
+
+Nothing is trusted: the object is equal to the specification by `rfl`, which the constructor asks for, and what a launch computes
+is that of `kernel.toKernel`, so no bit of a result changes.
+
+**When the fast path is not taken.** `compile_ofFn` outside a declaration has no name to declare, and a kernel launched by hand
+(`k.run params ins J` with the default `K`) may be built at each launch as before. That is counted:
+`Host.Jit.rebuiltLaunches` lists the kernels that were launched at least twice with an object that is neither a constant nor kept by
+`Kernel.memo`, with the number of these launches, and `NUMLEAN_JIT=warn` prints a line at the second one, which says what to do
+("No silent fall-backs"). The count is made where the kept kernel was not found, so a launch of a constant pays nothing.
+
+* A kernel that the memo of the runtime does not recognise in another object (`Host.Jit.memoForgets`: its graph has more than 200000
+  objects, or the memo is full and has dropped entries) is prepared again at every launch, the most expensive case. It is counted and
+  reported at its first launch, by its description, since its launches have no cell in common.
+* A question for the code (`Host.Jit.kernelCompiled`, in `KernelOps.loopOr` above the floor) finds the kernel as a launch does: the
+  kept one by address, else by comparing, and then it is counted. The launch that follows it with the same object does not count
+  again, so a map is one launch in the list.
+
+**Rejected.** An attribute on the generic definition: the author would have to know of the problem. The object as a default argument beside
+the launch (SciLeanAll's stand-in): three more pairs in public signatures, and it cannot reach the launch inside `mapMax`. A memo by the address of
+the per-element kernel: a lock and a lookup at each launch, and trusted.
+
+**Measured** on 2026-12-25 (`hostKernelLaunchBench generic` against the commit before, one core, the least of three alternating runs,
+**indicative**: load 13 to 22 of 20 cores): two launches whose entries are `R^⟦2⟧`, in a library function that takes their kernels as arguments,
+against the same launches in definitions of their own.
+
+| entries | before | now | own definition, now |
+|---|---|---|---|
+| 1 | 9.1 and 12.1 µs | 0.35 and 0.48 µs | 0.30 and 0.42 µs |
+| 128 | 11.4 and 12.3 µs | 0.53 and 0.77 µs | 0.49 and 0.72 µs |
+| 10⁴ | 33.9 and 40.7 µs | 23.5 and 29.8 µs | 22.3 and 30.3 µs |
+
+The launches whose object was a constant before (entries that are numbers) take the same time within the noise. The cost before grows with the kernel: SciLeanAll
+measured 0.5 ms per launch for a stage of Burgers' equation and 90 ms for one of Euler's in two dimensions, on an earlier NumLean.
+
+The second constant of a kernel adds 1 % to the generated C of a module of kernels (`KernelLaunchBench/Generic.lean`: 961 → 972 kB) and no compile time that was
+resolved: the least user time of six runs is 6.9 → 6.7 s, 6.3 → 6.5 s and 4.6 → 6.3 s for three such modules, and in the profile of the last one
+no phase takes longer.
+
 ## The forms of a launch: updates, several outputs, windows
 
 * **`Tensor.updateK u f`** (`Kernel/Map.lean`) is `ofFn fun j => f j u[j]` launched by `compile_map`: the read of `u` at
@@ -194,22 +251,34 @@ interpreter. The launch on operands stays inlined (`Tests/Kernel/Host/LaunchCode
   too large). A kernel that takes no such bound is analysed once, with the conditions it had.
 * **Alternatives, not one conjunction.** "All of one list hold" as one conjunction has a disjunction for each choice of
   one condition from every list: for the halo fill of any boundary (`fill` of
-  `Tests/Kernel/Host/HaloFill/Kernel.lean`, whose runs find 24, 28, 21 and 22 conditions) 33274, which `prune`
-  compares pairwise, at the registration and again at the first launch of every process. The alternatives are the 95
+  `Tests/Kernel/Host/HaloFill/Kernel.lean`, whose runs find 21, 19, 18 and 16 conditions) tens of thousands, which `prune`
+  compares pairwise, at the registration and again at the first launch of every process. The alternatives are the 74
   conditions of the runs. The test of a launch evaluates the lists one after the other until one holds, and the C of
   the entry computes what only a later list reads when the ones before it failed (`Host.Jit.Entry.test`): a launch
   that the first list accepts evaluates no more than for a kernel with one list. Measured on 2026-12-24 at load 4 of
   20 cores: `Kernel.boundsWhen` of `fill` 20 ms, and the module that registers `fill` at both floats and the plane
-  `fill2` (42, 53, 36 and 39 conditions) at `Float64` compiles in 2.1 s
+  `fill2` (36, 32, 30 and 29 conditions) at `Float64` compiles in 2.1 s
   (`Tests/Kernel/Host/HaloFill/Registered.lean`). `hostStepBench` against the parent, one thread, six rounds in
   alternating order, the least time of a step: `burgers 100` 3.52 against 3.55 µs, `euler 100` 3.31 against 3.30,
   `maxwell 1024` 7.66 against 7.62, `axpb 1` 145 against 134 ns (the runs of each side spread over 134–236 ns).
-  A launch that no list accepts evaluates all of them and runs with bounds tests; every launch of `fill` and `fill2` is one
-  (`hostKernelLaunchBench tested`, a later launch at `Float64`, the least of three runs): `fill` 0.64 µs over 1 cell, 1.5 µs over
-  100, 169 µs over 10⁵; `fill2` 1.6 µs over 1 × 1, 19 µs over 32 × 32, 252 µs over 300 × 300. With one conjunction (one run)
-  `fill` took 1.5, 4.1 and 510 µs, which is within the spread of this one under load (1.5 to 2.2, 3.3 to 5.0 and 507 to 657 µs at load
-  15 to 24): no difference of a later launch was resolved. Its first launch took 282 s (now 0.10 to 0.27 s), and that of `fill2`
-  did not end in 300 s (now 0.7 to 2.0 s).
+  A launch that no list accepts evaluates all of them and runs with bounds tests.
+* **The halo fills `fill` (one axis) and `fill2` (two axes) run without bounds tests**: the last list of each, that of the run without bounds under a condition,
+  holds for every launch. Its index is `min(a, n - 1)` with a selection `a` of the cases of the sides, and four things make the bound `n - 1` arrive at the load:
+  `compile_ofFn` writes `min` and `max` on `ℕ` as `IBin.min` and `IBin.max`; the upper bounds of a `min` keep one of its second operand
+  however many the first has (`InBounds.uppersOfMin`); the bounds of a sum of two clamped indices, `min(i, n - 1) * m + min(j, m - 1)`, keep
+  the sum of the bounds of both clamps when there are more than four sums, as for the selections `i` and `j` of `fill2` (`InBounds.upperSums`, in
+  the run without bounds under a condition); and the lower bounds of a `max` are kept without those that another
+  one is evidently at least, so that `0` is not lost among `-n` and `-2 - n`. `Tests/Kernel/Host/HaloFill.lean` asserts it for these two fills.
+  **Not covered yet**, so these launches run with bounds tests, slower and with the same values:
+  * the plain clamp on two axes, `u[min(i - 2, n - 1), min(j - 2, m - 1)]`: each index has two bounds in the numbers of the launch, and of the four sums
+    `cap` keeps the first three, without the one needed (on one axis the plain clamp runs without tests);
+  * the plain clamp on three axes;
+  * the fill on three axes with the index of `fill` on each (`fillCoord`): the clamp of the middle axis is missing among the sums kept; the cause is not known.
+
+  Measured on 2026-12-25 (`hostKernelLaunchBench halo` against the commit before, one core, the least of three alternating runs, **indicative**: load 13 to 22 of
+  20 cores), a later launch at `Float64`: `fill` 2.04 → 1.74 µs over 1 cell, 4.47 → 3.11 µs over 100, 2.56 → 1.11 ms over 10⁵; `fill2`
+  3.75 → 3.84 µs over 1 × 1, 45.0 → 24.8 µs over 32 × 32, 3.77 → 1.40 ms over 300 × 300 (the second numbers of `fill2` from a later
+  measurement, three runs at load 12 to 14, one thread). The same bits.
 * Measured (`Benchmarks/OfFnKBench.lean`, one thread, the base `142fc09b` against this, alternated three times on an idle
   P-core pair, load 5–8 of 20, minimum of three). The rows split by whether their C changed (`--text`); the rows whose C is the same are
   the control:
@@ -529,6 +598,7 @@ know of it and when:
 | a launch of more than `semanticsSmall` work items without compiled code | at run time (`runSemanticsLarge`) | a stop, unless `NUMLEAN_ALLOW_SEMANTICS=1` (above) |
 | a launch of at most `semanticsSmall` work items without compiled code, or whose numbers the host's test refuses | at run time (`runSemanticsSmall`, `Run/Semantics.lean`) | counted per launch description (`interpretedLaunches`); a line on standard error at the first one of each under `NUMLEAN_JIT=warn`; **a stop** as above under `NUMLEAN_STRICT_COMPILED=1` |
 | a launch of compiled code whose bounds conditions fail, so that the C with bounds tests runs | at run time, by the C test of the launch | counted per kernel (`Host.Jit.testedLaunches`); a line at the first one of each kernel under `NUMLEAN_JIT=warn`; the verdict of an `ofFnK` call site is a value (`Tensor.ofFnKVerdict`) |
+| a launch whose kernel object is made for the launch, no constant, so that the compiled code is found by comparing the kernel | at run time, where no kept kernel is found (`Prepared.ofKernelKept`) | counted per kernel from the second one on (`Host.Jit.rebuiltLaunches`), from the first one on when the memo does not recognise the kernel (`memoForgets`); a line at that one under `NUMLEAN_JIT=warn`; so too a question for the code (`kernelCompiled`) |
 | a definition whose kernels compile at their first launch (the JIT) | at elaboration (`linter.numlean.jitSites`) | a warning, unless the definition has `@[jit_precompile …]`, `@[jit_unfold]`, or says that the JIT is meant: `@[jit_at_launch]` |
 | which kernels a library launches | at elaboration | `kernels_of% p`, the closed kernels that the declarations under `p` launch, for a test that asks each for compiled code |
 
@@ -575,10 +645,14 @@ by `Tests/Kernel/Host/Fallbacks.lean`).
 * **Fall-backs**: one attribute for every map of a namespace (SciLeanAMR 129).
 * **Reductions along an axis** (`Tensor.sumRows`): one pass of a compiled kernel in the place of a copy and a sum per
   column.
-* **The clamp `min(a, b)` of a selection `a`** in `compile_ofFn`: it is written `select(a <= b, a, b)`, and a guard
-  bounds only expressions with a key (`InBounds.IKey`), which a selection has not. So the index is not bounded by `b`,
-  and no list of conditions holds for a launch of `fill` (`Tests/Kernel/Host/HaloFill.lean`): the halo fills run with
-  bounds tests. Either `min` and `max` on `ℕ` are translated to `IBin.min` and `IBin.max`, or a selection gets a key.
+* **Quotients and remainders** (`Machine/InBounds.lean`): a load at a quotient written as such (`x[gid / 2]`, `x[t[i] / M]`) has an
+  exact condition for scalars (`InBounds.quotAlts`). Not covered: a load of small tensors at a quotient (up to `n - 1` scalars more than needed are asked, so a buffer
+  of the exact size keeps its tests), a quotient by a literal inside a sum (`(i / 2) * (m / 2) + j / 2`). The bound of a quotient by a number
+  of the launch (`Bound.Atom.cdiv`) would do for both, with an atom for a literal; it changes the conditions of the kernels of
+  `Lib/` with literal divisors, so all of them have to be looked at.
+* **An entry of a table that may be negative** (`select(0 <= t[i], t[i], 0)`, `-1` for "no neighbour"): the condition that no element of the table is
+  negative (`Cond.elems`) is asked where the entry is loaded, not where a bound uses it, so such a kernel keeps its tests. The same holds for an
+  `int` parameter that is a negative code. It needs bounds that carry their conditions, a change of the whole analysis.
 * **Indices read from an `int[d]`**: `Kernel.bound` follows them (`Prim.picks`), the bounds analysis does not, so a load at
   such an index is tested.
 * **Neighbours by an equality**: `select(i + 1 == n, 0, i + 1)` and `select(i == 0, n - 1, i - 1)` keep their tests at every

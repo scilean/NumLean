@@ -27,6 +27,13 @@ environment and the counts are those of a process:
 
 * `paths`: launches with bounds tests in place on tuples (`launch_one_in`) and on operands (`launch_on`), three of each
   kernel, each counted by its own fast path after the first.
+* `rebuilt`: the launches of `genericOps`, a structure of functions generic in the scalar and the size whose lambdas launch: each
+  three times, none with a kernel object made for the launch (`Host.Jit.rebuiltLaunches` is empty); so too `vecOps`, whose kernels
+  are arguments of a library function (`libOps`) and store small tensors. Then a kernel made from a number at each
+  of five launches: one kernel, five launches, and under `NUMLEAN_JIT=warn` one line, at the second.
+* `asked`: five times a question for the code (`KernelOps.loopOr`) and the launch of the same object: five, not ten.
+* `forgotten`: kernels that the memo of the runtime does not recognise, each counted and reported from its first launch on: `tableK`,
+  whose object is too large to compare, three times, and a kernel that the memo has dropped for 20000 others.
 * `default`: `lostSquare`, generic without `[KernelOps R]`, at `Float`: the default `KernelOps`, five times. Counted under
   the kernel (named as the host names it, described once), one line under `NUMLEAN_JIT=warn`, a stop under `NUMLEAN_STRICT_COMPILED=1`.
 
@@ -188,6 +195,112 @@ def outside (op : Update.Op) : JitOperands.Launch Float :=
 /-- The tensors of `outside`. -/
 @[noinline] def ys (seed : Nat) : Float^[23] := Tensor.ofFn fun i => Float.ofNat ((i.val + seed) * 3 % 7) * 0.21 + 0.1
 
+/-! ### Kernel objects made for a launch -/
+
+section Objects
+
+variable {R Rs : Type} [RealModelOps R Rs]
+
+/-- Functions that launch, one of each kind of launch of `compile_ofFn` and `compile_map`. -/
+structure LaunchOps (R : Type) {Rs : Type} [RealModelOps R Rs] (n : Nat) where
+  scalars : R → R^[n] → R^[n]
+  vectors : R^[n] → Tensor (R^⟦2⟧) (Fin n)
+  pair : R^[n] → R^[n] × R^[n]
+  mapped : R → R^[n] → R^[n]
+  zipped : R^[n] → R^[n] → R^[n]
+  updated : R^[n] → R^[n] → R^[n]
+  sum : R^[n] → R
+  largest : R^[n + 1] → R
+
+-- without the constants that the compiler of Lean makes of closed terms: the kernel objects are constants by themselves
+set_option compiler.extract_closed false in
+/-- Every launch is in a lambda of a generic definition. -/
+@[noinline] def genericOps {n : Nat} : LaunchOps R n where
+  scalars := fun a x => Tensor.ofFnK fun i => a * x[i] + 1
+  vectors := fun x => Tensor.ofFnK fun i => ⊞ (k : Fin 2) => if k.val = 0 then x[i] else x[i] * x[i]
+  pair := fun x => Tensor.ofFnK₂ fun i => (x[i] + 1, x[i] * 2)
+  mapped := fun a x => x.map fun v => v * v + a
+  zipped := fun x y => x.zipWith (fun v w => v * w + 3) y
+  updated := fun x y => x.updateK fun j v => v - y[j] * 2
+  sum := fun x => x.mapSum fun v => v * 5
+  largest := fun x => x.mapMax fun v => v * 7
+
+/-- The launches of `genericOps`, once each, at the seed `s`. -/
+@[noinline] def launchAll {n : Nat} (ops : LaunchOps Float n) (s : Nat) : UInt64 :=
+  let x (s : Nat) : Float^[n] := Tensor.ofFn fun i => Float.ofNat ((i.val + s) * 3 % 7) * 0.21 + 0.1
+  let w : Float^[n + 1] := Tensor.ofFn fun i => Float.ofNat ((i.val + s) * 5 % 11)
+  let v := ops.vectors (x s)
+  let p := ops.pair (x s)
+  let ds := [digest (ops.scalars 0.5 (x s)), digest p.1, digest p.2, digest (ops.mapped 0.5 (x s)),
+    digest (ops.zipped (x s) (x (s + 1))), digest (ops.updated (x s) (x (s + 1))), (ops.sum (x s)).toBits, (ops.largest w).toBits]
+  (List.finRange n).foldl (fun h i => mixHash h v[i][(1 : Fin 2)].toBits) (ds.foldl mixHash 7)
+
+/-- Two steps whose entries are small tensors. -/
+structure VecOps (R : Type) {Rs : Type} [RealModelOps R Rs] (m n : Nat) where
+  step : R → Tensor (R^⟦m⟧) (Fin n) → Tensor (R^⟦m⟧) (Fin n)
+  join : R → Tensor (R^⟦m⟧) (Fin n) → Tensor (R^⟦m⟧) (Fin n) → Tensor (R^⟦m⟧) (Fin n)
+
+/-- **The steps of any functions of a cell**, whose kernels are arguments, compiled where it is used. The extent `m` of an entry is
+part of the type of a kernel object and a variable of the lambdas. -/
+@[inline, jit_unfold] def libOps {m n : Nat} (cell : R → Tensor (R^⟦m⟧) (Fin n) → Fin n → R^⟦m⟧)
+    (pair : R → Tensor (R^⟦m⟧) (Fin n) → Tensor (R^⟦m⟧) (Fin n) → Fin n → R^⟦m⟧)
+    (kS : ∀ (t : R) (u : Tensor (R^⟦m⟧) (Fin n)), KernelLang.OfFnKernel R (cell t u))
+    (kJ : ∀ (t : R) (u v : Tensor (R^⟦m⟧) (Fin n)), KernelLang.OfFnKernel R (pair t u v)) : VecOps R m n where
+  step := fun t u => Tensor.ofFnK _ (kS t u)
+  join := fun t u v => Tensor.ofFnK _ (kJ t u v)
+
+set_option compiler.extract_closed false in
+/-- `libOps` at a rotation, generic in the scalar and the size. -/
+@[noinline] def vecOps {n : Nat} : VecOps R 2 n :=
+  libOps (fun t u i => ⊞ (k : Fin 2) => if k.val = 0 then u[i][(0 : Fin 2)] + t * u[i][(1 : Fin 2)] else
+      u[i][(1 : Fin 2)] - t * u[i][(0 : Fin 2)])
+    (fun t u v i => ⊞ (k : Fin 2) => t * u[i][k] + v[i][k]) (by intro t u; compile_ofFn) (by intro t u v; compile_ofFn)
+
+/-- The launches of `vecOps`, once each, at the seed `s`. -/
+@[noinline] def launchVec {n : Nat} (ops : VecOps Float 2 n) (s : Nat) : UInt64 :=
+  let u : Tensor (Float^⟦2⟧) (Fin n) := Tensor.ofFn fun i => ⊞ (k : Fin 2) => Float.ofNat ((i.val + k.val + s) * 3 % 7) * 0.21
+  let v := ops.join 0.5 (ops.step 0.25 u) u
+  (List.finRange n).foldl (fun h i => mixHash (mixHash h v[i][(0 : Fin 2)].toBits) v[i][(1 : Fin 2)].toBits) 7
+
+/-- A load at an offset that is part of the kernel: another kernel for every `p`. -/
+def shiftK (p : Nat) : ElemKernel .real := kernel% [x] => return x[gid + ↑(p)]
+
+/-- The launch of `shiftK p`, whose kernel object is made here. -/
+@[noinline] def shiftRun (p : Nat) (x : Float^[13]) : UInt64 :=
+  digest ((shiftK p).runFlat () (↑x, ()) [13 - p])
+
+/-- The launch of `shiftK p` by the object `K`. -/
+@[noinline] def shiftRunBy (p : Nat) (K : Kernel) (hK : K = (shiftK p).toKernel) (x : Float^[13]) : UInt64 :=
+  digest ((shiftK p).runFlat () (↑x, ()) [13 - p] K hK)
+
+/-- `KernelOps.loopOr` above every floor, whose loop and whose launch are one launch, of the object that the question for the code
+has. -/
+@[noinline] def askRun (p : Nat) (x : Float^[13]) : UInt64 :=
+  let K := (shiftK p).toKernel
+  let go : Unit → UInt64 := fun _ => shiftRunBy p K rfl x
+  KernelOps.loopOr Float .entries 1000000 K go go (Eq.refl (go ()))
+
+/-- A kernel that holds the numbers `t`: the first two of them are in its C, the graph of the object has all. -/
+@[reducible] def tableK (t : List Nat) : ElemKernel .real where
+  sig := { params := [], bufs := [.real] }
+  body := .ret (.rbin .add (.load .here .gid)
+    (.comp (.vofFn (s := h(2)) fun i => .litNat (t.getD i.val 0)) (.litInt 1)))
+
+/-- The launch of `tableK t`, whose kernel object is made here. -/
+@[noinline] def tableRun (t : List Nat) (x : Float^[13]) : UInt64 := digest ((tableK t).runFlat () (↑x, ()) [13])
+
+/-- `Host.Jit.Prepared.ofKernelMemo` of `n` kernels, so that the memo has each: more than it keeps, for a large `n`. -/
+unsafe def fillMemoImpl (n : Nat) : BaseIO USize := do
+  let mut s : USize := 0
+  for p in [0:n] do
+    s := s + (Host.Jit.Prepared.ofKernelMemo (shiftK (1000 + p)).toKernel).cell.peek 0
+  return s
+
+@[implemented_by fillMemoImpl]
+opaque fillMemo (n : Nat) : BaseIO USize
+
+end Objects
+
 /-! ### The children -/
 
 -- A case is a closed term: extracted, it would be computed when the program starts, not when the case runs.
@@ -230,6 +343,40 @@ def child (c : String) : IO Unit := do
       d := mixHash d (digest t)
     IO.println s!"values: {d}, launch_on ran {ran}"
     IO.println s!"tested: {← Host.Jit.testedLaunches}"
+  | "rebuilt" =>
+    let mut vs : Array UInt64 := #[]
+    for s in [1, 2, 3] do
+      -- above the sizes at which a map is Lean's loop
+      vs := vs.push (launchAll (genericOps (n := 1000)) s)
+      vs := vs.push (launchVec (vecOps (n := 9)) s)
+    IO.println s!"constants: {← Host.Jit.rebuiltLaunches}"
+    for s in [1, 2, 3, 4, 5] do
+      vs := vs.push (shiftRun 2 (Tensor.ofFn fun i => Float.ofNat (i.val * s)))
+    IO.println s!"values: {vs}"
+    IO.println s!"rebuilt: {← Host.Jit.rebuiltLaunches}"
+  | "asked" =>
+    let mut vs : Array UInt64 := #[]
+    for s in [1, 2, 3, 4, 5] do
+      vs := vs.push (askRun 2 (ys s |> fun y => Tensor.ofFn fun i => y[(⟨i.val, by omega⟩ : Fin 23)]))
+    IO.println s!"values: {vs}"
+    IO.println s!"rebuilt: {← Host.Jit.rebuiltLaunches}"
+  | "forgotten" =>
+    let mut vs : Array UInt64 := #[]
+    -- objects too large to compare
+    let t := (List.range 300000).map (· + 3)
+    let x (s : Nat) : Float^[13] := Tensor.ofFn fun i => Float.ofNat (i.val * s)
+    vs := vs.push (tableRun t (x 1))
+    IO.println s!"first: {← Host.Jit.rebuiltLaunches}"
+    for s in [2, 3] do
+      vs := vs.push (tableRun t (x s))
+    IO.println s!"table: {← Host.Jit.rebuiltLaunches}"
+    -- a kernel that the memo knows and has dropped
+    vs := vs.push (shiftRun 2 (x 1))
+    let _ ← fillMemo 20000
+    IO.println s!"known: {← Host.Jit.rebuiltLaunches}"
+    vs := vs.push (shiftRun 2 (x 2))
+    IO.println s!"values: {vs}"
+    IO.println s!"dropped: {← Host.Jit.rebuiltLaunches}"
   | "default" =>
     IO.println s!"before: {← interpretedLaunches}"
     let mut vs : Array UInt64 := #[]
@@ -285,6 +432,28 @@ def run : IO Unit := do
   unless o.exitCode == 0 && has o.stdout "launch_on ran 2" && count o.stdout ", 3)" == 2 && !has o.stderr "NumLean:" do
     fail s!"paths: the launches with bounds tests in place and on operands are not counted, 3 each (exit {o.exitCode}):\n{o.stdout}{o.stderr}"
   IO.println "Fallbacks: launches with bounds tests are counted and reported under NUMLEAN_JIT=warn, on the three fast paths"
+  -- kernel objects made for a launch
+  let o ← spawn "rebuilt" []
+  unless o.exitCode == 0 && has o.stdout "constants: []" && has o.stdout ", 5)]" && count o.stdout "parameters and the C" == 1 &&
+      !has o.stderr "NumLean:" do
+    fail s!"rebuilt: the launches of genericOps build their kernels, or those of shiftK are not counted (exit {o.exitCode}):\n{o.stdout}{o.stderr}"
+  let o ← spawn "rebuilt" [("NUMLEAN_JIT", "warn")]
+  unless o.exitCode == 0 && count o.stderr "a kernel object made for the launch" == 1 do
+    fail s!"rebuilt: under NUMLEAN_JIT=warn not one line (exit {o.exitCode}):\n{o.stdout}{o.stderr}"
+  -- a question for the code and the launch after it count once
+  let o ← spawn "asked" []
+  unless o.exitCode == 0 && has o.stdout ", 5)]" && count o.stdout "parameters and the C" == 1 do
+    fail s!"asked: five launches after a question for the code are not counted as five (exit {o.exitCode}):\n{o.stdout}{o.stderr}"
+  -- kernels that the memo does not recognise are counted from the first launch on
+  let o ← spawn "forgotten" [("NUMLEAN_JIT", "warn")]
+  let lines := o.stdout.splitOn "\n"
+  let row (what : String) : String := (lines.find? (·.startsWith what)).getD ""
+  unless o.exitCode == 0 && has (row "first: ") ", 1)]" && has (row "table: ") ", 3)]" && has (row "known: ") ", 3)]" &&
+      has (row "dropped: ") ", 3), " && has (row "dropped: ") ", 1)]" &&
+      count o.stderr "a kernel object made for the launch" == 2 && count o.stderr "prepares the kernel again" == 2 do
+    fail s!"forgotten: a kernel that the memo cannot compare or has dropped is not counted from its first launch on, with one line \
+      (exit {o.exitCode}):\n{o.stdout}{o.stderr}"
+  IO.println "Fallbacks: a launch in a generic definition has a constant kernel object; one that builds it is counted and reported"
   -- the default `KernelOps`, found by a generic definition without `[KernelOps R]`
   let dflt := "(the default `KernelOps`)"
   let o ← spawn "default" []

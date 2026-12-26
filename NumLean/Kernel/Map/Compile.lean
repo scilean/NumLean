@@ -22,7 +22,7 @@ does not depend on the tensor that is mapped, and the input buffer of that tenso
   at its own element only (`Body.ownLoads`, computed on the kernel) and it has the size of the result; none otherwise;
 * `ReduceKernel R v`: the kernel of the one work item that computes the fold `v`.
 
-As for `compile_ofFn`, the kernel of a declaration `d` is a constant `d.ofFnK_<i>`.
+As for `compile_ofFn`, the kernel of a declaration `d` is a constant `d.ofFnK_<i>`, and its kernel object the constant `d.ofFnK_<i>.object`.
 -/
 
 public section
@@ -30,11 +30,6 @@ public section
 namespace NumLean.KernelLang
 
 open Lean Meta Elab Lean.Elab.Tactic
-
-/-- The term of `OfFnKernel R f` of a translation, its kernel a constant. -/
-meta def Compile.Result.toTerm (r : Compile.Result) : TermElabM (Lean.Expr × Lean.Expr) := do
-  let kernel ← Compile.kernelConst r.kernel
-  return (kernel, mkAppN (mkConst ``OfFnKernel.mk) (r.goal.toArray ++ #[kernel, r.params, r.ins, r.evalAtEq]))
 
 /-- **The buffer that the launch of `c : OfFnKernel R f` stores into**, a term of `OfFnKernel.OwnBuf c`: the first input buffer
 of reals that is the storage of `x`, if the kernel loads it at its own element only. -/

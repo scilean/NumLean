@@ -46,65 +46,65 @@ variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTen
 
 /-- **An entry of an output of a launch with several outputs**: the component `c` of the element of the work item `j`. -/
 theorem getElem_splitOut {m : Nat} (k : ElemKernel (.vec m)) (params : Env R k.sig.params) (ins : Ins R k.sig.bufs)
-    (c : Nat) (hc : c < m) (j : J) :
-    (splitOut (J := J) (k.runSplit params ins sh.toList) c hc)[j]
+    (c : Nat) (hc : c < m) (K : Kernel) (hK : K = k.toKernelSplit) (j : J) :
+    (splitOut (J := J) (k.runSplit params ins sh.toList K hK) c hc)[j]
       = (k.evalAt params (Ins.views k.sig.bufs ins) (IndexType.toFin j).val sh.toList)[(⟨c, hc⟩ : Fin m)] := by
   unfold splitOut
   rw [getElem_reindex]
-  exact ElemKernel.Lemmas.getElem_runSplit k params ins sh.toList _ _
+  exact ElemKernel.Lemmas.getElem_runSplit k params ins sh.toList (K := K) (hK := hK) _ _
 
 /-- The first output of `ofFnK₂`. -/
-@[simp] theorem getElem_ofFnK₂_fst (f : J → R × R) (c : OfFnKernel R (fun j => vec₂ (f j))) (j : J) :
+@[simp] theorem getElem_ofFnK₂_fst (f : J → R × R) (c : SplitKernel R 2 (fun j => vec₂ (f j))) (j : J) :
     (ofFnK₂ f c).1[j] = (f j).1 := by
   unfold ofFnK₂
   rw [getElem_splitOut]
-  have h := congrArg (fun v : SmallTensor R h(2) => v[(⟨0, by decide⟩ : Fin 2)]) (c.evalAt_eq j)
+  have h := congrArg (fun v : SmallTensor R h(2) => v[(⟨0, by decide⟩ : Fin 2)]) (c.toOfFn.evalAt_eq j)
   rw [KernelLang.Lemmas.getElem_vec₂] at h
   simpa [KernelElem.toX] using h
 
 /-- The second output of `ofFnK₂`. -/
-@[simp] theorem getElem_ofFnK₂_snd (f : J → R × R) (c : OfFnKernel R (fun j => vec₂ (f j))) (j : J) :
+@[simp] theorem getElem_ofFnK₂_snd (f : J → R × R) (c : SplitKernel R 2 (fun j => vec₂ (f j))) (j : J) :
     (ofFnK₂ f c).2[j] = (f j).2 := by
   unfold ofFnK₂
   rw [getElem_splitOut]
-  have h := congrArg (fun v : SmallTensor R h(2) => v[(⟨1, by decide⟩ : Fin 2)]) (c.evalAt_eq j)
+  have h := congrArg (fun v : SmallTensor R h(2) => v[(⟨1, by decide⟩ : Fin 2)]) (c.toOfFn.evalAt_eq j)
   rw [KernelLang.Lemmas.getElem_vec₂] at h
   simpa [KernelElem.toX] using h
 
 /-- **`Tensor.ofFnK₂ f` is the pair of the `Tensor.ofFn`s of the components.** -/
-theorem ofFnK₂_eq (f : J → R × R) (c : OfFnKernel R (fun j => vec₂ (f j))) :
+theorem ofFnK₂_eq (f : J → R × R) (c : SplitKernel R 2 (fun j => vec₂ (f j))) :
     ofFnK₂ f c = (ofFn fun j => (f j).1, ofFn fun j => (f j).2) :=
   Prod.ext (ext fun j => by simp) (ext fun j => by simp)
 
 /-- The first output of `ofFnK₃`. -/
-@[simp] theorem getElem_ofFnK₃_fst (f : J → R × R × R) (c : OfFnKernel R (fun j => vec₃ (f j))) (j : J) :
+@[simp] theorem getElem_ofFnK₃_fst (f : J → R × R × R) (c : SplitKernel R 3 (fun j => vec₃ (f j))) (j : J) :
     (ofFnK₃ f c).1[j] = (f j).1 := by
   unfold ofFnK₃
   rw [getElem_splitOut]
-  have h := congrArg (fun v : SmallTensor R h(3) => v[(⟨0, by decide⟩ : Fin 3)]) (c.evalAt_eq j)
+  have h := congrArg (fun v : SmallTensor R h(3) => v[(⟨0, by decide⟩ : Fin 3)]) (c.toOfFn.evalAt_eq j)
   rw [KernelLang.Lemmas.getElem_vec₃] at h
   simpa [KernelElem.toX] using h
 
 /-- The second output of `ofFnK₃`. -/
-@[simp] theorem getElem_ofFnK₃_snd (f : J → R × R × R) (c : OfFnKernel R (fun j => vec₃ (f j))) (j : J) :
+@[simp] theorem getElem_ofFnK₃_snd (f : J → R × R × R) (c : SplitKernel R 3 (fun j => vec₃ (f j))) (j : J) :
     (ofFnK₃ f c).2.1[j] = (f j).2.1 := by
   unfold ofFnK₃
   rw [getElem_splitOut]
-  have h := congrArg (fun v : SmallTensor R h(3) => v[(⟨1, by decide⟩ : Fin 3)]) (c.evalAt_eq j)
+  have h := congrArg (fun v : SmallTensor R h(3) => v[(⟨1, by decide⟩ : Fin 3)]) (c.toOfFn.evalAt_eq j)
   rw [KernelLang.Lemmas.getElem_vec₃] at h
   simpa [KernelElem.toX] using h
 
 /-- The third output of `ofFnK₃`. -/
-@[simp] theorem getElem_ofFnK₃_thd (f : J → R × R × R) (c : OfFnKernel R (fun j => vec₃ (f j))) (j : J) :
+@[simp] theorem getElem_ofFnK₃_thd (f : J → R × R × R) (c : SplitKernel R 3 (fun j => vec₃ (f j))) (j : J) :
     (ofFnK₃ f c).2.2[j] = (f j).2.2 := by
   unfold ofFnK₃
   rw [getElem_splitOut]
-  have h := congrArg (fun v : SmallTensor R h(3) => v[(⟨2, by decide⟩ : Fin 3)]) (c.evalAt_eq j)
+  have h := congrArg (fun v : SmallTensor R h(3) => v[(⟨2, by decide⟩ : Fin 3)]) (c.toOfFn.evalAt_eq j)
   rw [KernelLang.Lemmas.getElem_vec₃] at h
   simpa [KernelElem.toX] using h
 
 /-- **`Tensor.ofFnK₃ f` is the triple of the `Tensor.ofFn`s of the components.** -/
-theorem ofFnK₃_eq (f : J → R × R × R) (c : OfFnKernel R (fun j => vec₃ (f j))) :
+theorem ofFnK₃_eq (f : J → R × R × R) (c : SplitKernel R 3 (fun j => vec₃ (f j))) :
     ofFnK₃ f c = (ofFn fun j => (f j).1, ofFn fun j => (f j).2.1, ofFn fun j => (f j).2.2) :=
   Prod.ext (ext fun j => by simp) (Prod.ext (ext fun j => by simp) (ext fun j => by simp))
 

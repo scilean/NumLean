@@ -65,10 +65,15 @@ of what is trusted shows as a change of that file.
   The count of the launches with bounds tests (`Cell.testedAdd`, the slot `8` of a cell, counted by the fast paths of
   `c/numlean_jit.c` and by `Prepared.noteTested`, read by `testedLaunches` in `BaseIO`) changes no launch: a fast path
   that meets the first such launch of a cell takes the general way, which counts it.
+  The count of the launches whose kernel object was made for the launch (`Cell.rebuiltAdd`, the slot `9`; `isLasting`, whether the
+  runtime will find the object by address; `Prepared.countRebuilt`, `Prepared.noteRebuilt`, read by `rebuiltLaunches`; `memoForgets`, whether
+  the memo would recognise the kernel; `askedSet`, `askedTake`, the address of the object that `kernelCompiled` counted last on the
+  thread, compared and never followed) changes no launch either: `Prepared.ofObject` and `kernelCompiled` take the prepared kernel of
+  the memo, counted or not.
 * **Read:** the docstrings of `Host.Jit.launchWith` (the assumption of a launch), `launchNewWith`, `launchOne` (one
   fresh output, the context on the stack), `launchOneIn` (one output that is the storage of an input; the words of small arrays as `prepare` takes them), `launchOn` (numbers and
   tensors as arguments, no tuple: the phase `2` of the entry, compared with the interpreter by `JitOperands.lean`; `keptPrepared`, `keep`: the prepared kernel of a constant kernel, kept for the process),
-  `kernelCompiled`, `ofKernelMemo` (`NumLean/Kernel/Host/Jit/Launch.lean`), of `Kernel.memo` (`NumLean/Kernel/Run/Memo.lean`), of
+  `kernelCompiled`, `ofKernelMemo`, `Prepared.ofObject`, `isLasting` (`NumLean/Kernel/Host/Jit/Launch.lean`), of `Kernel.memo` (`NumLean/Kernel/Run/Memo.lean`), of
   `registerDigest` (`NumLean/Kernel/Host/Jit/Register.lean`), of `resolve`, `loadChecked`, `keyLock`, `fileLock`,
   `dirPrivate`, `createPrivateDir`, `fileSync`, `compilerOutput`
   (`NumLean/Kernel/Host/Jit/System.lean`), of `hostCert64` (`NumLean/Scalar/Float64/Storage.lean`); the design: `docs/design/host-jit.md`. Logically

@@ -442,13 +442,14 @@ LEAN_EXPORT uint8_t numlean_jit_dir_private(b_lean_obj_arg path) {
 /* Cells: the code of a kernel, by precision                                                                    */
 /* ---------------------------------------------------------------------------------------------------------- */
 
-#define JIT_CELL_SLOTS 9
+#define JIT_CELL_SLOTS 10
 #define CELL_TESTED 8
+#define CELL_REBUILT 9
 
 typedef struct {
   /* the entries (0, 1), the mark of a resolution that found no entry (2, 3), by precision; the facts of the kernel
      that a launch reads (4 to 7, `Host.Jit.Prepared.setFacts`); the number of launches that ran with bounds tests
-     (8, `Host.Jit.testedLaunches`) */
+     (8, `Host.Jit.testedLaunches`); the number of launches of a kernel object made for them (9, `Host.Jit.rebuiltLaunches`) */
   _Atomic size_t slot[JIT_CELL_SLOTS];
 } jit_cell;
 
@@ -456,6 +457,36 @@ typedef struct {
 LEAN_EXPORT size_t numlean_jit_cell_tested_add(b_lean_obj_arg c) {
   jit_cell* p = (jit_cell*)lean_get_external_data(c);
   return atomic_fetch_add_explicit(&p->slot[CELL_TESTED], 1, memory_order_relaxed);
+}
+
+/* `Host.Jit.Cell.rebuiltAdd (c : @& Cell) : BaseIO USize`: count a launch whose kernel object is not lasting; the count
+   before. */
+LEAN_EXPORT size_t numlean_jit_cell_rebuilt_add(b_lean_obj_arg c) {
+  jit_cell* p = (jit_cell*)lean_get_external_data(c);
+  return atomic_fetch_add_explicit(&p->slot[CELL_REBUILT], 1, memory_order_relaxed);
+}
+
+/* An object that outlives the call: a constant, or one that is shared between threads (as every value of the memo is). The
+   memo finds it by its address; another object is found by comparing its whole graph. */
+static inline int lasting_object(lean_object* o) { return lean_is_scalar(o) || lean_is_persistent(o) || lean_is_mt(o); }
+
+/* `Host.Jit.isLasting (k : @& Kernel) : Bool`. */
+LEAN_EXPORT uint8_t numlean_jit_is_lasting(b_lean_obj_arg k) { return lasting_object(k); }
+
+/* The object of the last question for code that was counted on this thread (`Host.Jit.askedSet`); an address, never followed. */
+static _Thread_local lean_object* g_asked;
+
+/* `Host.Jit.askedSet (k : @& Kernel) : BaseIO Unit`: not for a lasting object, whose launch counts nothing. */
+LEAN_EXPORT lean_obj_res numlean_jit_asked_set(b_lean_obj_arg k) {
+  g_asked = lasting_object(k) ? NULL : k;
+  return lean_box(0);
+}
+
+/* `Host.Jit.askedTake (k : @& Kernel) : BaseIO Bool`: whether the last question was for `k`; it is forgotten. */
+LEAN_EXPORT uint8_t numlean_jit_asked_take(b_lean_obj_arg k) {
+  int same = g_asked == k;
+  g_asked = NULL;
+  return same;
 }
 
 /* A launch with bounds tests on a fast path (verdict `1`): counted when the kernel has been counted before; `0`, and not
@@ -1088,7 +1119,7 @@ LEAN_EXPORT lean_obj_res numlean_jit_memo(b_lean_obj_arg key, uint64_t tag, lean
     pthread_mutex_unlock(&g_jmemo_mutex);
     // an object that outlives the call (a constant, or one that is shared between threads) is worth an entry by
     // its address; an object made for this call is not
-    int lasting = lean_is_persistent(key) || lean_is_mt(key);
+    int lasting = lasting_object(key);
     uint64_t h = 0;
     long budget = MEMO_BUDGET;
     int structural = deep_hash(key, &h, &budget, 0);
@@ -1124,5 +1155,16 @@ LEAN_EXPORT lean_obj_res numlean_jit_memo(b_lean_obj_arg key, uint64_t tag, lean
     if (structural) memo_put(&g_jsmemo, key, tag, h, v);
     if (lasting || !structural) memo_put_addr(key, tag, v);
     return v;
+}
+
+// `memoForgets (k : @& Kernel) : BaseIO Bool`: another object of the structure of `k` may not be found: the graph cannot be
+// compared, or the table of structures has dropped entries.
+LEAN_EXPORT uint8_t numlean_jit_memo_forgets(b_lean_obj_arg k) {
+    pthread_mutex_lock(&g_jmemo_mutex);
+    int full = g_jsmemo.puts > MEMO_CAP;
+    pthread_mutex_unlock(&g_jmemo_mutex);
+    uint64_t h;
+    long budget = MEMO_BUDGET;
+    return full || !deep_hash(k, &h, &budget, 0);
 }
 

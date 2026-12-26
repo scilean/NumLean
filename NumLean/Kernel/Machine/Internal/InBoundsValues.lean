@@ -119,6 +119,16 @@ theorem Lemmas.mem_of_mem_capBy {α : Type} {f : α → Bool} {l : List α} {x :
 theorem Lemmas.mem_of_mem_cap {l : List SPoly} {p : SPoly} (h : p ∈ cap l) : p ∈ l :=
   Lemmas.mem_of_mem_uniq (Lemmas.mem_of_mem_capBy h)
 
+/-- A polynomial of `uppersOfMin a b` is one of `a` or of `b`. -/
+theorem Lemmas.mem_of_mem_uppersOfMin {a b : List SPoly} {p : SPoly} (h : p ∈ uppersOfMin a b) : p ∈ a ∨ p ∈ b := by
+  have := Lemmas.mem_of_mem_cap h
+  simp only [List.mem_append] at this
+  rcases this with ((h | h) | h) | h
+  · exact Or.inl (List.mem_of_mem_take h)
+  · exact Or.inr (List.mem_filter.mp (List.mem_of_mem_take h)).1
+  · exact Or.inl (List.mem_of_mem_drop h)
+  · exact Or.inr h
+
 /-- A polynomial of `maxima l` is one of `l`. -/
 theorem Lemmas.mem_of_mem_maxima {l : List SPoly} {p : SPoly} (h : p ∈ maxima l) : p ∈ l := by
   have key : ∀ (l kept : List SPoly),
@@ -150,6 +160,27 @@ theorem Lemmas.mem_pairs {f : SPoly → SPoly → SPoly} {a b : List SPoly} {p :
   simp only [List.mem_flatMap, List.mem_map] at this
   obtain ⟨x, hx, y, hy, rfl⟩ := this
   exact ⟨x, hx, y, hy, rfl⟩
+
+/-- A polynomial of `upperSums clamps a b` is the sum of one of `a` and one of `b`. -/
+theorem Lemmas.mem_upperSums {clamps : Bool} {a b : List SPoly} {p : SPoly} (h : p ∈ upperSums clamps a b) :
+    ∃ x ∈ a, ∃ y ∈ b, p = x.add y := by
+  have sums {p : SPoly} (h : p ∈ a.flatMap fun x => b.map fun y => x.add y) : ∃ x ∈ a, ∃ y ∈ b, p = x.add y := by
+    simp only [List.mem_flatMap, List.mem_map] at h
+    obtain ⟨x, hx, y, hy, rfl⟩ := h
+    exact ⟨x, hx, y, hy, rfl⟩
+  have last {l : List SPoly} {x : SPoly} (h : x ∈ (l.filter (·.launch)).getLast?.toList) : x ∈ l :=
+    (List.mem_filter.mp (List.mem_of_getLast? (Option.mem_toList.mp h))).1
+  simp only [upperSums] at h
+  split at h
+  · rcases List.mem_append.mp (Lemmas.mem_of_mem_cap h) with h | h
+    · rcases List.mem_append.mp h with h | h
+      · exact sums (List.mem_filter.mp (List.mem_of_mem_take h)).1
+      · rw [← List.map_uncurry_zip_eq_zipWith] at h
+        obtain ⟨⟨x, y⟩, hxy, rfl⟩ := List.mem_map.mp h
+        have := List.of_mem_zip hxy
+        exact ⟨x, last this.1, y, last this.2, rfl⟩
+    · exact sums h
+  · exact sums (Lemmas.mem_of_mem_cap h)
 
 /-! ### Conditions and the state -/
 
@@ -772,7 +803,7 @@ theorem Lemmas.ibinCore_sound (hν : Coh ν) (op : IBin) {a b : SV} {s : St} {x 
       rw [Lemmas.SPoly.eval_add]
       exact Int.add_le_add (hx.1 p hp) (hy.1 q hq)
     · intro h hh
-      obtain ⟨p, hp, q, hq, rfl⟩ := Lemmas.mem_pairs hh
+      obtain ⟨p, hp, q, hq, rfl⟩ := Lemmas.mem_upperSums hh
       rw [Lemmas.SPoly.eval_add]
       exact Int.add_le_add (hx.2.1 p hp) (hy.2.1 q hq)
   case sub =>
@@ -967,7 +998,21 @@ theorem Lemmas.ibinCore_sound (hν : Coh ν) (op : IBin) {a b : SV} {s : St} {x 
     · have hyc := Lemmas.eq_of_lit? ν hb hy
       subst hyc
       by_cases hc0 : 0 < y
-      · simp only [ibinCore, hb, hc0, ↓reduceIte] at hg ⊢
+      · by_cases hm : (a.lo.any (·.nonneg) || mayHold a.lo) = true
+        case neg =>
+          simp only [ibinCore, hb, hc0, hm, ↓reduceIte, Bool.false_eq_true] at hg ⊢
+          refine ⟨hg, fun v hv => ?_⟩
+          injection hv with hv
+          subst hv
+          have h1 := Int.tmod_lt_of_pos x hc0
+          have h2 := Int.lt_tmod_of_pos x hc0
+          refine Lemmas.holds_mk ν ?_ ?_ <;> intro l hl <;> simp only [List.mem_singleton] at hl <;> subst hl <;>
+            rw [Lemmas.SPoly.eval_const]
+          · show 1 - y ≤ x.tmod y
+            omega
+          · show x.tmod y ≤ y - 1
+            omega
+        simp only [ibinCore, hb, hc0, hm, ↓reduceIte] at hg ⊢
         have x0 := Lemmas.nonneg_of_need ν pos epos hg hx
         refine ⟨Lemmas.good_of_need ν pos epos hg, fun v hv => ?_⟩
         injection hv with hv
@@ -1009,7 +1054,7 @@ theorem Lemmas.ibinCore_sound (hν : Coh ν) (op : IBin) {a b : SV} {s : St} {x 
         refine Lemmas.holds_mk ν hlo fun h hh => ?_
         have hmx : IBin.min.eval x y ≤ x := by simp only [IBin.eval]; split <;> omega
         have hmy : IBin.min.eval x y ≤ y := by simp only [IBin.eval]; split <;> omega
-        rcases List.mem_append.mp (Lemmas.mem_of_mem_cap hh) with hh | hh
+        rcases Lemmas.mem_of_mem_uppersOfMin hh with hh | hh
         · exact Int.le_trans hmx (hx.2.1 h hh)
         · exact Int.le_trans hmy (hy.2.1 h hh)
       · simp only [ibinCore, h1, h2, Bool.false_eq_true, ↓reduceIte] at hg ⊢
@@ -1047,7 +1092,7 @@ theorem Lemmas.ibinCore_sound (hν : Coh ν) (op : IBin) {a b : SV} {s : St} {x 
             (hz.elim (fun e => Or.inl (by rw [e]; exact hx.2.1)) (fun e => Or.inr (by rw [e]; exact hy.2.1))))
           have hmx : x ≤ IBin.max.eval x y := by simp only [IBin.eval]; split <;> omega
           have hmy : y ≤ IBin.max.eval x y := by simp only [IBin.eval]; split <;> omega
-          rcases List.mem_append.mp (Lemmas.mem_of_mem_cap hl) with hl | hl
+          rcases List.mem_append.mp (Lemmas.mem_of_mem_maxima (Lemmas.mem_of_mem_cap hl)) with hl | hl
           · exact Int.le_trans (hx.1 l hl) hmx
           · exact Int.le_trans (hy.1 l hl) hmy
       · simp only [ibinCore, h1, h2, Bool.false_eq_true, ↓reduceIte] at hg ⊢
@@ -1101,7 +1146,9 @@ theorem Lemmas.ibinCore_good_before (op : IBin) {a b : SV} {s : St} (hg : (ibinC
             (Lemmas.good_of_need ν pos epos (Lemmas.good_of_need ν pos epos hg))
     · by_cases hc0 : 0 < c
       · simp only [ibinCore, hb, hc0, ↓reduceIte] at hg
-        exact Lemmas.good_of_need ν pos epos hg
+        split at hg
+        · exact Lemmas.good_of_need ν pos epos hg
+        · exact hg
       · by_cases hc1 : c = 0
         · simp only [ibinCore, hb, hc1, ↓reduceIte] at hg
           exact hg
