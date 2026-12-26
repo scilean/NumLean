@@ -81,7 +81,9 @@ decides. `gemmCols` and `gemvRows` are read by the complex tables only (`Host.Ch
 (`js.numel`) a matrix product and the rows (`rows.numel`) a matrix-vector product need for the compiled kernel,
 besides their work. `realScal` and `realAxpy` are read by the table `c64` only: the number of complex elements
 from which the real action on `Complex64` tensors (`Complex64.realScal`, `realAxpy`) runs its compiled kernel
-(`Host/Complex/RealAction.lean`; equal to NumLean's loop, so speed only). `gemmPack` is read by the tables `f32` and `f64` only: the work (`i * j * k`) from which
+(`Host/Complex/RealAction.lean`; equal to NumLean's loop, so speed only). `gemvByCols` is read by the tables `f32` and `f64` only: the work
+(`rows * cols`) from which `gemv` and `gemvNew` run the compiled kernel for a matrix stored by columns with at least `32` rows (`Ops.colOK`),
+whatever their own entries. `gemmPack` is read by the tables `f32` and `f64` only: the work (`i * j * k`) from which
 the tiles of the matrix product read `B` from packed panels (`Ops.GemmTune.packFrom`, `Gemm.tiledCP`; the same
 bits, so speed only). `gemmRowBlock` is read by the tables `f32` and `f64` only, and its floor is not a work:
 the rows of tiles that the packed product multiplies by every panel of `B` before the next block of rows
@@ -98,7 +100,7 @@ product of the serial regime may run on several threads too. -/
 inductive Op where
   | sum | axpy | axpySelf | scal | dot | mul | gemv | ger | gemm | gemvNew | gemmNew | scatterAdd | copySlice
   | gemmCols | gemvRows | realScal | realAxpy | gemmPack | gemmRowBlock
-  | gemmPackPar | gemmRowBlockPar
+  | gemmPackPar | gemmRowBlockPar | gemvByCols
   deriving Repr, DecidableEq, Inhabited
 
 /-- The position of a method in a table. -/
@@ -106,16 +108,16 @@ inductive Op where
   | .sum => 0 | .axpy => 1 | .axpySelf => 2 | .scal => 3 | .dot => 4 | .mul => 5 | .gemv => 6 | .ger => 7
   | .gemm => 8 | .gemvNew => 9 | .gemmNew => 10 | .scatterAdd => 11 | .copySlice => 12 | .gemmCols => 13
   | .gemvRows => 14 | .realScal => 15 | .realAxpy => 16 | .gemmPack => 17
-  | .gemmRowBlock => 18 | .gemmPackPar => 19 | .gemmRowBlockPar => 20
+  | .gemmRowBlock => 18 | .gemmPackPar => 19 | .gemmRowBlockPar => 20 | .gemvByCols => 21
 
 /-- The number of methods. -/
-def Op.count : Nat := 21
+def Op.count : Nat := 22
 
 /-- Every method, in the order of `Op.idx`. -/
 def Op.all : List Op :=
   [.sum, .axpy, .axpySelf, .scal, .dot, .mul, .gemv, .ger, .gemm, .gemvNew, .gemmNew, .scatterAdd, .copySlice,
     .gemmCols, .gemvRows, .realScal, .realAxpy, .gemmPack, .gemmRowBlock, .gemmPackPar,
-    .gemmRowBlockPar]
+    .gemmRowBlockPar, .gemvByCols]
 
 /-- The name of a method in a tuning file: the name of the method of `TensorRingOps` (or `TensorScatterAddOps`)
 without `tensor`; `copySlice` for the method of `TensorType`; `realScal`, `realAxpy` for the real action. -/
@@ -125,7 +127,7 @@ def Op.name : Op → String
   | .scatterAdd => "scatterAdd" | .copySlice => "copySlice" | .gemmCols => "gemmCols" | .gemvRows => "gemvRows"
   | .realScal => "realScal" | .realAxpy => "realAxpy"
   | .gemmPack => "gemmPack" | .gemmRowBlock => "gemmRowBlock" | .gemmPackPar => "gemmPackPar"
-  | .gemmRowBlockPar => "gemmRowBlockPar"
+  | .gemmRowBlockPar => "gemmRowBlockPar" | .gemvByCols => "gemvByCols"
 
 /-- The method of a name. -/
 def Op.ofName? (s : String) : Option Op := Op.all.find? (·.name == s)
@@ -136,13 +138,14 @@ on the method (`Host.Choice.ofTable`, `Host/Auto.lean`):
 | method | `fast` | `strided` | `many` | `other` |
 |---|---|---|---|---|
 | `sum`, `dot`, `axpy`, `axpySelf`, `scal`, `mul` | one axis, every operand consecutive memory | one axis, an operand through strides | several axes, every operand consecutive memory | several axes, an operand not consecutive |
-| `gemv`, `gemvNew` | a matrix (one axis of rows, one of columns), the matrix and the vector consecutive | a matrix, otherwise | rows or columns of several axes, the matrix consecutive | rows or columns of several axes, otherwise |
+| `gemv`, `gemvNew` | a matrix (one axis of rows, one of columns), the matrix and the vector consecutive | a matrix, otherwise (stored by columns: `gemvByCols`) | rows or columns of several axes, the matrix consecutive | rows or columns of several axes, otherwise |
 | `ger` | a matrix | – | – | rows or columns of several axes |
 | `gemm`, `gemmNew` | every operand row-major from position `0` | otherwise | – | – |
-| `scatterAdd`, `copySlice`, `realScal`, `realAxpy` | every call (only the floor is read) | – | – | – |
+| `scatterAdd`, `copySlice`, `realScal`, `realAxpy`, `gemvByCols` | every call (only the floor is read) | – | – | – |
 | complex tables (`c32`, `c64`): every method, `gemmCols`, `gemvRows` | every call (only the floor is read) | – | – | – |
 
-"Consecutive memory" is `Layout.isRowMajor`: row-major strides from any offset. -/
+"Consecutive memory" is `Layout.isRowMajor`: row-major strides from any offset. A matrix-vector product of the class `fast` whose rows have
+as many entries as the floor of `dot` runs the compiled kernel below its own floor too (`Host.matSmall`). -/
 inductive Cls where
   | fast | strided | many | other
   deriving Repr, DecidableEq, Inhabited
@@ -382,6 +385,7 @@ def Table.ofThresholds (one strided many : Op → Nat) : Table :=
     | .gemmRowBlock => [.from (one .gemmRowBlock), #[], #[], #[]]
     | .gemmPackPar => [.from (one .gemmPackPar), #[], #[], #[]]
     | .gemmRowBlockPar => [.from (one .gemmRowBlockPar), #[], #[], #[]]
+    | .gemvByCols => [.from (one .gemvByCols), #[], #[], #[]]
     | .gemmCols | .gemvRows | .realScal | .realAxpy => [#[], #[], #[], #[]]
   Table.ofEntries (Op.all.toArray.flatMap fun op => (per op).toArray)
 
@@ -394,6 +398,7 @@ def thresholdsOne : Op → Nat
   | .ger => 256 | .gemm => 6000 | .gemvNew => 5000 | .gemmNew => 1000 | .scatterAdd => 256 | .copySlice => 512
   | .gemmPack => 4194304 | .gemmRowBlock => 32
   | .gemmPackPar => 100 | .gemmRowBlockPar => 64
+  | .gemvByCols => 256
   | _ => 0
 
 /-- **The thresholds of the real scalars for the updates through a strided layout of one axis** (`tensorAxpy`,

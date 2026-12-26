@@ -1503,7 +1503,7 @@ over its strides:
 | `axpySelf` | 128 | 55 to 61 | as `axpy` | as `axpy` |
 | `scal` | 160 | 65 | as `axpy` | strided, one axis: from 384; else as `axpy` |
 | `mul` | 256 | 86 to 100 | consecutive memory, one axis | several axes of consecutive memory: from 2 000; else generic |
-| `gemv` | 10 000 (`rows * cols`) | 4 000 to 4 700 | a matrix and a vector of consecutive memory | other matrices: from 150 000; not a matrix: generic unless consecutive memory |
+| `gemv` | 10 000 (`rows * cols`) | 4 000 to 4 700 | a matrix and a vector of consecutive memory | other matrices: from 150 000; a matrix stored by columns with at least 32 rows: from 256 (`gemvByCols`), and rows of at least 384 consecutive entries (the floor of `dot`): always (section "A matrix of few long rows"); not a matrix: generic unless consecutive memory |
 | `gemvNew` | 5 000 | 1 800 to 2 300 | as `gemv` | as `gemv` |
 | `ger` | 256 | 82 to 94 | a matrix through any layout | not a matrix: generic |
 | `gemm` | 6 000 (`i * j * k`, of one matrix of a batch) | 2 600 to 2 800 | operands row-major from position 0, with a batch or not | other layouts: from 16 000 (break-even 8 000 to 10 000, strided and column-major) |
@@ -1998,10 +1998,40 @@ times slower.
 
 **`gemv`** (findings, nothing changed): at `n ≤ 64` every layout runs the generic loop, because the threshold is
 `10 000` entries (`rows * cols`; break-even 4 000 to 4 700 contiguous): the compiled launch costs a fixed 0.25 to
-0.7 us, the work of `64 x 64` is about 1 us. `gemvCol 32` (a matrix stored by columns) keeps the 16 lanes per row
-of `gemvMatChunk` so that it has the same bits (the meaning of `Ops.gemv` is that order): `16 x 32` accumulators,
-more than the vector registers hold, so they live in the L1 (inferred from the kernel, not profiled). A smaller
-block of rows (8: `16 x 8` accumulators, 16 vector registers at f64) is the cheap experiment; not run.
+0.7 us, the work of `64 x 64` is about 1 us. A matrix stored by columns with at least `32` rows has the entry `gemvByCols` of the table:
+the next section.
+
+## A matrix of few long rows, stored by rows: `y + Vᵀ c`
+
+`hostBlockUpdateBench`: `V` has `k` rows of length `n`; `y + Vᵀ c` is the product with a matrix stored by columns, which
+`gemvColAdd 32` sums column after column, `32` entries of `y` per group, in one launch in place (`Ops.gemvAddCols`). The unit is one
+`tensorAxpy` per row; `V w` is the row-major product, `dot` one `tensorDot` per row. Median over 7 to 31 rounds of the ratio within a round, one thread on
+one performance core, **indicative** (2026-12-26, load 7 to 14 of 20 cores; `1e5`: a prototype of the same kernel, load 21):
+
+| n | k | `y + Vᵀ c`, f64 / f32 | `V w`, f64 / f32 | `dot`, f64 / f32 |
+|---|---|---|---|---|
+| 1e3 | 1 | 3.13 / 3.91 | 4.39 / 5.78 | 1.17 / 1.16 |
+| 1e3 | 4 | 1.09 / 1.08 | 1.49 / 1.75 | 1.07 / 1.16 |
+| 1e3 | 10 | 0.69 / 0.67 | 0.91 / 0.98 | 1.05 / 1.09 |
+| 1e3 | 20 | 0.51 / 0.45 | 0.65 / 0.63 | 0.93 / 0.97 |
+| 1e3 | 100 | 0.44 / 0.35 | 0.53 / 0.46 | 0.93 / 0.97 |
+| 1e4 | 1 | 1.34 / 2.22 | 1.18 / 1.67 | 0.88 / 1.11 |
+| 1e4 | 4 | 0.74 / 0.80 | 0.89 / 1.02 | 0.90 / 0.99 |
+| 1e4 | 10 | 0.63 / 0.60 | 0.82 / 0.86 | 0.87 / 0.98 |
+| 1e4 | 20 | 0.71 / 0.56 | 0.80 / 0.82 | 0.89 / 0.99 |
+| 1e4 | 100 | 1.00 / 0.88 | 0.83 / 0.81 | 0.91 / 1.00 |
+| 1e5 | 1 | 0.99 / 1.34 | 0.88 / 1.16 | 0.91 / 0.87 |
+| 1e5 | 4 | 0.59 / 0.74 | 0.83 / 0.85 | 0.90 / 0.83 |
+| 1e5 | 10 | 0.53 / 0.70 | 0.89 / 0.89 | 0.91 / 0.88 |
+| 1e5 | 100 | 0.57 / 0.82 | 0.79 / 0.92 | 0.86 / 0.98 |
+
+One row is slower than one `axpy`: the launch of a product has more numbers and layouts to make than that of an update of a vector (about
+1 µs more at `n = 1e3`; in a sampling profile over all these sizes 40 % of the update is outside the kernel, most of it allocations). A caller with one row
+runs `tensorAxpy`; at `n = 1e3` the two meet at four rows.
+
+Two floors of the dispatch belong to these shapes, whose crossover is not that of a square matrix: `gemvByCols` (`256` entries; the generic loop and
+the launch meet at `128 x 1` and at about `64 x 6`), and the floor of `dot` as the length of a row from which `V w` runs the compiled kernel
+(at `1e3 x 4` the generic loop took 2.3 to 3.4 times one `axpy` per row).
 
 ## The integers of the tiles of the matrix product (moved from `Kernel/Host/Ops/Gemm.lean`, 2026-12-01)
 

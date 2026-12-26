@@ -10,16 +10,15 @@ public import Benchmarks.Kernel.Host.Common
 /-!
 # Timings of `y + Vᵀ c` and `V w` for a matrix of few long rows
 
-Not a test: `lake exe hostBlockUpdateBench [ROUNDS [parts] [large]]` builds and runs it (`.lake/build/bin/hostBlockUpdateBench`), at the
+Not a test: `lake exe hostBlockUpdateBench [ROUNDS [parts] [small] [large]]` builds and runs it (`.lake/build/bin/hostBlockUpdateBench`), at the
 threads of the process (`NUMLEAN_THREADS`). `V` has `k` rows of length `n`, stored by rows. For every `n`, `k` and scalar:
 
 * `axpys`: `y := y + cᵢ vᵢ`, one `tensorAxpy` per row, the unit of the ratios;
 * `update`: `tensorGemv` with `beta = 1` on the transposed layout, what `y + Vᵀ c` runs;
 * `inners`: `tensorGemvNew`, what `V w` runs, and `dots`: one `tensorDot` per row;
-* with `parts`: `chunks`, the update by `Ops.gemvByChunks` whatever the size, and the two passes of an update through a fresh
-  product: `cols`, `gemvNewCols` into a vector that is there, and `sum`, `scatterOpt` into `y`.
+* with `parts`: `loop`, the update by the generic loop, and `chunks`, the one by `Ops.gemvByChunks`, both whatever the size.
 
-The lengths are 1e3 and 1e4, with `large` 1e5 and 1e6.
+The lengths are 1e3 and 1e4, with `large` 1e5 and 1e6, with `small` 32 to 320 (where the generic loop and the launch meet).
 
 The variants run one after the other in every round. A cell is the least time over the rounds and the median over the rounds of
 its ratio to `axpys` of the same round.
@@ -90,10 +89,11 @@ variable {R Rs : Type} [ROps R] [HasDefaultFlatRepr R Rs] [ArrayType Rs R] {Rt :
     Variant.ofStep "dots" (← IO.mkRef 0) (dots V w) 0]
   if !parts then return base
   return base ++ [
+    Variant.ofStep "loop" (← IO.mkRef w)
+      (fun y => instTensorRingOpsOfArrayType.tensorGemv false (1 : R) (some 1) V (transposed n k) c (line k) y (line n)
+        (Layout.Lemmas.injective_id _)) nil,
     Variant.ofStep "chunks" (← IO.mkRef w)
-      (fun y => Ops.gemvByChunks (1 : R) (some 1) V (transposed n k) c (line k) y (line n) (Layout.Lemmas.injective_id _)) nil,
-    Variant.ofStep "cols" (← IO.mkRef w) (fun y => Ops.gemvNewCols (1 : R) V (transposed n k) c (line k) y) nil,
-    Variant.ofStep "sum" (← IO.mkRef w) (fun y => Ops.scatterOpt (shape := h(n)) (some 1) w y (line n) (Layout.Lemmas.injective_id _)) nil]
+      (fun y => Ops.gemvByChunks (1 : R) (some 1) V (transposed n k) c (line k) y (line n) (Layout.Lemmas.injective_id _)) nil]
 
 end
 
@@ -121,7 +121,7 @@ def main (args : List String) : IO Unit := do
   let parts := args.contains "parts"
   let load ← try IO.FS.readFile "/proc/loadavg" catch _ => pure "?"
   IO.println s!"threads {← Host.Par.threads}, load {load.trimAscii}"
-  let ns := if args.contains "large" then [100000, 1000000] else [1000, 10000]
+  let ns := if args.contains "large" then [100000, 1000000] else if args.contains "small" then [32, 64, 128, 320] else [1000, 10000]
   for n in ns do
     for k in [1, 4, 10, 20, 100] do
       if n * k ≤ 20000000 then
