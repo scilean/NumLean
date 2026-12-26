@@ -19,7 +19,7 @@ public import Tests.Kernel.Host.Util
     rows from `1` by `2`, the columns from `2` by `3`) stored row-major and column-major;
   * `x` row-major, contiguous from an offset, and strided; `y` row-major and strided;
 * the launches of `gemvMatChunk4`, of `gemvMatSet4` (which stores `alpha * row` through the layout of `y`, into `y`), and for a
-  matrix stored by columns with at least `32` rows of `gemvCol32`: they run without bounds tests (`Host.verdict`);
+  matrix stored by columns with at least `32` rows of `gemvCol32` and `gemvColAdd32`: they run without bounds tests (`Host.verdict`);
 * shapes that are not a matrix (rows and columns of rank 2 and 3), with `x` row-major (not gathered) and column-major (gathered);
 * a matrix with enough work for several threads: the rows on the pool give the same bits.
 
@@ -57,6 +57,11 @@ def matOne (T : Tally) (X : PrecOps R) (H : KernelOps R)
         ((I : Int), ((K : Int), (Layout.offZ amap, (Layout.colStride amap, (Layout.offZ xmap, (Layout.leafStride xmap,
           (alpha, ())))))))
         (AnyBuf.ofTensor A, (AnyBuf.ofTensor x, ())) [(I + 32 - 1) / 32] I
+      if Layout.leafStride ymap == 1 then
+        unchecked X s!"gemvColAdd 32 {name}" gemvColAdd32
+          ((I : Int), ((K : Int), (Layout.offZ amap, (Layout.colStride amap, (Layout.offZ xmap, (Layout.leafStride xmap,
+            (Layout.offZ ymap, (alpha, (beta, ())))))))))
+          (AnyBuf.ofTensor y, (AnyBuf.ofTensor A, (AnyBuf.ofTensor x, ()))) [(I + 32 - 1) / 32] yn
     unchecked X s!"gemvMatChunk4 {name}" gemvMatChunk4 ((K : Int), Env.ints matInts 5)
       (AnyBuf.ofTensor A, (AnyBuf.ofTensor x, ())) [I] I
     unchecked X s!"gemvMatSet4 {name}" gemvMatSet4

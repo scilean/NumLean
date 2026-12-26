@@ -13,7 +13,7 @@ public import NumLean.Kernel.Lib.Reduce.ColLemmas
 `Gemv.colNew tr I K ao ac xo xs alpha A x`: `alpha A x` for an `I x K` matrix whose rows have the stride `1`
 (the entry `(i, k)` at `ao + i + k * ac`) and a vector through an offset and a stride, as the tensor of the `I`
 rows: **one launch** of `gemvCol tr` over `⌈I / tr⌉` blocks of rows. For `0 < tr ≤ I`; its entries are
-`Gemv.Lemmas.getElem_colNew` (`Lib/Reduce/ColRunLemmas.lean`): those of `gemvMatChunk`, bit for bit.
+`Gemv.Lemmas.getElem_colNew` (`Lib/Reduce/ColRunLemmas.lean`): `alpha` times the sum `Gemv.colRow` of the row.
 
 The proof the launch takes is `Gemv.Lemmas.col_independent` (`Lib/Reduce/ColLemmas.lean`). There are no theorems
 here.

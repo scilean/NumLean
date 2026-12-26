@@ -173,6 +173,22 @@ unsafe def runInPlace : IO Unit := do
   let rs := Ops.scalAll a s
   unless ptrAddrUnsafe rs.data == addrS do
     throw <| IO.userError "host backend test failed: scalAll of a tensor that nothing else holds made a copy"
+  -- `y := y + Vᵀ c`, for `V` of ten rows stored by rows
+  let V : Float64^[h(N, 10).numel] := vec _ (g p64 74)
+  let c : Float64^[10] := vec 10 (g p64 75)
+  let update (y : Float64^[N]) : Float64^[N] :=
+    TensorRingOps.tensorGemv false a (some 1) V (Layout.colMajor h(N, 10)) c (Layout.rowMajor h(10)) y row hrow
+  let wantV := update y0
+  let z : Float64^[N] := Tensor.ofFn fun i => y0[i] - 0
+  let addrZ := ptrAddrUnsafe z.data
+  let rz := update z
+  same p64 "gemv by columns in place, a tensor of its own" rz wantV
+  unless ptrAddrUnsafe rz.data == addrZ do
+    throw <| IO.userError "host backend test failed: the product with a matrix stored by columns made a copy of a tensor that nothing else holds"
+  let z' : Float64^[N] := Tensor.ofFn fun i => y0[i] * 1
+  let rz' := update z'
+  same p64 "gemv by columns in place, a held tensor" rz' wantV
+  same p64 "gemv by columns in place, the held tensor afterwards" z' y0
   IO.println "host backend: an update in place stores into a tensor that nothing else holds, and copies one that is held"
 
 /-- The operations at both precisions. -/

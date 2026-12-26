@@ -36,8 +36,10 @@ argument and does in several launches what the operation does in one, so that a 
   every model, for any tensor of zeros (bit for bit on floats);
 * `Ops.gemvNewByChunksRef alpha A amap x xmap zero`, `Ops.gemvByChunksRef`: **the forms `…Ref` of the products by
   chunks**:
-  the rows of `gemvRowsByChunks` for every shape; `getElem_gemvRowsByChunks`, `gemvRowsByChunks_real`,
+  the rows of `gemvRowsHost`; `getElem_gemvRowsByChunks`, `gemvRowsByChunks_real`,
   `gemvNewByChunksRef_eq_tensorGemvNew`, `gemvByChunksRef_eq_tensorGemv`;
+* `gemvRowsHost`: the rows of the host: one lane for a matrix stored by columns, else `gemvRowsByChunks`; `getElem_gemvNewCols`,
+  `gemvNewCols_eq`, `gemvAddCols_eq`: the launches by columns are these rows, scaled and put into `y`;
 * `getElem_gemvRowsMat`, `gemvRowsMat_eq`, `getElem_gemvNewMat`,
   `gemvNewMat_eq`, `getElem_run_untouched`, `gemvSetMat_eq`: the launches for a matrix are the rows by chunks;
   `gemvRowsByChunksMat_eq`, `gemvNewByChunks_eq`, `gemvByChunks_eq`: **`gemvNewByChunks` and `gemvByChunks` are
@@ -78,12 +80,18 @@ def gemvRef (lg : Nat) {an xn yn : Nat} (alpha : R) (beta : Option R) (A : R^[an
     (ymap : Layout rows h(yn)) (hy : ymap.Injective) (zero : R^[rows.numel]) : R^[yn] :=
   scatterOpt beta (gemvNewRef lg alpha A amap x xmap zero) y ymap hy
 
+/-- The rows of `A x` in the order of the host: one lane for a matrix stored by columns (`gemvRowsRef 0`), else `16` (`gemvRowsByChunks`). -/
+@[jit_unfold]
+def gemvRowsHost {an xn : Nat} (A : R^[an]) (amap : Layout (.prod rows cols) h(an)) (x : R^[xn])
+    (xmap : Layout cols h(xn)) (zero : R^[rows.numel]) : R^[rows.numel] :=
+  if byCols amap then gemvRowsRef 0 A amap x xmap zero else gemvRowsByChunks A amap x xmap zero
+
 /-- The fresh product `alpha * A x`, row-major over `rows`, in the order of the host: what NumLean's
 `tensorGemvNew` takes. -/
 @[jit_unfold]
 def gemvNewByChunksRef {an xn : Nat} (alpha : R) (A : R^[an]) (amap : Layout (.prod rows cols) h(an)) (x : R^[xn])
     (xmap : Layout cols h(xn)) (zero : R^[rows.numel]) : R^[rows.numel] :=
-  scalAll alpha (gemvRowsByChunks A amap x xmap zero)
+  scalAll alpha (gemvRowsHost A amap x xmap zero)
 
 /-- **`y := alpha A x + beta y` through layouts of any rank, in the order of the host**: what NumLean's
 `tensorGemv` takes. -/
@@ -398,6 +406,20 @@ theorem gemvRowsByChunks_real {Rs : Type} {Rt : {r : Rank} → Shape r → Type}
   exact AnyBuf.Lemmas.read_ofTensor A ⟨_, FinHTupleMap.Lemmas.eval_toScalar_lt amap _
     (ti.prod (IndexType.fromFin (I := FinHTuple cols) k)).isLt⟩
 
+/-- **Over `ℝ` the row of `gemvRowsHost` is the row of the product.** -/
+theorem gemvRowsHost_real {Rs : Type} {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps ℝ Rt]
+    [HasDefaultFlatRepr ℝ Rs] [ArrayType Rs ℝ] [KernelOps ℝ]
+    {an xn : Nat} (A : ℝ^[an]) (amap : Layout (.prod rows cols) h(an)) (x : ℝ^[xn]) (xmap : Layout cols h(xn))
+    (zero : ℝ^[rows.numel]) (ti : FinHTuple rows) :
+    (gemvRowsHost A amap x xmap zero)[IndexType.toFin ti]
+      = ∑ tk : FinHTuple cols,
+          A[amap (ti.prod tk).val]'(FinHTupleMap.Lemmas.eval_toScalar_lt amap _ (ti.prod tk).isLt) *
+            x[xmap tk.val]'(FinHTupleMap.Lemmas.eval_toScalar_lt xmap _ tk.isLt) := by
+  unfold gemvRowsHost
+  split
+  · exact gemvRowsRef_real 0 A amap x xmap zero ti
+  · exact gemvRowsByChunks_real A amap x xmap zero ti
+
 open Classical in
 /-- **Over `ℝ`, `gemvByChunksRef` is NumLean's `tensorGemv`**, for layouts of any rank, `beta` given or not. -/
 theorem gemvByChunksRef_eq_tensorGemv {Rs : Type} {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps ℝ Rt]
@@ -414,7 +436,7 @@ theorem gemvByChunksRef_eq_tensorGemv {Rs : Type} {Rt : {r : Rank} → Shape r �
     getElem_scatterOpt, TensorRingOps.getElem_tensorGemv]
   split
   · rename_i hi
-    rw [getElem_scalAll, gemvRowsByChunks_real]
+    rw [getElem_scalAll, gemvRowsHost_real]
     cases beta with
     | none => simp [scatterOptValue, starIf]
     | some β =>
@@ -434,7 +456,7 @@ theorem gemvNewByChunksRef_eq_tensorGemvNew {Rs : Type} {Rt : {r : Rank} → Sha
   obtain ⟨t, rfl⟩ : ∃ t : FinHTuple rows, g = IndexType.toFin t :=
     ⟨IndexType.fromFin g, (IndexType.toFin_fromFin g).symm⟩
   unfold gemvNewByChunksRef
-  rw [TensorRingOps.getElem_tensorGemvNew, getElem_scalAll, gemvRowsByChunks_real]
+  rw [TensorRingOps.getElem_tensorGemvNew, getElem_scalAll, gemvRowsHost_real]
   simp [starIf]
 
 end Chunks
@@ -467,21 +489,16 @@ theorem Internal.getElem_gemvRowsMat {I K an xn : Nat} (A : R^[an])
   rw [Reduce.Lemmas.outStores_gemvMatChunk]
   exact List.mem_flatMap.mpr ⟨i.val, List.mem_range.mpr i.isLt, List.mem_map.mpr ⟨0, by simp, rfl⟩⟩
 
-/-- **For a matrix, `gemvRowsMat` is `gemvRowsByChunks`**: the same tensor, in every model. A lane reads the entries
-that the lane of `gemvChunkN4` reads: the entry of `A` at the position of the layout, and the entry of `x` that
-the gather puts at the row-major position. -/
-theorem Internal.gemvRowsMat_eq {I K an xn : Nat} (A : R^[an])
-    (amap : Layout (.prod (.leaf I) (.leaf K)) h(an)) (x : R^[xn]) (xmap : Layout (.leaf K) h(xn)) (zero : R^[I]) :
-    gemvRowsMat A amap x xmap zero
-      = gemvRowsByChunks (rows := .leaf I) (cols := .leaf K) A amap x xmap zero := by
-  refine Tensor.Lemmas.ext fun i => ?_
-  rw [Internal.getElem_gemvRowsMat]
-  refine (Internal.getElem_gemvRowsByChunks (rows := .leaf I) (cols := .leaf K) A amap x xmap zero i).symm ▸ ?_
-  refine congrArg (fun lane => Reduce.tree 4 lane 4 0) (funext fun v => ?_)
-  have hL : (((2 ^ 4 : Nat)) : Int) = (2 : Int) ^ 4 := by norm_num
-  rw [← hL]
-  refine Reduce.Lemmas.matLane_eq_rowLane _ _ _ _ _ K (2 ^ 4) (by norm_num) _ _ _ _ _ _ v (fun e he => ?_)
-    (fun e he => ?_)
+/-- **The lane of a row of a matrix through a layout is the lane of the row-major reading**, for every number of lanes `L`. -/
+theorem Internal.matLane_eq_layout {I K an xn : Nat} (L : Nat) (hL : 0 < L) (A : R^[an])
+    (amap : Layout (.prod (.leaf I) (.leaf K)) h(an)) (x : R^[xn]) (xmap : Layout (.leaf K) h(xn)) (i : Fin I) (v : Nat) :
+    Reduce.matLane (AnyBuf.ofTensor A).view (AnyBuf.ofTensor x).view (K : Int) (L : Int)
+        (Layout.offZ amap) (Layout.rowStride amap) (Layout.colStride amap) (Layout.offZ xmap) (Layout.leafStride xmap)
+        (i.val : Int) (v : Int)
+      = Reduce.rowLane (AnyBuf.ofTensor A).view (AnyBuf.ofTensor (Layout.gather x xmap)).view
+          (Axes.posZ (Layout.ints1 amap) (Layout.dims1 amap).length 0 (2 * (Layout.dims1 amap).length))
+          (K : Int) (L : Int) (i.val : Int) (v : Int) := by
+  refine Reduce.Lemmas.matLane_eq_rowLane _ _ _ _ _ K L hL _ _ _ _ _ _ v (fun e he => ?_) (fun e he => ?_)
   · -- the entry of `A`
     let ti : FinHTuple (HTuple.leaf I) := ⟨.leaf i.val, i.isLt⟩
     let tk : FinHTuple (HTuple.leaf K) := ⟨.leaf e, he⟩
@@ -503,6 +520,21 @@ theorem Internal.gemvRowsMat_eq {I K an xn : Nat} (A : R^[an])
     rw [h0, ← Layout.Lemmas.pos_vec xmap e]
     exact AnyBuf.Lemmas.read_ofTensor x ⟨_, FinHTupleMap.Lemmas.eval_toScalar_lt xmap _ tk.isLt⟩
 
+/-- **For a matrix, `gemvRowsMat` is `gemvRowsByChunks`**: the same tensor, in every model. A lane reads the entries
+that the lane of `gemvChunkN4` reads: the entry of `A` at the position of the layout, and the entry of `x` that
+the gather puts at the row-major position. -/
+theorem Internal.gemvRowsMat_eq {I K an xn : Nat} (A : R^[an])
+    (amap : Layout (.prod (.leaf I) (.leaf K)) h(an)) (x : R^[xn]) (xmap : Layout (.leaf K) h(xn)) (zero : R^[I]) :
+    gemvRowsMat A amap x xmap zero
+      = gemvRowsByChunks (rows := .leaf I) (cols := .leaf K) A amap x xmap zero := by
+  refine Tensor.Lemmas.ext fun i => ?_
+  rw [Internal.getElem_gemvRowsMat]
+  refine (Internal.getElem_gemvRowsByChunks (rows := .leaf I) (cols := .leaf K) A amap x xmap zero i).symm ▸ ?_
+  refine congrArg (fun lane => Reduce.tree 4 lane 4 0) (funext fun v => ?_)
+  have hL : (((2 ^ 4 : Nat)) : Int) = (2 : Int) ^ 4 := by norm_num
+  rw [← hL]
+  exact Internal.matLane_eq_layout (2 ^ 4) (by norm_num) A amap x xmap i v
+
 /-- **The rows of `gemvNewMat`, in every model**: `alpha` times the halving tree over the `16` lanes of the row
 (`Reduce.matLane`). -/
 theorem Internal.getElem_gemvNewMat {I K an xn : Nat} (alpha : R) (A : R^[an])
@@ -518,11 +550,11 @@ theorem Internal.getElem_gemvNewMat {I K an xn : Nat} (alpha : R) (A : R^[an])
   exact List.mem_flatMap.mpr ⟨i.val, List.mem_range.mpr i.isLt,
     List.mem_map.mpr ⟨0, by simp, Prod.ext (by simp) rfl⟩⟩
 
-/-- **For a matrix, `gemvNewMat` is `gemvNewByChunksRef`**: the same tensor, in every model. -/
+/-- **For a matrix, `gemvNewMat` is the rows of `gemvRowsByChunks`, scaled by `alpha`**: the same tensor, in every model. -/
 theorem Internal.gemvNewMat_eq {I K an xn : Nat} (alpha : R) (A : R^[an])
     (amap : Layout (.prod (.leaf I) (.leaf K)) h(an)) (x : R^[xn]) (xmap : Layout (.leaf K) h(xn)) (zero : R^[I]) :
     gemvNewMat alpha A amap x xmap zero
-      = gemvNewByChunksRef (rows := .leaf I) (cols := .leaf K) alpha A amap x xmap zero := by
+      = scalAll alpha (gemvRowsByChunks (rows := .leaf I) (cols := .leaf K) A amap x xmap zero) := by
   refine Tensor.Lemmas.ext fun i => ?_
   rw [Internal.getElem_gemvNewMat]
   have h1 := Lemmas.getElem_scalAll alpha (gemvRowsByChunks (rows := .leaf I) (cols := .leaf K) A amap x xmap zero) i
@@ -541,13 +573,13 @@ theorem Internal.getElem_run_untouched (k : Kernel) (params : Env R k.sig.params
   exact KernelLang.Lemmas.initFn_fin init j
 
 /-- **For a matrix, `gemvSetMat` is the fresh product stored through the layout of `y`**: `Ops.scatterOpt none`
-of `gemvNewByChunksRef`, whatever tensor of zeros that one stores its rows into. The same tensor, in every model. -/
+of the rows of `gemvRowsByChunks` scaled by `alpha`, whatever tensor of zeros that one stores its rows into. The same tensor, in every model. -/
 theorem Internal.gemvSetMat_eq {I K an xn yn : Nat} (alpha : R) (A : R^[an])
     (amap : Layout (.prod (.leaf I) (.leaf K)) h(an)) (x : R^[xn]) (xmap : Layout (.leaf K) h(xn)) (y : R^[yn])
     (ymap : Layout (.leaf I) h(yn)) (hy : ymap.Injective) (zero : R^[I]) :
     gemvSetMat alpha A amap x xmap y ymap hy
       = scatterOpt (shape := .leaf I) none
-          (gemvNewByChunksRef (rows := .leaf I) (cols := .leaf K) alpha A amap x xmap zero) y ymap hy := by
+          (scalAll alpha (gemvRowsByChunks (rows := .leaf I) (cols := .leaf K) A amap x xmap zero)) y ymap hy := by
   refine Tensor.Lemmas.ext fun j => ?_
   -- the index of the row `i` of a vector, and its position in the layout of `y`
   have hfrom : ∀ i : Fin I, (IndexType.fromFin (I := FinHTuple (HTuple.leaf I)) i).val = HTuple.leaf i.val := by
@@ -568,7 +600,7 @@ theorem Internal.gemvSetMat_eq {I K an xn yn : Nat} (alpha : R) (A : R^[an])
       have := (hpos i).trans hi
       exact_mod_cast this
     rw [Lemmas.getElem_scatterOpt_dest (shape := .leaf I) none _ y ymap hy i j hd]
-    show _ = (gemvNewByChunksRef (rows := .leaf I) (cols := .leaf K) alpha A amap x xmap zero)[i]
+    show _ = (scalAll alpha (gemvRowsByChunks (rows := .leaf I) (cols := .leaf K) A amap x xmap zero))[i]
     have hP := Internal.getElem_gemvNewMat alpha A amap x xmap zero i
     rw [Internal.gemvNewMat_eq] at hP
     refine Eq.trans ?_ hP.symm
@@ -591,26 +623,109 @@ variable {rr rc : Rank} {rows : Shape rr} {cols : Shape rc}
 
 /-! ### The choices of the host: `x` gathered, a matrix by columns -/
 
-/-- **For a matrix stored by columns the product by columns is the one by rows**: the same tensor, in every model. -/
+/-- **The rows of `gemvNewCols`, in every model**: `alpha` times the fused sum of the row, column after column. -/
+theorem Internal.getElem_gemvNewCols {I K an xn : Nat} (alpha : R) (A : R^[an])
+    (amap : Layout (.prod (.leaf I) (.leaf K)) h(an)) (x : R^[xn]) (xmap : Layout (.leaf K) h(xn)) (zero : R^[I])
+    (hc : colOK amap = true) (i : Fin I) :
+    (gemvNewCols alpha A amap x xmap zero)[i]
+      = alpha * Gemv.colRow (AnyBuf.ofTensor A).view (AnyBuf.ofTensor x).view (K : Int) (Layout.offZ amap) (Layout.colStride amap)
+          (Layout.offZ xmap) (Layout.leafStride xmap) (i.val : Int) := by
+  simp only [colOK, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq] at hc
+  refine Kernel.Lemmas.getElem_run_of_store (gemvCol 32) _ (AnyBuf.ofTensor A, (AnyBuf.ofTensor x, ())) _ _ _ i.val _ i.isLt ?_
+  have h := Gemv.Lemmas.mem_colStores (tr := 32) (by decide) hc.2 0
+    (fun i => alpha * Gemv.colRow (AnyBuf.ofTensor A).view (AnyBuf.ofTensor x).view (K : Int) (Layout.offZ amap) (Layout.colStride amap)
+      (Layout.offZ xmap) (Layout.leafStride xmap) i) i.val i.isLt
+  rw [Int.zero_add] at h
+  exact (Gemv.Lemmas.outStores_col 32 I K _ _ _ _ alpha _ _ _).symm ▸ h
+
+/-- The sum of a row column after column is the one lane of `gemvRowsRef 0`. -/
+theorem Internal.colRow_eq {I K an xn : Nat} (A : R^[an]) (amap : Layout (.prod (.leaf I) (.leaf K)) h(an)) (x : R^[xn])
+    (xmap : Layout (.leaf K) h(xn)) (zero : R^[I]) (hc : colOK amap = true) (i : Fin I) :
+    Gemv.colRow (AnyBuf.ofTensor A).view (AnyBuf.ofTensor x).view (K : Int) (Layout.offZ amap) (Layout.colStride amap)
+        (Layout.offZ xmap) (Layout.leafStride xmap) (i.val : Int)
+      = (gemvRowsRef 0 (rows := .leaf I) (cols := .leaf K) A amap x xmap zero)[i] := by
+  simp only [colOK, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq] at hc
+  have h := Internal.matLane_eq_layout 1 (by decide) A amap x xmap i 0
+  rw [hc.1.1] at h
+  exact h.trans (Internal.getElem_gemvRowsRef 0 (rows := .leaf I) (cols := .leaf K) A amap x xmap zero i).symm
+
+/-- **For a matrix stored by columns, `gemvNewCols` is the scaled rows of the host.** -/
 theorem Internal.gemvNewCols_eq {I K an xn : Nat} (alpha : R) (A : R^[an])
     (amap : Layout (.prod (.leaf I) (.leaf K)) h(an)) (x : R^[xn]) (xmap : Layout (.leaf K) h(xn)) (zero : R^[I])
-    (hc : colOK amap = true) : gemvNewCols alpha A amap x xmap zero = gemvNewMat alpha A amap x xmap zero := by
-  simp only [colOK, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq] at hc
-  obtain ⟨⟨hr, -⟩, hI⟩ := hc
+    (hc : colOK amap = true) :
+    gemvNewCols alpha A amap x xmap zero = scalAll alpha (gemvRowsHost (rows := .leaf I) (cols := .leaf K) A amap x xmap zero) := by
   refine Tensor.Lemmas.ext fun i => ?_
-  rw [Internal.getElem_gemvNewMat, hr]
-  exact Kernel.Lemmas.getElem_run_of_store (gemvCol 32) _ (AnyBuf.ofTensor A, (AnyBuf.ofTensor x, ())) _ _ _
-    i.val _ i.isLt (Gemv.Lemmas.col_store_mem 32 I K (by decide) hI _ _ _ _ alpha _ _ i.val i.isLt)
+  rw [Internal.getElem_gemvNewCols alpha A amap x xmap zero hc i, Internal.colRow_eq A amap x xmap zero hc i]
+  have hr : gemvRowsHost (rows := .leaf I) (cols := .leaf K) A amap x xmap zero
+      = gemvRowsRef 0 (rows := .leaf I) (cols := .leaf K) A amap x xmap zero := ite_eq_left hc
+  rw [hr]
+  exact (Lemmas.getElem_scalAll alpha (gemvRowsRef 0 (rows := .leaf I) (cols := .leaf K) A amap x xmap zero) i).symm
 
-/-- By columns or by rows: the same tensor. -/
-theorem Internal.gemvNewMatOrCols_eq {I K an xn : Nat} (alpha : R) (A : R^[an])
-    (amap : Layout (.prod (.leaf I) (.leaf K)) h(an)) (x : R^[xn]) (xmap : Layout (.leaf K) h(xn)) (zero : R^[I]) :
-    gemvNewMatOrCols alpha A amap x xmap zero = gemvNewMat alpha A amap x xmap zero := by
-  unfold gemvNewMatOrCols
-  split
-  · rename_i hc
-    exact Internal.gemvNewCols_eq alpha A amap x xmap zero hc
-  · rfl
+/-- **An entry that no store of an update in place names keeps its contents.** -/
+theorem Internal.getElem_runInPlace_untouched (k : Kernel) (params : Env R k.sig.params) (ins : Ins R k.sig.bufs)
+    (gdims : List Nat) (j : Var k.sig.bufs .real) (h : k.Independent params (Ins.views k.sig.bufs ins) gdims (ins.get j).size)
+    (hs : k.InPlace params (Ins.views k.sig.bufs ins) gdims j.idx (ins.get j).size) (i : Fin (ins.get j).size)
+    (hno : ∀ w ∈ k.outStores params (Ins.views k.sig.bufs ins) gdims 0, w.1 ≠ (i.val : Int)) :
+    (k.runInPlace params ins gdims j h hs)[i] = (ins.get j).tensor[i] := by
+  rw [Kernel.Lemmas.getElem_runInPlace, Stores.Lemmas.run_of_not_dest _ _ _ _ hno]
+  exact KernelLang.Lemmas.initFn_fin _ i
+
+/-- **For a matrix stored by columns and consecutive entries of `y`, `gemvAddCols` is the fresh product put into `y`**, in every model. -/
+theorem Internal.gemvAddCols_eq {I K an xn yn : Nat} (alpha beta : R) (A : R^[an])
+    (amap : Layout (.prod (.leaf I) (.leaf K)) h(an)) (x : R^[xn]) (xmap : Layout (.leaf K) h(xn)) (y : R^[yn])
+    (ymap : Layout (.leaf I) h(yn)) (hy : ymap.Injective) (zero : R^[I]) (hc : colOK amap = true) (hs : Layout.leafStride ymap = 1) :
+    gemvAddCols alpha beta A amap x xmap y ymap
+      = scatterOpt (shape := .leaf I) (some beta) (gemvNewCols alpha A amap x xmap zero) y ymap hy := by
+  have hI : 32 ≤ I := by simp only [colOK, Bool.and_eq_true, decide_eq_true_eq] at hc; exact hc.2
+  refine Tensor.Lemmas.ext fun j => ?_
+  have hpos : ∀ i : Fin I,
+      (((ymap.eval (IndexType.fromFin (I := FinHTuple (HTuple.leaf I)) i).val).toScalar : Nat) : Int)
+        = Layout.offZ ymap + (i.val : Int) := by
+    intro i
+    have h1 : IndexType.fromFin (I := FinHTuple (HTuple.leaf I))
+        (IndexType.toFin (⟨.leaf i.val, i.isLt⟩ : FinHTuple (HTuple.leaf I))) = ⟨.leaf i.val, i.isLt⟩ :=
+      IndexType.fromFin_toFin _
+    have hfrom : (IndexType.fromFin (I := FinHTuple (HTuple.leaf I)) i).val = HTuple.leaf i.val := congrArg FinHTuple.val h1
+    rw [hfrom]
+    have h2 := Layout.Lemmas.pos_vec ymap i.val
+    rw [hs, Int.mul_one] at h2
+    exact h2
+  by_cases hj : ∃ i : Fin I, Layout.offZ ymap + (i.val : Int) = (j.val : Int)
+  · obtain ⟨i, hi⟩ := hj
+    have hd : (ymap.eval (IndexType.fromFin (I := FinHTuple (HTuple.leaf I)) i).val).toScalar = j.val := by
+      have := (hpos i).trans hi
+      exact_mod_cast this
+    rw [Lemmas.getElem_scatterOpt_dest (shape := .leaf I) (some beta) _ y ymap hy i j hd]
+    show _ = ROps.fma beta y[j] (gemvNewCols alpha A amap x xmap zero)[i]
+    rw [Internal.getElem_gemvNewCols alpha A amap x xmap zero hc i]
+    refine Kernel.Lemmas.getElem_runInPlace_of_store (gemvColAdd 32) _ (AnyBuf.ofTensor y, (AnyBuf.ofTensor A, (AnyBuf.ofTensor x, ())))
+      _ .here _ _ j.val _ j.isLt ?_
+    have h := Gemv.Lemmas.mem_colStores (tr := 32) (by decide) hI (Layout.offZ ymap)
+      (fun i => ROps.fma beta ((AnyBuf.ofTensor y).view.read (Layout.offZ ymap + i)) (alpha * Gemv.colRow (AnyBuf.ofTensor A).view
+        (AnyBuf.ofTensor x).view (K : Int) (Layout.offZ amap) (Layout.colStride amap) (Layout.offZ xmap) (Layout.leafStride xmap) i))
+      i.val i.isLt
+    rw [hi, AnyBuf.Lemmas.read_ofTensor y j] at h
+    exact (Gemv.Lemmas.outStores_colAdd 32 I K _ _ _ _ _ alpha beta _ _ _ _).symm ▸ h
+  · rw [Lemmas.getElem_scatterOpt_other (shape := .leaf I) (some beta) _ y ymap hy j fun i he => hj ⟨i, by
+      rw [← hpos i]; exact congrArg Nat.cast he⟩]
+    refine Internal.getElem_runInPlace_untouched (gemvColAdd 32) _ (AnyBuf.ofTensor y, (AnyBuf.ofTensor A, (AnyBuf.ofTensor x, ()))) _ .here _ _ j
+      fun w hw => ?_
+    have hw' : w ∈ (gemvColAdd 32).outStores _ ((AnyBuf.ofTensor y).view, ((AnyBuf.ofTensor A).view, ((AnyBuf.ofTensor x).view, ()))) _ 0 := hw
+    rw [Gemv.Lemmas.outStores_colAdd] at hw'
+    obtain ⟨g, -, hw'⟩ := List.mem_flatMap.mp hw'
+    obtain ⟨r, -, hw'⟩ := List.mem_flatMap.mp hw'
+    split at hw'
+    · rename_i hown
+      rw [List.mem_singleton.mp hw']
+      intro he
+      obtain ⟨h1, h2⟩ := Gemm.Internal.start_le I 32 g
+      have h0 : 0 ≤ Gemm.tileStart I 32 g + (r.val : Int) := le_trans (by positivity) hown
+      have hr := r.isLt
+      refine hj ⟨⟨(Gemm.tileStart I 32 g + (r.val : Int)).toNat, by omega⟩, ?_⟩
+      dsimp only at he ⊢
+      rw [Int.toNat_of_nonneg h0]
+      exact he
+    · cases hw'
 
 /-- **The launch of `gemvChunkN4` on a buffer that is read as the gathered vector is `gemvRowsByChunks`**: the
 lanes of a row read the entries below the number of columns only. -/
@@ -683,19 +798,56 @@ theorem Internal.gemvRowsByChunksMat_eq {an xn : Nat} (A : R^[an]) (amap : Layou
     · exact Internal.gemvRowsMat_eq A _ x _ _
   · exact Internal.gemvRowsByChunksBuf_eq A _ x _ _ _ fun e he => Internal.read_operandD x _ e he
 
+/-- The rows of the host for a matrix that is not stored by columns. -/
+theorem Internal.gemvRowsHost_of_not_colOK {I K an xn : Nat} (A : R^[an]) (amap : Layout (.prod (.leaf I) (.leaf K)) h(an))
+    (x : R^[xn]) (xmap : Layout (.leaf K) h(xn)) (zero : R^[I]) (hc : colOK amap = false) :
+    gemvRowsHost (rows := .leaf I) (cols := .leaf K) A amap x xmap zero
+      = gemvRowsByChunks (rows := .leaf I) (cols := .leaf K) A amap x xmap zero :=
+  ite_eq_right (by show ¬ colOK amap = true; rw [hc]; exact Bool.false_ne_true)
+
+/-- The rows of the host for a matrix that is not stored by columns, or a product over other shapes. -/
+theorem Internal.gemvRowsHost_of_not_byCols {an xn : Nat} (A : R^[an]) (amap : Layout (.prod rows cols) h(an)) (x : R^[xn])
+    (xmap : Layout cols h(xn)) (zero : R^[rows.numel]) (hc : byCols amap = false) :
+    gemvRowsHost A amap x xmap zero = gemvRowsByChunks A amap x xmap zero :=
+  ite_eq_right (by rw [hc]; exact Bool.false_ne_true)
+
+/-- A matrix for which `x` is gathered first is not stored by columns. -/
+theorem Internal.colOK_of_xGather {I K an xn : Nat} {amap : Layout (.prod (.leaf I) (.leaf K)) h(an)} {xmap : Layout (.leaf K) h(xn)}
+    (h : xGather amap xmap = true) : colOK amap = false := by
+  simp only [xGather, Bool.and_eq_true, beq_iff_eq] at h
+  simp [colOK, h.1]
+
 /-- The fresh product of a matrix, by rows or by columns, is `gemvNewByChunksRef`. -/
 theorem Internal.gemvNewMatOrCols_ref {I K an xn : Nat} (alpha : R) (A : R^[an])
     (amap : Layout (.prod (.leaf I) (.leaf K)) h(an)) (x : R^[xn]) (xmap : Layout (.leaf K) h(xn)) (zero : R^[I]) :
     gemvNewMatOrCols alpha A amap x xmap zero
-      = gemvNewByChunksRef (rows := .leaf I) (cols := .leaf K) alpha A amap x xmap zero :=
-  (Internal.gemvNewMatOrCols_eq alpha A amap x xmap zero).trans (Internal.gemvNewMat_eq alpha A amap x xmap zero)
+      = gemvNewByChunksRef (rows := .leaf I) (cols := .leaf K) alpha A amap x xmap zero := by
+  unfold gemvNewMatOrCols gemvNewByChunksRef
+  split
+  · rename_i hc
+    exact Internal.gemvNewCols_eq alpha A amap x xmap zero hc
+  · rename_i hc
+    rw [Internal.gemvRowsHost_of_not_colOK A amap x xmap zero (by simpa using hc)]
+    exact Internal.gemvNewMat_eq alpha A amap x xmap zero
 
-/-- `gemvNewByChunksRef` on the gathered vector is `gemvNewByChunksRef` on the vector. -/
+/-- `gemvNewByChunksRef` on the gathered vector is `gemvNewByChunksRef` on the vector, for a matrix that is not stored by columns. -/
 theorem Internal.gemvNewByChunksRef_gather {I K an xn : Nat} (alpha : R) (A : R^[an])
-    (amap : Layout (.prod (.leaf I) (.leaf K)) h(an)) (x : R^[xn]) (xmap : Layout (.leaf K) h(xn)) (zero : R^[I]) :
+    (amap : Layout (.prod (.leaf I) (.leaf K)) h(an)) (x : R^[xn]) (xmap : Layout (.leaf K) h(xn)) (zero : R^[I])
+    (hc : colOK amap = false) :
     gemvNewByChunksRef (rows := .leaf I) (cols := .leaf K) alpha A amap (Layout.gather x xmap) (Layout.rowMajor (.leaf K)) zero
-      = gemvNewByChunksRef (rows := .leaf I) (cols := .leaf K) alpha A amap x xmap zero :=
-  congrArg (scalAll alpha) (Internal.gemvRowsByChunks_gather A amap x xmap zero)
+      = gemvNewByChunksRef (rows := .leaf I) (cols := .leaf K) alpha A amap x xmap zero := by
+  unfold gemvNewByChunksRef
+  rw [Internal.gemvRowsHost_of_not_colOK _ _ _ _ _ hc, Internal.gemvRowsHost_of_not_colOK _ _ _ _ _ hc, Internal.gemvRowsByChunks_gather]
+
+/-- For a matrix that is not stored by columns the launch into `y` is `gemvByChunksRef` without `beta`. -/
+theorem Internal.gemvSetMat_ref {I K an xn yn : Nat} (alpha : R) (A : R^[an])
+    (amap : Layout (.prod (.leaf I) (.leaf K)) h(an)) (x : R^[xn]) (xmap : Layout (.leaf K) h(xn)) (y : R^[yn])
+    (ymap : Layout (.leaf I) h(yn)) (hy : ymap.Injective) (zero : R^[I]) (hc : colOK amap = false) :
+    gemvSetMat alpha A amap x xmap y ymap hy
+      = gemvByChunksRef (rows := .leaf I) (cols := .leaf K) alpha none A amap x xmap y ymap hy zero := by
+  unfold gemvByChunksRef gemvNewByChunksRef
+  rw [Internal.gemvRowsHost_of_not_colOK _ _ _ _ _ hc]
+  exact Internal.gemvSetMat_eq alpha A amap x xmap y ymap hy zero
 
 /-- **`gemvNewByChunks` is `gemvNewByChunksRef`** with the tensor of zeros it makes: the same fresh product
 `alpha * A x`, in every model. -/
@@ -705,9 +857,17 @@ theorem Internal.gemvNewByChunks_eq {an xn : Nat} (alpha : R) (A : R^[an]) (amap
   unfold gemvNewByChunks
   split
   · split
-    · exact (Internal.gemvNewMatOrCols_ref alpha A _ _ _ _).trans (Internal.gemvNewByChunksRef_gather alpha A _ x _ _)
+    · rename_i hx
+      exact (Internal.gemvNewMatOrCols_ref alpha A _ _ _ _).trans
+        (Internal.gemvNewByChunksRef_gather alpha A _ x _ _ (Internal.colOK_of_xGather hx))
     · exact Internal.gemvNewMatOrCols_ref alpha A _ x _ _
-  · exact congrArg (scalAll alpha) (Internal.gemvRowsByChunksBuf_eq A _ x _ _ _ fun e he => Internal.read_operandD x _ e he)
+  · rename_i hne
+    unfold gemvNewByChunksRef
+    rw [Internal.gemvRowsHost_of_not_byCols A _ x _ _ (by
+      unfold byCols; split
+      · exact (hne _ _ _ _ rfl rfl HEq.rfl HEq.rfl HEq.rfl HEq.rfl).elim
+      · rfl)]
+    exact congrArg (scalAll alpha) (Internal.gemvRowsByChunksBuf_eq A _ x _ _ _ fun e he => Internal.read_operandD x _ e he)
 
 /-- **`gemvByChunks` is `gemvByChunksRef`** with the tensor of zeros it makes: the same `y := alpha A x + beta y`,
 in every model. -/
@@ -719,24 +879,38 @@ theorem Internal.gemvByChunks_eq {an xn yn : Nat} (alpha : R) (beta : Option R) 
   unfold gemvByChunks
   split
   · split
-    · cases beta with
+    · rename_i hx
+      have hc := Internal.colOK_of_xGather hx
+      cases beta with
       | none =>
-        exact (Internal.gemvSetMat_eq alpha A _ _ _ y _ _ _).trans
-          (congrArg (fun P => scatterOpt (shape := .leaf _) none P y _ _) (Internal.gemvNewByChunksRef_gather alpha A _ x _ _))
+        exact (Internal.gemvSetMat_ref alpha A _ _ _ y _ _ _ hc).trans
+          (congrArg (fun P => scatterOpt (shape := .leaf _) none P y _ _) (Internal.gemvNewByChunksRef_gather alpha A _ x _ _ hc))
       | some β =>
         exact congrArg (fun P => scatterOpt (shape := .leaf _) (some β) P y _ _)
-          ((Internal.gemvNewMatOrCols_ref alpha A _ _ _ _).trans (Internal.gemvNewByChunksRef_gather alpha A _ x _ _))
+          ((Internal.gemvNewMatOrCols_ref alpha A _ _ _ _).trans (Internal.gemvNewByChunksRef_gather alpha A _ x _ _ hc))
     · cases beta with
       | none =>
         dsimp only
         split
         · rename_i hc
-          exact congrArg (fun P => scatterOpt (shape := .leaf _) none P y _ _)
-            ((Internal.gemvNewCols_eq alpha A _ x _ _ hc).trans (Internal.gemvNewMat_eq alpha A _ x _ _))
-        · exact Internal.gemvSetMat_eq alpha A _ x _ y _ _ _
+          exact congrArg (fun P => scatterOpt (shape := .leaf _) none P y _ _) (Internal.gemvNewCols_eq alpha A _ x _ _ hc)
+        · rename_i hc
+          exact Internal.gemvSetMat_ref alpha A _ x _ y _ _ _ (by simpa using hc)
       | some β =>
-        exact congrArg (fun P => scatterOpt (shape := .leaf _) (some β) P y _ _) (Internal.gemvNewMatOrCols_ref alpha A _ x _ _)
-  · exact congrArg (fun P => scatterOpt beta P y _ _) (congrArg (scalAll alpha)
+        dsimp only
+        split
+        · rename_i hc
+          simp only [Bool.and_eq_true, beq_iff_eq] at hc
+          exact (Internal.gemvAddCols_eq alpha β A _ x _ y _ _ (Tensor.replicate 0) hc.1 hc.2).trans
+            (congrArg (fun P => scatterOpt (shape := .leaf _) (some β) P y _ _) (Internal.gemvNewCols_eq alpha A _ x _ _ hc.1))
+        · exact congrArg (fun P => scatterOpt (shape := .leaf _) (some β) P y _ _) (Internal.gemvNewMatOrCols_ref alpha A _ x _ _)
+  · rename_i hne
+    unfold gemvByChunksRef gemvNewByChunksRef
+    rw [Internal.gemvRowsHost_of_not_byCols A _ x _ _ (by
+      unfold byCols; split
+      · exact (hne _ _ _ _ _ _ rfl rfl HEq.rfl HEq.rfl HEq.rfl HEq.rfl HEq.rfl HEq.rfl).elim
+      · rfl)]
+    exact congrArg (fun P => scatterOpt beta P y _ _) (congrArg (scalAll alpha)
       (Internal.gemvRowsByChunksBuf_eq A _ x _ _ _ fun e he => Internal.read_operandD x _ e he))
 
 end Ops
