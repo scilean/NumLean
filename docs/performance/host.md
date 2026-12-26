@@ -2006,7 +2006,7 @@ the next section.
 `hostBlockUpdateBench`: `V` has `k` rows of length `n`; `y + Vᵀ c` is the product with a matrix stored by columns, which
 `gemvColAdd 32` sums column after column, `32` entries of `y` per group, in one launch in place (`Ops.gemvAddCols`). The unit is one
 `tensorAxpy` per row; `V w` is the row-major product, `dot` one `tensorDot` per row. Median over 7 to 31 rounds of the ratio within a round, one thread on
-one performance core, **indicative** (2026-12-26, load 7 to 14 of 20 cores; `1e5`: a prototype of the same kernel, load 21):
+one performance core, **indicative** (2026-12-26, load 7 to 14 of 20 cores, from `1e5` on 27):
 
 | n | k | `y + Vᵀ c`, f64 / f32 | `V w`, f64 / f32 | `dot`, f64 / f32 |
 |---|---|---|---|---|
@@ -2020,10 +2020,14 @@ one performance core, **indicative** (2026-12-26, load 7 to 14 of 20 cores; `1e5
 | 1e4 | 10 | 0.63 / 0.60 | 0.82 / 0.86 | 0.87 / 0.98 |
 | 1e4 | 20 | 0.71 / 0.56 | 0.80 / 0.82 | 0.89 / 0.99 |
 | 1e4 | 100 | 1.00 / 0.88 | 0.83 / 0.81 | 0.91 / 1.00 |
-| 1e5 | 1 | 0.99 / 1.34 | 0.88 / 1.16 | 0.91 / 0.87 |
-| 1e5 | 4 | 0.59 / 0.74 | 0.83 / 0.85 | 0.90 / 0.83 |
-| 1e5 | 10 | 0.53 / 0.70 | 0.89 / 0.89 | 0.91 / 0.88 |
-| 1e5 | 100 | 0.57 / 0.82 | 0.79 / 0.92 | 0.86 / 0.98 |
+| 1e5 | 1 | 1.06 / 1.38 | 0.89 / 0.94 | 0.86 / 0.79 |
+| 1e5 | 4 | 0.61 / 0.75 | 0.82 / 0.89 | 0.89 / 0.84 |
+| 1e5 | 10 | 0.61 / 0.77 | 0.85 / 0.89 | 0.92 / 0.87 |
+| 1e5 | 20 | 0.55 / 0.74 | 0.86 / 0.92 | 0.90 / 0.91 |
+| 1e5 | 100 | 0.54 / 0.77 | 0.82 / 0.93 | 0.90 / 0.95 |
+| 1e6 | 1 | 1.03 / 0.98 | 0.88 / 0.90 | 1.05 / 1.81 |
+| 1e6 | 4 | 0.63 / 0.61 | 0.95 / 0.94 | 1.19 / 2.24 |
+| 1e6 | 20 | 0.46 / 0.53 | 0.90 / 0.94 | 1.16 / 2.71 |
 
 One row is slower than one `axpy`: the launch of a product has more numbers and layouts to make than that of an update of a vector (about
 1 µs more at `n = 1e3`; in a sampling profile over all these sizes 40 % of the update is outside the kernel, most of it allocations). A caller with one row
