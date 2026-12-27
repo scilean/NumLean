@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import NumLean.Interface.Host.ScalarLoops
 public import NumLean.Kernel.Host.Dispatch
 public import NumLean.Kernel.Host.Tuning.Built
 public import NumLean.Kernel.Host.Ring
@@ -21,8 +22,7 @@ between NumLean's generic loops and the compiled kernels:
   the library (`precompileLibrary` in `lakefile.lean`);
 * `Host.tensorRingOpsAuto ch K`: the dispatch between **NumLean's generic instance**
   (`instTensorRingOpsOfArrayType`, the loops of `NumLean/Interface/Host/`) and **the compiled
-  kernels** `Host.tensorRingOps t` (`Host/Ring.lean`), the operations on vectors split on the shape
-  (`Host.leafSplit`);
+  kernels** `Host.tensorRingOps t` (`Host/Ring.lean`);
 * `Host.tensorRingOpsAutoSpec ch`: the same with the specification `Host.tensorRingOpsSpec` (the launches
   through `KernelOps`) in the place of the compiled kernels: what `Host.tensorRingOpsAuto` is equal to
   (`Host.Lemmas.tensorRingOpsAuto_eq`);
@@ -68,11 +68,10 @@ specification `Host.tensorRingOpsSpec` (the launches through `KernelOps`) otherw
   tensorRingOpsDispatch ch instTensorRingOpsOfArrayType tensorRingOpsSpec
 
 /-- **The size-aware tensor algebra of a real scalar on the host**: NumLean's generic instance where `ch` says
-so, the compiled kernels `Host.tensorRingOps t` otherwise, the operations on vectors split on the shape
-(`Host.leafSplit`). Not an instance. -/
+so, the compiled kernels `Host.tensorRingOps t` otherwise. Not an instance. -/
 @[instance_reducible, inline, jit_unfold] def tensorRingOpsAuto [KernelOps R] (ch : Choice) (t : Ops.GemmTune) :
     TensorRingOps Rs R :=
-  leafSplit (tensorRingOpsDispatch ch instTensorRingOpsOfArrayType (tensorRingOps t))
+  tensorRingOpsDispatch ch instTensorRingOpsOfArrayType (tensorRingOps t)
 
 /-- **The decisions of `Float32`**: `Host.Choice.ofTable` of its table in the tuning of this build
 (`Host.Tuning.current`). -/
@@ -91,7 +90,7 @@ the tuning of `Host.choice32`, the compiled kernels from them on. **The instance
 `TensorRingOps (Buffer Float32) Float32`** (below). Its rounding laws:
 `Host.Lemmas.lawfulRoundingTensorRingOpsAuto32`, the instance in `Rounding/Instances.lean`. -/
 @[instance_reducible] def tensorRingOpsAuto32 : TensorRingOps (Buffer Float32) Float32 :=
-  tensorRingOpsAuto choice32 gemmTune32
+  tensorRingOpsDispatch choice32 Loops32.ops (tensorRingOps gemmTune32)
 
 -- the kernels that the methods launch are compiled in `Host/Precompiled.lean`
 set_option linter.numlean.jitSites false in
@@ -100,7 +99,7 @@ the tuning of `Host.choice64`, the compiled kernels from them on. **The instance
 `TensorRingOps (Buffer Float64) Float64`** (below). Its rounding laws:
 `Host.Lemmas.lawfulRoundingTensorRingOpsAuto64`, the instance in `Rounding/Instances.lean`. -/
 @[instance_reducible] def tensorRingOpsAuto64 : TensorRingOps (Buffer Float64) Float64 :=
-  tensorRingOpsAuto choice64 gemmTune64
+  tensorRingOpsDispatch choice64 Loops64.ops (tensorRingOps gemmTune64)
 
 /-! ### The instances of the float scalars
 

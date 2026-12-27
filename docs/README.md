@@ -150,6 +150,8 @@ runs the interpreter instead: sound and slow (`docs/design/overview.md`, "Fall-b
   open.
 - [`docs/design/host-jit.md`](design/host-jit.md): the JIT of the host (generic code at `Float32`/`Float64` reaching
   compiled kernels), and [`docs/design/platform.md`](design/platform.md): the platform of a scalar.
+- [`docs/design/instance-methods.md`](design/instance-methods.md): why a method of an instance is a constant and never a body
+  with a loop, and how the loops of the float scalars are made.
 - [`docs/design/kernel-launch.md`](design/kernel-launch.md): the design of the one kernel launch and of kernels
   precompiled with a module: what is built, and the measurements of it and of its prototype.
 - [`docs/design/finite-precision.md`](design/finite-precision.md): the finite-precision chapter of the manual.

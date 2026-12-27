@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public meta import Lean.Compiler.IR.CompilerM
+public meta import Lean.Compiler.Specialize
 
 /-!
 # Code-generation checks on the Lean IR
@@ -27,6 +28,9 @@ run_meta do
 * `assertHotPath decl (allow := [...])` is the preset for numeric kernels: no `ctor_`, no
   `lean_alloc*`, no `box`/`unbox` of a float, no `app`/`pap`, no `Nat` arithmetic, walking the
   structured IR; `hotPathViolations` returns the offending instructions instead of throwing.
+* `unspecializedInstances pkg` goes over **every** instance of the modules of a package, not over names: the instances at
+  concrete types whose compiled methods call a `@[specialize]` function that was not specialized, themselves or in a
+  definition that they call (`docs/design/instance-methods.md`).
 
 Wrap the code under test in a `@[noinline]` definition so that its IR is not inlined away.
 -/
@@ -180,5 +184,64 @@ public meta def assertHotPath (decl : Name) (allow : List String := []) (family 
   let vs ← hotPathViolations decl allow family boxed
   unless vs.isEmpty do
     throwError "hot path of {decl} violated:\n{"\n".intercalate vs.toList}"
+
+/-! ### The loops of instances -/
+
+/-- The declaration of the source that a declaration of the IR was compiled for: its name without the suffixes `_redArg`,
+`_boxed`, `_lam_…`, `_closed_…`, `_elam…` of the compiler. -/
+public meta partial def sourceOf : Name → Name
+  | .str p s =>
+    if s == "_redArg" || s == "_boxed" || ["_lam_", "_closed_", "_lambda", "_elam"].any (s.startsWith ·) then sourceOf p
+    else .str p s
+  | .num p n => let q := sourceOf p; if q != p then q else .num p n
+  | .anonymous => .anonymous
+
+/-- `decl` is at concrete types: no argument of it is a type or an instance. -/
+meta def isConcrete (decl : Name) : MetaM Bool := do
+  let some ci := (← getEnv).find? decl | return true
+  Meta.forallTelescope ci.type fun xs _ => xs.allM fun x => do
+    let ty ← Meta.inferType x
+    return !(← x.fvarId!.getBinderInfo).isInstImplicit && !(← Meta.forallTelescope ty fun _ b => return b.isSort)
+
+/-- **The loops of the instances that are not specialized**: the pairs `(caller, loop)` where `loop` is a `@[specialize]` function
+that the compiled code of `caller` calls as it is, with boxed scalars and closures. `caller` is an instance-reducible
+definition at concrete types in a module whose name starts with `pkg`, or a definition at concrete types of these modules that
+the methods of such an instance call, directly or not. (The compiler does not specialize inside an instance-reducible
+definition, so there is such a call whenever the body of a method has a loop; and in a plain definition when an
+argument that the loop names, `@[specialize f]`, captures a variable.) The modules are those the current one imports
+(`meta import` them); the current one is not looked at. -/
+public meta def unspecializedInstances (pkg : Name) : MetaM (Array (Name × Name)) := do
+  let env ← getEnv
+  let mut todo : Array IR.Decl := #[]
+  for h : i in [0:env.header.moduleNames.size] do
+    unless pkg.isPrefixOf env.header.moduleNames[i] do continue
+    for d in IR.declMapExt.getModuleIREntries env i do
+      let inst := sourceOf d.name
+      if isInstanceReducibleCore env inst then
+        if ← isConcrete inst then todo := todo.push d
+  let inPkg (c : Name) : Bool := match env.getModuleIdxFor? c with
+    | some i => pkg.isPrefixOf env.header.moduleNames[i.toNat]!
+    | none => false
+  let mut seen : NameSet := todo.foldl (fun s d => s.insert d.name) {}
+  let mut out := #[]
+  while !todo.isEmpty do
+    let d := todo.back!
+    todo := todo.pop
+    let .fdecl _ _ _ body _ := d | continue
+    let caller := sourceOf d.name
+    for v in vdeclsOf body do
+      let .vdecl _ _ e _ := v | continue
+      let f ← match e with
+        | .fap c _ | .pap c _ => pure c
+        | _ => continue
+      let c := sourceOf f
+      if Compiler.hasSpecializeAttribute env c then
+        if !out.contains (caller, c) then out := out.push (caller, c)
+      else if !seen.contains f then
+        seen := seen.insert f
+        if inPkg f then
+          if let some d := IR.findEnvDecl env f then
+            if ← isConcrete c then todo := todo.push d
+  return out
 
 end NumLean.CodegenCheck

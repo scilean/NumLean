@@ -2,31 +2,27 @@
 # One line `<path> <declaration> <kind>=<count> ...`; a kind is `unsafe`, `unsafeCast`, `implemented_by`, `extern`,
 # `lcProof`, or `c-file` (a hand-written C file). A change of this file is a change of what NumLean trusts: review it.
 NumLean/Interface/Host/Internal/LayoutWalk.lean walk1 unsafe=1
-NumLean/Interface/Host/Internal/LayoutWalk.lean walk1Rec unsafe=1
-NumLean/Interface/Host/Internal/LayoutWalk.lean walk1Then unsafe=1
 NumLean/Interface/Host/Internal/LayoutWalk.lean walk2 unsafe=1
-NumLean/Interface/Host/Internal/LayoutWalk.lean walk2Rec unsafe=1
-NumLean/Interface/Host/Internal/LayoutWalk.lean walk2Then unsafe=1
-NumLean/Interface/Host/Internal/LayoutWalk.lean walk3 unsafe=1
-NumLean/Interface/Host/Internal/LayoutWalk.lean walk3Rec unsafe=1
-NumLean/Interface/Host/Internal/LayoutWalk.lean walk3Then unsafe=1
+NumLean/Interface/Host/Internal/LayoutWalk.lean walkAxes1 unsafe=1
+NumLean/Interface/Host/Internal/LayoutWalk.lean walkAxes2 unsafe=1
+NumLean/Interface/Host/Internal/LayoutWalk.lean walkAxes3 unsafe=1
+NumLean/Interface/Host/Internal/LayoutWalk.lean walkGroup2 unsafe=1
+NumLean/Interface/Host/Internal/LayoutWalk.lean walkGroup3 unsafe=1
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean axpySelfStrided lcProof=3 unsafe=1
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean axpyStrided lcProof=3 unsafe=1
+NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean batchStrided unsafe=1
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean dotStrided lcProof=2 unsafe=1
-NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean gemmBatchStrided unsafe=1
-NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean gemmColsStrided unsafe=1
+NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean entriesStrided unsafe=1
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean gemmDispatch unsafe=1
-NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean gemmRowsStrided unsafe=1
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean gemmRun unsafe=1
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean gemmWithBeta lcProof=3 unsafe=1
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean gemvDispatch unsafe=1
-NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean gemvRowsStrided unsafe=1
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean gemvRun unsafe=1
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean gemvWithBeta lcProof=3 unsafe=1
-NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean gerRowsStrided lcProof=1 unsafe=1
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean mulAddStrided lcProof=2 unsafe=1
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean mulAddWalk unsafe=1
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean mulStrided lcProof=3 unsafe=1
+NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean rowsStrided unsafe=1
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean scalStrided lcProof=2 unsafe=1
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean sumStrided lcProof=1 unsafe=1
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean tensorAxpyImpl unsafe=1
@@ -36,7 +32,7 @@ NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean tensorGemmImpl unsafe=
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean tensorGemmNewImpl unsafe=1
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean tensorGemvImpl unsafe=1
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean tensorGemvNewImpl unsafe=1
-NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean tensorGerImpl unsafe=1
+NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean tensorGerImpl lcProof=1 unsafe=1
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean tensorMulImpl unsafe=1
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean tensorScalImpl unsafe=1
 NumLean/Interface/Host/Internal/StridedTensorAlgebra.lean tensorSumImpl unsafe=1

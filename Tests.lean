@@ -309,6 +309,7 @@ public import Tests.Util
 public import Tests.Storage.IndexArray
 public import Tests.IR.DispatchCheck
 public import Tests.IR.IndexArrayIR
+public import Tests.IR.InstanceMethods
 public import Tests.Sparse.SparseVector
 public import Tests.IR.SparseVectorIR
 public import Tests.IR.GatherIR
