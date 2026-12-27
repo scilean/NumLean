@@ -54,6 +54,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
   - `Interface/Host/`: Host implementations of the `Interface/` classes
     - `Interface/Host/Array.lean`: `Array` as an `ArrayType`
     - `Interface/Host/Buffer.lean`: `Buffer` as an `ArrayType`
+    - `Interface/Host/ComplexLoops.lean`: The loops of the complex float scalars, compiled once
     - `Interface/Host/Float.lean`: The named instances of the float scalars, whose code is replaced
     - `Interface/Host/ScalarLoops.lean`: The loops of the float scalars, compiled once
     - `Interface/Host/TensorAlgebra.lean`: The generic `TensorRingOps`

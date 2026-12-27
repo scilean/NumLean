@@ -94,12 +94,18 @@ structure WalkGroup where
 /-! ### One layout -/
 
 /-- All indices of the axes through one layout, the last axis through
-`body xOff xStride count acc`. -/
+`body xOff xStride count acc`. The last two axes are one loop over `body`, so that a row costs no call and no reading of the
+list of axes. -/
 @[specialize] unsafe def walkAxes1 {β : Type} (body : USize → USize → USize → β → β)
     (axes : WalkAxes) (xOff : USize) (acc : β) : β :=
   match axes with
   | .nil => acc
   | .cons n xs _ _ .nil => body xOff xs n acc
+  | .cons m xs _ _ (.cons n xt _ _ .nil) => Id.run do
+    let mut acc := acc
+    for_all i in 0...m do
+      acc := body (xOff + i * xs) xt n acc
+    return acc
   | .cons n xs _ _ rest => Id.run do
     let mut acc := acc
     for_all i in 0...n do
@@ -136,6 +142,11 @@ structure WalkGroup where
   match axes with
   | .nil => acc
   | .cons n xs ys _ .nil => body xOff xs yOff ys n acc
+  | .cons m xs ys _ (.cons n xt yt _ .nil) => Id.run do
+    let mut acc := acc
+    for_all i in 0...m do
+      acc := body (xOff + i * xs) xt (yOff + i * ys) yt n acc
+    return acc
   | .cons n xs ys _ rest => Id.run do
     let mut acc := acc
     for_all i in 0...n do
@@ -183,6 +194,11 @@ structure WalkGroup where
   match axes with
   | .nil => acc
   | .cons n xs ys zs .nil => body xOff xs yOff ys zOff zs n acc
+  | .cons m xs ys zs (.cons n xt yt zt .nil) => Id.run do
+    let mut acc := acc
+    for_all i in 0...m do
+      acc := body (xOff + i * xs) xt (yOff + i * ys) yt (zOff + i * zs) zt n acc
+    return acc
   | .cons n xs ys zs rest => Id.run do
     let mut acc := acc
     for_all i in 0...n do

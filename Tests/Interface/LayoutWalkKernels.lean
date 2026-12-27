@@ -6,6 +6,7 @@ module
 
 public import NumLean
 public meta import NumLean
+public import Benchmarks.Kernel.Host.TableLayouts
 public import Tests.Util
 public meta import Tests.Util
 
@@ -26,7 +27,12 @@ transposed (column-major) from rank 2 on; a second source has a stride-0 (broadc
 
 The matrix kernels `tensorGemv`, `tensorGer` and `tensorGemm` (nested walks) at both storages:
 row, column and `k` groups of rank 0, 1 and 2, embedded with nonzero offsets and strides ≠ 1,
-with row-major and column-major (transposed) matrices. -/
+with row-major and column-major (transposed) matrices, conjugated and not, with and without a `beta`, and the fresh products.
+
+`runCase`, `runMatVec`, `runMatMul` and `runBatchMatMul` take the structure `TensorRingOps` under test: the generic one and the
+ones compiled once per scalar (`Loops64.ops`, …). `runShape`, `runMatrixInPlace`: empty axes, four axes, and that an update of a
+destination that nobody else holds makes no copy. These drivers are compiled once (`@[nospecialize]`) and call the methods as code
+generic in the scalar does; `runContiguous` and `runGatherAll` are compiled at each scalar. -/
 
 @[expose] public section
 
@@ -34,7 +40,7 @@ namespace NumLean.Tests.LayoutWalkKernels
 
 set_option backward.do.legacy false
 
-open NumLean Tensor
+open NumLean Tensor NumLean.Benchmarks.Host.Table
 open NumLean.Tests.Util
 
 def mkComplex (n seed : Nat) : Tensor Complex64 (Fin n) :=
@@ -108,7 +114,7 @@ def checkGather {r : Rank} {shape : Shape r} {n : Nat} (label : String) (x : Ten
 /-- The six kernels on one shape, against the `Vector` reference: `xmap` is the source, `bmap` a
 source with a broadcast axis, `ymap` the (injective) destination, `src`/`dst` disjoint slices of
 one storage for `tensorAxpySelf`. -/
-def runCase {r : Rank} {shape : Shape r} {nx nb ny nd : Nat} (label : String)
+@[nospecialize] def runCase {r : Rank} {shape : Shape r} {nx nb ny nd : Nat} (ops : TensorRingOps Ks K) (label : String)
     (mk : (n seed : Nat) → Tensor K (Fin n)) (xmap : Layout shape h(nx)) (bmap : Layout shape h(nb))
     (ymap : Layout shape h(ny)) (hy : ymap.Injective)
     (src dst : Layout shape h(nd)) (hsrc : src.Injective) (hdst : dst.Injective)
@@ -120,34 +126,34 @@ def runCase {r : Rank} {shape : Shape r} {nx nb ny nd : Nat} (label : String)
   let b : Tensor K (Fin nb) := mk nb 5
   let a : K := (mk 1 4).toVector[0]
   check s!"{label} sum" <|
-    ArrayType.tensorSum (Ks := Ks) x xmap == Vector.tensorSum x.toVector xmap
+    ops.tensorSum x xmap == Vector.tensorSum x.toVector xmap
   check s!"{label} sum dst" <|
-    ArrayType.tensorSum (Ks := Ks) y ymap == Vector.tensorSum y.toVector ymap
+    ops.tensorSum y ymap == Vector.tensorSum y.toVector ymap
   check s!"{label} sum broadcast" <|
-    ArrayType.tensorSum (Ks := Ks) b bmap == Vector.tensorSum b.toVector bmap
+    ops.tensorSum b bmap == Vector.tensorSum b.toVector bmap
   check s!"{label} dot" <|
-    ArrayType.tensorDot (Ks := Ks) x xmap y ymap
+    ops.tensorDot x xmap y ymap
       == Vector.tensorDot x.toVector xmap y.toVector ymap
   check s!"{label} dot broadcast" <|
-    ArrayType.tensorDot (Ks := Ks) b bmap y ymap
+    ops.tensorDot b bmap y ymap
       == Vector.tensorDot b.toVector bmap y.toVector ymap
   check s!"{label} axpy" <| vecEq
-    (ArrayType.tensorAxpy (Ks := Ks) a x xmap y ymap hy)
+    (ops.tensorAxpy a x xmap y ymap hy)
     (Vector.tensorAxpy a x.toVector xmap y.toVector ymap hy)
   check s!"{label} axpy broadcast" <| vecEq
-    (ArrayType.tensorAxpy (Ks := Ks) a b bmap y ymap hy)
+    (ops.tensorAxpy a b bmap y ymap hy)
     (Vector.tensorAxpy a b.toVector bmap y.toVector ymap hy)
   check s!"{label} axpySelf" <| vecEq
-    (ArrayType.tensorAxpySelf (Ks := Ks) a d src dst hdst hd)
+    (ops.tensorAxpySelf a d src dst hdst hd)
     (Vector.tensorAxpySelf a d.toVector src dst hdst hd)
   check s!"{label} scal" <| vecEq
-    (ArrayType.tensorScal (Ks := Ks) a y ymap hy)
+    (ops.tensorScal a y ymap hy)
     (Vector.tensorScal a y.toVector ymap hy)
   check s!"{label} mul" <| vecEq
-    (ArrayType.tensorMul (Ks := Ks) x xmap y ymap hy)
+    (ops.tensorMul x xmap y ymap hy)
     (Vector.tensorMul x.toVector xmap y.toVector ymap hy)
   check s!"{label} mul broadcast" <| vecEq
-    (ArrayType.tensorMul (Ks := Ks) b bmap y ymap hy)
+    (ops.tensorMul b bmap y ymap hy)
     (Vector.tensorMul b.toVector bmap y.toVector ymap hy)
   check s!"{label} copySlice" <| vecEq
     (ArrayType.copySlice (Ks := Ks) x xmap y ymap hy)
@@ -179,18 +185,18 @@ def runCase {r : Rank} {shape : Shape r} {nx nb ny nd : Nat} (label : String)
   checkWalkTests s!"{label} dst" dst
 
 /-- All profiles at one storage. -/
-def runAll (label : String) (mk : (n seed : Nat) → Tensor K (Fin n)) : IO Unit := do
+@[nospecialize] def runAll (ops : TensorRingOps Ks K) (label : String) (mk : (n seed : Nat) → Tensor K (Fin n)) : IO Unit := do
   -- `hp()`: one index
-  runCase (Ks := Ks) s!"{label} hp()" mk (at0 7 3) (at0 7 5) (at0 9 4) (injective_rank0 _)
+  runCase ops s!"{label} hp()" mk (at0 7 3) (at0 7 5) (at0 9 4) (injective_rank0 _)
     (at0 6 1) (at0 6 4) (injective_rank0 _) (injective_rank0 _)
     (disjoint_at0 (by omega) (by omega) (by omega))
   -- `hp(•)`: offset 3 stride 3; broadcast `i ↦ 2`; destination offset 2 stride 2
-  runCase (Ks := Ks) s!"{label} hp(•)" mk (s1 4 15 3 3) (FinHTupleMap.const h(4) h(15) h(2))
+  runCase ops s!"{label} hp(•)" mk (s1 4 15 3 3) (FinHTupleMap.const h(4) h(15) h(2))
     (s1 4 11 2 2) (injective_s1 _) (s1 4 9 0 2) (s1 4 9 1 2) (injective_s1 _) (injective_s1 _)
     (disjoint_s1 _ _)
   -- `hp(•,•)`: transposed source (strides `(1, 5)`, offset 11), row-broadcast source (strides
   -- `(0, 1)`), destination with strides `(20, 2)` and offset 12
-  runCase (Ks := Ks) s!"{label} hp(•,•)" mk
+  runCase ops s!"{label} hp(•,•)" mk
     ((FinHTupleMap.colMajorMap h(5, 6)).comp ((s1 3 5 1 1).pair (s1 4 6 2 1)))
     ((FinHTupleMap.rowMajorMap h(1, 6)).comp
       ((FinHTupleMap.const h(3) h(1) h(0)).pair (s1 4 6 1 1)))
@@ -207,7 +213,7 @@ def runAll (label : String) (mk : (n seed : Nat) → Tensor K (Fin n)) : IO Unit
       (FinHTupleMap.Lemmas.disjoint_range_pair_left (disjoint_s1 _ _))
       (FinHTupleMap.Lemmas.injective_rowMajorMap _))
   -- `hp(•,•,•)`
-  runCase (Ks := Ks) s!"{label} hp(•,•,•)" mk
+  runCase ops s!"{label} hp(•,•,•)" mk
     ((FinHTupleMap.colMajorMap h(3, 4, 5)).comp
       ((s1 2 3 1 1).pair ((s1 3 4 0 1).pair (s1 2 5 1 2))))
     ((FinHTupleMap.rowMajorMap h(3, 1, 5)).comp
@@ -231,7 +237,7 @@ def runAll (label : String) (mk : (n seed : Nat) → Tensor K (Fin n)) : IO Unit
       (FinHTupleMap.Lemmas.disjoint_range_pair_left (disjoint_s1 _ _))
       (FinHTupleMap.Lemmas.injective_rowMajorMap _))
   -- `hp((•,•),•)`: left-nested
-  runCase (Ks := Ks) s!"{label} hp((•,•),•)" mk
+  runCase ops s!"{label} hp((•,•),•)" mk
     ((FinHTupleMap.colMajorMap h((3, 4), 5)).comp
       (((s1 2 3 1 1).pair (s1 3 4 0 1)).pair (s1 2 5 1 2)))
     ((FinHTupleMap.rowMajorMap h((3, 4), 1)).comp
@@ -256,7 +262,7 @@ def runAll (label : String) (mk : (n seed : Nat) → Tensor K (Fin n)) : IO Unit
         (FinHTupleMap.Lemmas.disjoint_range_pair_left (disjoint_s1 _ _)))
       (FinHTupleMap.Lemmas.injective_rowMajorMap _))
   -- `hp((),•)`: a unit factor first
-  runCase (Ks := Ks) s!"{label} hp((),•)" mk
+  runCase ops s!"{label} hp((),•)" mk
     ((FinHTupleMap.rowMajorMap (h().prod h(15))).comp
       ((FinHTupleMap.id h()).pair (s1 4 15 3 3)))
     ((FinHTupleMap.rowMajorMap (h().prod h(15))).comp
@@ -274,7 +280,7 @@ def runAll (label : String) (mk : (n seed : Nat) → Tensor K (Fin n)) : IO Unit
       (FinHTupleMap.Lemmas.disjoint_range_pair_right (disjoint_s1 _ _))
       (FinHTupleMap.Lemmas.injective_rowMajorMap _))
   -- `hp(•,())`: a unit factor last (the last leaf is not the last group)
-  runCase (Ks := Ks) s!"{label} hp(•,())" mk
+  runCase ops s!"{label} hp(•,())" mk
     ((FinHTupleMap.rowMajorMap (h(15).prod h())).comp
       ((s1 4 15 3 3).pair (FinHTupleMap.id h())))
     ((FinHTupleMap.rowMajorMap (h(15).prod h())).comp
@@ -371,6 +377,69 @@ def runGatherAll (label : String) (mk : (n seed : Nat) → Tensor K (Fin n)) : I
   checkGather s!"{label} hp(3,0)" (mk _ 14)
     ((FinHTupleMap.rowMajorMap h(12, 5)).comp ((s1 3 12 3 2).pair (s1 0 5 2 1)))
 
+/-! ### Empty axes, four axes, updates in place -/
+
+/-- A tensor of its own. An action and not a value: two equal values are one storage. -/
+@[noinline, nospecialize] def fresh {n : Nat} (x : Unit → Tensor K (Fin n)) : BaseIO (Tensor K (Fin n)) :=
+  return x ()
+
+/-- The address of the storage. An action and not a value: a value that is read after an update keeps the old storage alive. -/
+@[noinline, nospecialize] unsafe def address {n : Nat} (x : Tensor K (Fin n)) : BaseIO USize :=
+  return ptrAddrUnsafe x.data
+
+/-- The six vector methods on `shape`: a row-major source, a column-major destination, and for `tensorAxpySelf` the two halves of
+one storage. Every update of a destination that nobody else holds stays in its memory. -/
+@[nospecialize] unsafe def runShape {r : Rank} (ops : TensorRingOps Ks K) (label : String) (mk : (n seed : Nat) → Tensor K (Fin n))
+    (shape : Shape r) : IO Unit := do
+  let xmap := FinHTupleMap.rowMajorMap shape
+  let ymap := FinHTupleMap.colMajorMap shape
+  let hx : xmap.Injective := FinHTupleMap.Lemmas.injective_rowMajorMap shape
+  let hy : ymap.Injective := (FinHTupleMap.Lemmas.bijective_colMajorMap shape).1
+  let x : Tensor K (Fin shape.numel) := mk _ 41
+  let a : K := (mk 1 42).toVector[0]
+  let n := shape.numel
+  let y := fun (_ : Unit) => (mk n 43 : Tensor K (Fin n))
+  check s!"{label} sum" <| ops.tensorSum (y ()) ymap == Vector.tensorSum (y ()).toVector ymap
+  check s!"{label} dot" <| ops.tensorDot x xmap (y ()) ymap == Vector.tensorDot x.toVector xmap (y ()).toVector ymap
+  let update {m : Nat} (name : String) (dst : Unit → Tensor K (Fin m)) (f : Tensor K (Fin m) → Tensor K (Fin m))
+      (reference : _root_.Vector K m → _root_.Vector K m) : IO Unit := do
+    let d ← fresh dst
+    let before ← address d
+    let out := f d
+    let after ← address out
+    -- an empty storage may be a shared constant
+    check s!"{label} {name} stays in place" <| m == 0 || before == after
+    check s!"{label} {name}" <| vecEq out (reference (← fresh dst).toVector)
+  update "axpy" y (fun y => ops.tensorAxpy a x xmap y ymap hy) (fun y => Vector.tensorAxpy a x.toVector xmap y ymap hy)
+  update "scal" y (fun y => ops.tensorScal a y ymap hy) (fun y => Vector.tensorScal a y ymap hy)
+  update "mul" y (fun y => ops.tensorMul x xmap y ymap hy) (fun y => Vector.tensorMul x.toVector xmap y ymap hy)
+  update "axpySelf" (fun _ => mk (2 * n) 44)
+    (fun d => ops.tensorAxpySelf a d (halfLo xmap) (halfHi xmap) (halfHi_injective hx) (half_disjoint xmap))
+    (fun d => Vector.tensorAxpySelf a d (halfLo xmap) (halfHi xmap) (halfHi_injective hx) (half_disjoint xmap))
+
+/-- `gemv`, `ger` and `gemm` on a destination that nobody else holds, for one pair of shapes. -/
+@[nospecialize] unsafe def runMatrixInPlace {pr pc : Rank} (ops : TensorRingOps Ks K) (label : String)
+    (mk : (n seed : Nat) → Tensor K (Fin n)) (rows : Shape pr) (cols : Shape pc) : IO Unit := do
+  let a : K := (mk 1 51).toVector[0]
+  let A : Tensor K (Fin (rows.prod cols).numel) := mk _ 52
+  let B : Tensor K (Fin (cols.prod rows).numel) := mk _ 58
+  let x : Tensor K (Fin cols.numel) := mk _ 53
+  let u : Tensor K (Fin rows.numel) := mk _ 54
+  let inPlace {m : Nat} (name : String) (dst : Tensor K (Fin m)) (f : Tensor K (Fin m) → Tensor K (Fin m)) : IO Unit := do
+    let before ← address dst
+    let out := f dst
+    check s!"{label} {name} stays in place" <| before == (← address out)
+  let hr := fun {q : Rank} (s : Shape q) => FinHTupleMap.Lemmas.injective_rowMajorMap s
+  for beta in [some a, none] do
+    inPlace "gemv" (mk rows.numel 55) fun y =>
+      ops.tensorGemv false a beta A (FinHTupleMap.rowMajorMap _) x (FinHTupleMap.rowMajorMap _)
+        y (FinHTupleMap.rowMajorMap _) (hr _)
+    inPlace "gemm" (mk (h().prod (rows.prod rows)).numel 56) fun C =>
+      ops.tensorGemm false false a beta A (FinHTupleMap.rowMajorMap (rows.prod cols)).unitBatch
+        B (FinHTupleMap.rowMajorMap (cols.prod rows)).unitBatch C (FinHTupleMap.rowMajorMap _) (hr _)
+  inPlace "ger" (mk (rows.prod cols).numel 57) fun B =>
+    ops.tensorGer a u (FinHTupleMap.rowMajorMap _) x (FinHTupleMap.rowMajorMap _) B (FinHTupleMap.rowMajorMap _) (hr _)
+
 /-! ### `layoutContiguous` on raw shapes and strides
 
 Extents of `1` with any stride, strides that are and are not the row-major ones, empty extents,
@@ -420,8 +489,8 @@ embeddings, a vector layout the linearization of the grid composed with the embe
 
 /-- `gemv` (row-major and transposed `A`, row-major and column-major `x`) and `ger` on the row
 group `er` and the column group `ec`. -/
-def runMatVec {pr pc qr qc : Rank} {rows : Shape pr} {cols : Shape pc} {gr : Shape qr}
-    {gc : Shape qc} (label : String) (mk : (n seed : Nat) → Tensor K (Fin n))
+@[nospecialize] def runMatVec {pr pc qr qc : Rank} {rows : Shape pr} {cols : Shape pc} {gr : Shape qr}
+    {gc : Shape qc} (ops : TensorRingOps Ks K) (label : String) (mk : (n seed : Nat) → Tensor K (Fin n))
     (er : Layout rows gr) (her : er.Injective) (ec : Layout cols gc) (hec : ec.Injective) :
     IO Unit := do
   let amap := (FinHTupleMap.rowMajorMap (gr.prod gc)).comp (er.pair ec)
@@ -438,24 +507,32 @@ def runMatVec {pr pc qr qc : Rank} {rows : Shape pr} {cols : Shape pc} {gr : Sha
   let y := mk gr.numel 13
   let a : K := (mk 1 14).toVector[0]
   let b : K := (mk 1 15).toVector[0]
-  check s!"{label} gemv" <| vecEq
-    (ArrayType.tensorGemv (Ks := Ks) false a (some b) A amap x xmap y ymap hymap)
-    (Vector.tensorGemv false a (some b) A.toVector amap x.toVector xmap y.toVector ymap hymap)
-  check s!"{label} gemv transposed" <| vecEq
-    (ArrayType.tensorGemv (Ks := Ks) false a (some b) A atmap x xtmap y ymap hymap)
-    (Vector.tensorGemv false a (some b) A.toVector atmap x.toVector xtmap y.toVector ymap hymap)
+  let rmap := FinHTupleMap.rowMajorMap rows
+  for conj in [false, true] do
+    for (form, beta) in [("", some b), (" beta = none", none)] do
+      check s!"{label} gemv{form} conj {conj}" <| vecEq
+        (ops.tensorGemv conj a beta A amap x xmap y ymap hymap)
+        (Vector.tensorGemv conj a beta A.toVector amap x.toVector xmap y.toVector ymap hymap)
+      check s!"{label} gemv{form} transposed conj {conj}" <| vecEq
+        (ops.tensorGemv conj a beta A atmap x xtmap y ymap hymap)
+        (Vector.tensorGemv conj a beta A.toVector atmap x.toVector xtmap y.toVector ymap hymap)
+    -- the fresh product is `gemv` into a row-major destination that is not read
+    check s!"{label} gemvNew conj {conj}" <| vecEq
+      (ops.tensorGemvNew conj a A atmap x xtmap)
+      (Vector.tensorGemv conj a none A.toVector atmap x.toVector xtmap (mk rows.numel 16).toVector rmap
+        (FinHTupleMap.Lemmas.injective_rowMajorMap _))
   -- `ger`: `x` along the rows, `y` along the columns
   check s!"{label} ger" <| vecEq
-    (ArrayType.tensorGer (Ks := Ks) a y ymap x xmap A amap hamap)
+    (ops.tensorGer a y ymap x xmap A amap hamap)
     (Vector.tensorGer a y.toVector ymap x.toVector xmap A.toVector amap hamap)
   check s!"{label} ger transposed sources" <| vecEq
-    (ArrayType.tensorGer (Ks := Ks) a y ymap x xtmap A amap hamap)
+    (ops.tensorGer a y ymap x xtmap A amap hamap)
     (Vector.tensorGer a y.toVector ymap x.toVector xtmap A.toVector amap hamap)
 
 /-- `gemm` on the groups `ei` (rows), `ej` (columns) and `ek` (the sum), with a transposed `A`
 and a row-major `B`, then a row-major `A` and a transposed `B`. -/
-def runMatMul {pi pj pk qi qj qk : Rank} {is : Shape pi} {js : Shape pj} {ks : Shape pk}
-    {gi : Shape qi} {gj : Shape qj} {gk : Shape qk} (label : String)
+@[nospecialize] def runMatMul {pi pj pk qi qj qk : Rank} {is : Shape pi} {js : Shape pj} {ks : Shape pk}
+    {gi : Shape qi} {gj : Shape qj} {gk : Shape qk} (ops : TensorRingOps Ks K) (label : String)
     (mk : (n seed : Nat) → Tensor K (Fin n))
     (ei : Layout is gi) (hei : ei.Injective) (ej : Layout js gj) (hej : ej.Injective)
     (ek : Layout ks gk) : IO Unit := do
@@ -471,20 +548,25 @@ def runMatMul {pi pj pk qi qj qk : Rank} {is : Shape pi} {js : Shape pj} {ks : S
   let C := mk (gi.prod gj).numel 23
   let a : K := (mk 1 24).toVector[0]
   let b : K := (mk 1 25).toVector[0]
-  check s!"{label} gemm transposed A" <| vecEq
-    (ArrayType.tensorGemm (Ks := Ks) false false a (some b) A atmap B bmap C cmap hcmap)
-    (Vector.tensorGemm false false a (some b) A.toVector atmap B.toVector bmap C.toVector cmap
-      hcmap)
-  check s!"{label} gemm transposed B" <| vecEq
-    (ArrayType.tensorGemm (Ks := Ks) false false a (some b) A amap B btmap C cmap hcmap)
-    (Vector.tensorGemm false false a (some b) A.toVector amap B.toVector btmap C.toVector cmap
-      hcmap)
+  let rmap := FinHTupleMap.rowMajorMap (h().prod (is.prod js))
+  for (conjA, conjB) in [(false, false), (true, false), (false, true), (true, true)] do
+    for (form, beta) in [("", some b), (" beta = none", none)] do
+      check s!"{label} gemm{form} transposed A conj {conjA} {conjB}" <| vecEq
+        (ops.tensorGemm conjA conjB a beta A atmap B bmap C cmap hcmap)
+        (Vector.tensorGemm conjA conjB a beta A.toVector atmap B.toVector bmap C.toVector cmap hcmap)
+      check s!"{label} gemm{form} transposed B conj {conjA} {conjB}" <| vecEq
+        (ops.tensorGemm conjA conjB a beta A amap B btmap C cmap hcmap)
+        (Vector.tensorGemm conjA conjB a beta A.toVector amap B.toVector btmap C.toVector cmap hcmap)
+    check s!"{label} gemmNew conj {conjA} {conjB}" <| vecEq
+      (ops.tensorGemmNew conjA conjB a A atmap B bmap)
+      (Vector.tensorGemm conjA conjB a none A.toVector atmap B.toVector bmap (mk _ 26).toVector rmap
+        (FinHTupleMap.Lemmas.injective_rowMajorMap _))
 
 /-- Batched `gemm`: the batch group `eb` is embedded with its own offset and stride in all three
 layouts (row-major linearization of the batch grid in front of the matrix). -/
-def runBatchMatMul {pb pi pj pk qb qi qj qk : Rank} {bs : Shape pb} {is : Shape pi}
+@[nospecialize] def runBatchMatMul {pb pi pj pk qb qi qj qk : Rank} {bs : Shape pb} {is : Shape pi}
     {js : Shape pj} {ks : Shape pk} {gb : Shape qb} {gi : Shape qi} {gj : Shape qj}
-    {gk : Shape qk} (label : String) (mk : (n seed : Nat) → Tensor K (Fin n))
+    {gk : Shape qk} (ops : TensorRingOps Ks K) (label : String) (mk : (n seed : Nat) → Tensor K (Fin n))
     (eb : Layout bs gb) (heb : eb.Injective) (ei : Layout is gi) (hei : ei.Injective)
     (ej : Layout js gj) (hej : ej.Injective) (ek : Layout ks gk) : IO Unit := do
   let amap := (FinHTupleMap.rowMajorMap (gb.prod (gi.prod gk))).comp (eb.pair (ei.pair ek))
@@ -498,10 +580,16 @@ def runBatchMatMul {pb pi pj pk qb qi qj qk : Rank} {bs : Shape pb} {is : Shape 
   let C := mk (gb.prod (gi.prod gj)).numel 33
   let a : K := (mk 1 34).toVector[0]
   let b : K := (mk 1 35).toVector[0]
-  check s!"{label} batched gemm" <| vecEq
-    (ArrayType.tensorGemm (Ks := Ks) false false a (some b) A amap B bmap C cmap hcmap)
-    (Vector.tensorGemm false false a (some b) A.toVector amap B.toVector bmap C.toVector cmap
-      hcmap)
+  let rmap := FinHTupleMap.rowMajorMap (bs.prod (is.prod js))
+  for (conjA, conjB) in [(false, false), (true, false), (false, true), (true, true)] do
+    for (form, beta) in [("", some b), (" beta = none", none)] do
+      check s!"{label} batched gemm{form} conj {conjA} {conjB}" <| vecEq
+        (ops.tensorGemm conjA conjB a beta A amap B bmap C cmap hcmap)
+        (Vector.tensorGemm conjA conjB a beta A.toVector amap B.toVector bmap C.toVector cmap hcmap)
+    check s!"{label} batched gemmNew conj {conjA} {conjB}" <| vecEq
+      (ops.tensorGemmNew conjA conjB a A amap B bmap)
+      (Vector.tensorGemm conjA conjB a none A.toVector amap B.toVector bmap (mk _ 36).toVector rmap
+        (FinHTupleMap.Lemmas.injective_rowMajorMap _))
 
 /-- Rank 0: the one index of `h()`. -/
 abbrev g0 : Layout h() h() := FinHTupleMap.id h()
@@ -523,36 +611,82 @@ theorem injective_g2' : g2'.Injective :=
   FinHTupleMap.Lemmas.injective_of_pair (injective_s1 _) (injective_s1 _)
 
 /-- `gemv`, `ger` and `gemm` with groups of rank 0, 1 and 2 in every position. -/
-def runMatrix (label : String) (mk : (n seed : Nat) → Tensor K (Fin n)) : IO Unit := do
-  runMatVec (Ks := Ks) s!"{label} rows h(2,3) cols h(4)" mk g2 injective_g2 g1' injective_g1'
-  runMatVec (Ks := Ks) s!"{label} rows h(3) cols h(2,2)" mk g1 injective_g1 g2' injective_g2'
-  runMatVec (Ks := Ks) s!"{label} rows h(2,3) cols h(2,2)" mk g2 injective_g2 g2' injective_g2'
-  runMatVec (Ks := Ks) s!"{label} rows h() cols h(4)" mk g0 injective_g0 g1' injective_g1'
-  runMatVec (Ks := Ks) s!"{label} rows h(3) cols h()" mk g1 injective_g1 g0 injective_g0
-  runMatVec (Ks := Ks) s!"{label} rows h() cols h()" mk g0 injective_g0 g0 injective_g0
-  runMatMul (Ks := Ks) s!"{label} i h(2,3) j h(4) k h(2,2)" mk g2 injective_g2 g1' injective_g1' g2'
-  runMatMul (Ks := Ks) s!"{label} i h(3) j h(2,2) k h(4)" mk g1 injective_g1 g2' injective_g2' g1'
-  runMatMul (Ks := Ks) s!"{label} i h(3) j h(4) k h()" mk g1 injective_g1 g1' injective_g1' g0
-  runMatMul (Ks := Ks) s!"{label} i h() j h(3) k h(2,3)" mk g0 injective_g0 g1 injective_g1 g2
-  runMatMul (Ks := Ks) s!"{label} i h(4) j h() k h(3)" mk g1' injective_g1' g0 injective_g0 g1
-  runBatchMatMul (Ks := Ks) s!"{label} batch h(3) i h(2,3) j h(4) k h(2,2)" mk g1 injective_g1
+@[nospecialize] def runMatrix (ops : TensorRingOps Ks K) (label : String) (mk : (n seed : Nat) → Tensor K (Fin n)) : IO Unit := do
+  runMatVec ops s!"{label} rows h(2,3) cols h(4)" mk g2 injective_g2 g1' injective_g1'
+  runMatVec ops s!"{label} rows h(3) cols h(2,2)" mk g1 injective_g1 g2' injective_g2'
+  runMatVec ops s!"{label} rows h(2,3) cols h(2,2)" mk g2 injective_g2 g2' injective_g2'
+  runMatVec ops s!"{label} rows h(3) cols h(4)" mk g1 injective_g1 g1' injective_g1'
+  runMatVec ops s!"{label} rows h(0) cols h(4)" mk (s1 0 7 1 2) (injective_s1 _) g1' injective_g1'
+  runMatVec ops s!"{label} rows h(3) cols h(0)" mk g1 injective_g1 (s1 0 7 1 2) (injective_s1 _)
+  runMatVec ops s!"{label} rows h(2,0) cols h(2,2)" mk ((s1 2 5 1 2).pair (s1 0 4 0 1))
+    (FinHTupleMap.Lemmas.injective_of_pair (injective_s1 _) (injective_s1 _)) g2' injective_g2'
+  runMatVec ops s!"{label} rows h(2,3) cols h(0,2)" mk g2 injective_g2 ((s1 0 4 1 1).pair (s1 2 6 1 2))
+    (FinHTupleMap.Lemmas.injective_of_pair (injective_s1 _) (injective_s1 _))
+  runMatVec ops s!"{label} rows h() cols h(4)" mk g0 injective_g0 g1' injective_g1'
+  runMatVec ops s!"{label} rows h(3) cols h()" mk g1 injective_g1 g0 injective_g0
+  runMatVec ops s!"{label} rows h() cols h()" mk g0 injective_g0 g0 injective_g0
+  runMatMul ops s!"{label} i h(2,3) j h(4) k h(2,2)" mk g2 injective_g2 g1' injective_g1' g2'
+  runMatMul ops s!"{label} i h(3) j h(2,2) k h(4)" mk g1 injective_g1 g2' injective_g2' g1'
+  runMatMul ops s!"{label} i h(3) j h(4) k h(2)" mk g1 injective_g1 g1' injective_g1' (s1 2 5 1 2)
+  runMatMul ops s!"{label} i h(3) j h(4) k h(0)" mk g1 injective_g1 g1' injective_g1' (s1 0 5 1 2)
+  runMatMul ops s!"{label} i h(0) j h(2,2) k h(2,3)" mk (s1 0 7 1 2) (injective_s1 _) g2' injective_g2' g2
+  runMatMul ops s!"{label} i h(3) j h(4) k h()" mk g1 injective_g1 g1' injective_g1' g0
+  runMatMul ops s!"{label} i h() j h(3) k h(2,3)" mk g0 injective_g0 g1 injective_g1 g2
+  runMatMul ops s!"{label} i h(4) j h() k h(3)" mk g1' injective_g1' g0 injective_g0 g1
+  runBatchMatMul ops s!"{label} batch h(3) i h(4) j h(3) k h(2)" mk g1 injective_g1 g1' injective_g1' g1 injective_g1
+    (s1 2 5 1 2)
+  runBatchMatMul ops s!"{label} batch h(0) i h(4) j h(3) k h(2)" mk (s1 0 7 1 2) (injective_s1 _) g1' injective_g1'
+    g1 injective_g1 (s1 2 5 1 2)
+  runBatchMatMul ops s!"{label} batch h(3) i h(2,3) j h(4) k h(2,2)" mk g1 injective_g1
     g2 injective_g2 g1' injective_g1' g2'
-  runBatchMatMul (Ks := Ks) s!"{label} batch h(2,2) i h(3) j h() k h(4)" mk g2' injective_g2'
+  runBatchMatMul ops s!"{label} batch h(2,2) i h(3) j h() k h(4)" mk g2' injective_g2'
     g1 injective_g1 g0 injective_g0 g1'
-  runBatchMatMul (Ks := Ks) s!"{label} batch h(4) i h() j h(3) k h()" mk g1' injective_g1'
+  runBatchMatMul ops s!"{label} batch h(4) i h() j h(3) k h()" mk g1' injective_g1'
     g0 injective_g0 g1 injective_g1 g0
 
 end Generic
 
-def run : IO Unit := do
-  runAll (Ks := Buffer Float) "Float64" mkFloat
-  runAll (Ks := Buffer Complex64) "Complex64" mkComplex
+def mkFloat32 (n seed : Nat) : Tensor Float32 (Fin n) :=
+  Tensor.ofFn fun i => (rand seed i.val).toFloat32
+
+def mkComplex32 (n seed : Nat) : Tensor Complex32 (Fin n) :=
+  Tensor.ofFn fun i => ⟨(rand seed (2 * i.val)).toFloat32, (rand seed (2 * i.val + 1)).toFloat32⟩
+
+/-- Every case of the tensor algebra for the structure `ops`. -/
+@[nospecialize] unsafe def runOps {Ks K : Type} [ArrayType Ks K] [HasDefaultFlatRepr K Ks] [RingOps K] [Star K] [BEq K]
+    (ops : TensorRingOps Ks K) (label : String) (mk : (n seed : Nat) → Tensor K (Fin n)) : IO Unit := do
+  runAll ops label mk
+  runMatrix ops label mk
+  runShape ops s!"{label} h()" mk h()
+  runShape ops s!"{label} h(5)" mk h(5)
+  runShape ops s!"{label} h(0)" mk h(0)
+  runShape ops s!"{label} h(3,4)" mk h(3, 4)
+  runShape ops s!"{label} h(0,4)" mk h(0, 4)
+  runShape ops s!"{label} h(3,0)" mk h(3, 0)
+  runShape ops s!"{label} h(2,3,4)" mk h(2, 3, 4)
+  runShape ops s!"{label} h(0,3,4)" mk h(0, 3, 4)
+  runShape ops s!"{label} h(2,0,4)" mk h(2, 0, 4)
+  runShape ops s!"{label} h(2,3,0)" mk h(2, 3, 0)
+  runShape ops s!"{label} h(2,3,2,3)" mk h(2, 3, 2, 3)
+  runShape ops s!"{label} h((2,3),(2,3))" mk h((2, 3), (2, 3))
+  runShape ops s!"{label} h((2,0),(2,3))" mk h((2, 0), (2, 3))
+  runMatrixInPlace ops s!"{label} h(3) h(4)" mk h(3) h(4)
+  runMatrixInPlace ops s!"{label} h(2,3) h(4)" mk h(2, 3) h(4)
+  runMatrixInPlace ops s!"{label} h(3) h(2,2)" mk h(3) h(2, 2)
+  runMatrixInPlace ops s!"{label} h(2,3) h(2,2)" mk h(2, 3) h(2, 2)
+
+unsafe def run : IO Unit := do
+  -- the generic loops, and the ones compiled once per scalar, which the instances run below their thresholds
+  runOps (instTensorRingOpsOfArrayType : TensorRingOps (Buffer Float) Float) "generic Float64" mkFloat
+  runOps (instTensorRingOpsOfArrayType : TensorRingOps (Buffer Complex64) Complex64) "generic Complex64" mkComplex
+  runOps Loops64.ops "Loops64" mkFloat
+  runOps Loops32.ops "Loops32" mkFloat32
+  runOps LoopsC64.ops "LoopsC64" mkComplex
+  runOps LoopsC32.ops "LoopsC32" mkComplex32
   runRaw
   runContiguousAll (Ks := Buffer Float) "Float64" mkFloat
   runContiguousAll (Ks := Buffer Complex64) "Complex64" mkComplex
   runGatherAll (Ks := Buffer Float) "Float64" mkFloat
   runGatherAll (Ks := Buffer Complex64) "Complex64" mkComplex
-  runMatrix (Ks := Buffer Float) "Float64" mkFloat
-  runMatrix (Ks := Buffer Complex64) "Complex64" mkComplex
 
 end NumLean.Tests.LayoutWalkKernels

@@ -99,7 +99,8 @@ in the **current module**. So:
   (inside an extern such as `lean_array_push`) belong to the C checker.
 
 `unspecializedInstances pkg` looks at imported modules instead: it returns the instances of the package `pkg` (a prefix of module names)
-at concrete types whose methods call a `@[specialize]` function that was not specialized. `Tests/IR/InstanceMethods.lean` is the test of
+at concrete types whose methods call a `@[specialize]` function that was not specialized, or a function with instance arguments that
+reaches such a loop, each with that function. `Tests/IR/InstanceMethods.lean` is the test of
 NumLean; a package that declares instances with loops can copy it. The reason is in `docs/design/instance-methods.md`.
 
 To look at a new fast path by hand, compile a scratch file with `lake env lean -c out.c File.lean` and read the C:

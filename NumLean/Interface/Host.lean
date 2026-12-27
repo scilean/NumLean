@@ -6,6 +6,8 @@ module
 
 public import NumLean.Interface.Host.Array
 public import NumLean.Interface.Host.Buffer
+public import NumLean.Interface.Host.ComplexLoops
+public import NumLean.Interface.Host.ComplexLoopsLemmas
 public import NumLean.Interface.Host.Float
 public import NumLean.Interface.Host.Internal.Array
 public import NumLean.Interface.Host.Internal.Buffer

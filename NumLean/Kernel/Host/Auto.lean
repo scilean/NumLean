@@ -64,7 +64,7 @@ variable {R Rs : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTen
 /-- **The size-aware tensor algebra over the specification**: NumLean's generic instance where `ch` says so, the
 specification `Host.tensorRingOpsSpec` (the launches through `KernelOps`) otherwise. What
 `Host.tensorRingOpsAuto` is equal to (`Host.Lemmas.tensorRingOpsAuto_eq`). Not an instance. -/
-@[instance_reducible] def tensorRingOpsAutoSpec [KernelOps R] (ch : Choice) : TensorRingOps Rs R :=
+@[instance_reducible] noncomputable def tensorRingOpsAutoSpec [KernelOps R] (ch : Choice) : TensorRingOps Rs R :=
   tensorRingOpsDispatch ch instTensorRingOpsOfArrayType tensorRingOpsSpec
 
 /-- **The size-aware tensor algebra of a real scalar on the host**: NumLean's generic instance where `ch` says

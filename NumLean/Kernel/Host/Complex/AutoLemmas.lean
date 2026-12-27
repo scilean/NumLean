@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import NumLean.Interface.Host.ComplexLoopsLemmas
 public import NumLean.Kernel.Host.Complex.Auto
 public import NumLean.Kernel.Host.Complex.RingLemmas
 public import NumLean.Kernel.Host.DispatchLemmas
@@ -33,7 +34,7 @@ open NumLean.Tensor
 theorem tensorRingOpsAuto32_eq_generic :
     tensorRingOpsAuto32 = (instTensorRingOpsOfArrayType : TensorRingOps (Buffer Complex32) Complex32) := by
   unfold tensorRingOpsAuto32
-  rw [tensorRingOps32_eq_generic]
+  rw [tensorRingOps32_eq_generic, NumLean.Lemmas.loopsC32_eq]
   exact Host.Lemmas.tensorRingOpsDispatch_self _ _
 
 /-- **`Host.Cx.tensorRingOpsAuto64` is NumLean's generic instance** at `Complex64`: the dispatch by size changes
@@ -41,7 +42,7 @@ no bit. -/
 theorem tensorRingOpsAuto64_eq_generic :
     tensorRingOpsAuto64 = (instTensorRingOpsOfArrayType : TensorRingOps (Buffer Complex64) Complex64) := by
   unfold tensorRingOpsAuto64
-  rw [tensorRingOps64_eq_generic]
+  rw [tensorRingOps64_eq_generic, NumLean.Lemmas.loopsC64_eq]
   exact Host.Lemmas.tensorRingOpsDispatch_self _ _
 
 /-- **Every law of `LawfulTensorRingOps` for the structure by size on `Complex32`.** -/

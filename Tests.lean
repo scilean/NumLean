@@ -410,7 +410,7 @@ def groups : List (String × IO Unit) := [
   ("GemmBatchConj.run", NumLean.Tests.GemmBatchConj.run),
   ("BatchConjMatMul.run", NumLean.Tests.BatchConjMatMul.run),
   ("RankZeroKernels.run", NumLean.Tests.RankZeroKernels.run),
-  ("LayoutWalkKernels.run", NumLean.Tests.LayoutWalkKernels.run),
+  ("LayoutWalkKernels.run", unsafe NumLean.Tests.LayoutWalkKernels.run),
   ("SliceRangeOps.run", NumLean.Tests.SliceRangeOps.run),
   ("CopySliceContiguous.run", NumLean.Tests.CopySliceContiguous.run),
   ("Float64TensorAlgebraEval.run", NumLean.Tests.Float64TensorAlgebraEval.run),

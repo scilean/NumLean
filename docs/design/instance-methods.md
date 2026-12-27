@@ -9,7 +9,9 @@ registers. **The compiler does not do this inside an instance-reducible definiti
 `Lean.Compiler.LCNF.Decl.isTemplateLike` (`Lean/Compiler/LCNF/Basic.lean`) holds for such a definition, and `specializeDecl`
 (`Lean/Compiler/LCNF/Specialize.lean`) returns it as it is: the body is kept for callers that know the instance and inline it. The
 methods are compiled all the same, with the loop in its general form: boxed scalars, a closure for every operation of the scalar.
-The attributes `@[inline]` and `@[specialize]` on the instance change nothing: such definitions are skipped too.
+The attributes `@[inline]` and `@[specialize]` on the instance change nothing: such definitions are skipped too. The loop needs no
+attribute to have the fault: a function that takes an instance (`[Add α]`) is specialized by the compiler without one, and is left as
+it is in the same places.
 
 Who sees which code:
 
@@ -38,9 +40,9 @@ def totalUInt64 (xs : Array UInt64) : UInt64 := sumFrom xs 0 0
 
 ## What NumLean does
 
-The loops of the tensor algebra at a float scalar are definitions of the library, `Loops32.…` and `Loops64.…`
-(`Interface/Host/ScalarLoops.lean`), and the instances `Host.tensorRingOpsAuto32`, `tensorRingOpsAuto64` call them below their
-thresholds. The command `tensor_loops` (`Interface/Host/Internal/ScalarLoops.lean`) writes the definitions of one scalar.
+The loops of the tensor algebra at a float or complex scalar are definitions of the library, `Loops32.…`, `Loops64.…`
+(`Interface/Host/ScalarLoops.lean`), `LoopsC32.…` and `LoopsC64.…` (`Interface/Host/ComplexLoops.lean`), and the instances
+`Host.tensorRingOpsAuto32`, `…64`, `Host.Cx.tensorRingOpsAuto32`, `…64` call them below their thresholds. The command `tensor_loops` (`Interface/Host/Internal/ScalarLoops.lean`) writes the definitions of one scalar.
 
 **One definition per number of axes.** A method takes shapes of any rank, and a definition for all of them reads the rank at run
 time. A plain definition of the whole method is specialized to the scalar but not to the rank, and takes a layout, which
@@ -58,8 +60,15 @@ layout.
 A caller at a known scalar calls the same definitions. Its own code no longer has a copy of the loops.
 
 What that costs a caller at a known scalar, against a copy of the loop in its own code, in executed instructions of one call: 20 to 70
-on one axis (a function call; a call of 3 to 16 entries has 450 to 650), nothing on two axes, and 250 to 600 on three and more (the list of
-the axes, once per call and not per entry; a sum over `3x3x3` has 2400 without it), twice that for a matrix over two pairs of axes.
+on one axis (a function call; a call of 3 to 16 entries has 450 to 650), nothing on two axes, and 40 to 400 on three axes and for a
+matrix over two pairs of axes: the list of the axes, made once per call (a sum over `3x3x3` has 2400 without it). The cost does not
+grow with the shape: over `8x8x3` and `8x8x8` a call has fewer instructions than with the loop in the caller.
+
+A caller compiles about as fast as with the loops in its code: five callers of `dot`, `axpy`, `gemv` and `gemm` took 5900 heartbeats
+instead of 6500 and have 3 % less C. The loops were a small part of it; the layouts stay in the caller.
+
+The loops cost generic code nothing more. A generic `gemm` whose layouts are ready has 1800 instructions for `3x3x3`; one that makes its
+layouts in the call has 5450 more, for every size, because a layout of run-time extents is made of objects.
 
 **Nothing changes in the values**: `Loops64.ops` is the generic structure (`Lemmas.loops64_eq`, `realLoops_eq`), so the instance is
 `Host.tensorRingOpsAuto` at the decisions of the scalar (`Host.Lemmas.tensorRingOpsAuto64_eq_auto`), and the order of the additions,
@@ -69,7 +78,8 @@ and with it every bit, is that of the generic loops.
 
 * `Tests/IR/InstanceMethods.lean` goes over the compiled code of **every instance of the library** at concrete types and of the
   definitions that its methods call (`CodegenCheck.unspecializedInstances`), and fails when one calls a `@[specialize]` function that
-  was not specialized. Exceptions are listed there by name.
+  was not specialized, or a function of NumLean with an instance argument that reaches such a loop. Exceptions are listed there by name.
+  A listed name without a finding fails too.
 * The check does not see objects that a call allocates. `lake exe hostInstanceBench` measures every method from generic code and from
   code at the scalar, and compares the bits.
 
@@ -80,9 +90,12 @@ matrix operations (`StridedTensorAlgebra.lean`). Three rules, each worth a facto
 
 * **A named argument has to be ground.** `@[specialize body]` specializes only for a `body` that captures no variable (`shouldSpecialize`
   in `Lean/Compiler/LCNF/Specialize.lean` asks `isGround` of an argument named by the user); a plain `@[specialize]` does for every
-  function argument. A loop whose `body` captures the storage needs the second. With the first it runs `body` as a closure, once per row
+  function argument, with one exception: a function that is a specialized copy already is not specialized again for an argument that
+  is only a parameter of its caller (`alreadySpecialized`, the same file). A loop whose `body` captures the storage needs the second. With the first it runs `body` as a closure, once per row
   with boxed offsets, wherever no other named argument is a literal.
 * **Numbers, not `HTuple`s, go into a loop.** An extent handed to a loop as `HTuple.leaf n` is an object that the caller allocates, and
   the loop reads it again in every row. `WalkGroup` holds the numbers of a group of axes as `USize`, read once per call.
 * **Few cases in nested walks.** Where no rank is known every case of a walk is compiled, and in the product of batches four walks
   are nested. So `walkGroup2` and `walkGroup3` have two cases: one axis, and a list of axes that is made once per call.
+* **No step of a walk per row.** The walk over a list of axes runs the last two axes as one loop; a call per row that reads the next axis
+  from the list is 15 to 25 instructions per row.
