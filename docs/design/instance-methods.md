@@ -63,9 +63,11 @@ layout.
 A caller at a known scalar calls the same definitions. Its own code no longer has a copy of the loops.
 
 What that costs a caller at a known scalar, against a copy of the loop in its own code, in executed instructions of one call: 20 to 70
-on one axis (a function call; a call of 3 to 16 entries has 450 to 650), nothing on two axes, and 40 to 430 on three axes and for a
-matrix over two pairs of axes: the list of the axes, made once per call (a sum over `3x3x3` has 2400 without it, a copy 4700). The cost
-does not grow with the shape: over `8x8x3` and `8x8x8` a call has fewer instructions than with the loop in the caller.
+on one axis (a function call; a call of 3 to 16 entries has 450 to 650), nothing on two axes, and 40 to 480 on three axes and for a
+matrix over two pairs of axes: the list of the axes, made once per call (a sum over `3x3x3` has 2400 without it, a copy 4700). At
+`Float64` the cost does not grow with the shape: over `8x8x3` and `8x8x8` a call has fewer instructions than with the loop in the caller.
+At `Complex64` a call on one axis has 1 instruction more per entry in `axpy`, `mul` and `scatterAdd`, and 4 in `dot` (2280 instead of
+1970 for 64 entries); on two axes it has fewer.
 
 A caller compiles about as fast as with the loops in its code: five callers of `dot`, `axpy`, `gemv` and `gemm` took 5900 heartbeats
 instead of 6500 and have 3 % less C. The loops were a small part of it; the layouts stay in the caller.
