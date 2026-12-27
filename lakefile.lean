@@ -316,6 +316,9 @@ lean_exe hostCopyBench where
 lean_exe hostScanBench where
   root := `Benchmarks.Kernel.Host.ScanBench
 
+lean_exe hostBlockUpdateBench where
+  root := `Benchmarks.Kernel.Host.BlockUpdateBench
+
 lean_exe hostMapBench where
   root := `Benchmarks.Kernel.Host.MapBench
 

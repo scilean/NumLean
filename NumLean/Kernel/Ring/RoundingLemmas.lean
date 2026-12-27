@@ -350,7 +350,8 @@ theorem gemvNewByLanes_error_le (h0 : AddZeroExact R) {an xn : Nat} (alpha : R) 
   exact Internal.gemvNew_rows_error_le alpha A amap x xmap _ (Internal.gemvRowsRef_dotBound h0 _ A amap x xmap _) i
 
 /-- **`gemvNewByChunks`**: the bound of `LawfulRoundingTensorRingOps.tensorGemvNew_error_le` at the row-major
-position of the index `i`, with `N = cols.numel`: a row is the halving tree over `2 ^ 4` lanes. -/
+position of the index `i`, with `N = cols.numel`: a row is the halving tree over `2 ^ 4` lanes, or one fused sum
+for a matrix stored by columns. -/
 theorem gemvNewByChunks_error_le (h0 : AddZeroExact R) {an xn : Nat} (alpha : R) (A : R^[an])
     (amap : Layout (.prod rows cols) h(an)) (x : R^[xn]) (xmap : Layout cols h(xn)) (i : FinHTuple rows) :
     let N := cols.numel
@@ -365,7 +366,7 @@ theorem gemvNewByChunks_error_le (h0 : AddZeroExact R) {an xn : Nat} (alpha : R)
         Rounding.gemvUnderflow u η N |toReal alpha| := by
   rw [Internal.gemvNewByChunks_eq]
   exact Internal.gemvNew_rows_error_le alpha A amap x xmap _
-    (Internal.gemvRowsByChunks_dotBound h0 A amap x xmap _) i
+    (Internal.gemvRowsHost_dotBound h0 A amap x xmap _) i
 
 /-- **`gemvByLanes`**: the bound of `LawfulRoundingTensorRingOps.tensorGemv_error_le` at the entry `i` of the
 destination layout, with `N = cols.numel`; `beta = none` is the value `β = 0`. -/
@@ -407,7 +408,7 @@ theorem gemvByChunks_error_le (h0 : AddZeroExact R) {an xn yn : Nat} (alpha : R)
         Rounding.gemvUnderflow u η N |toReal alpha| := by
   rw [Internal.gemvByChunks_eq]
   exact Internal.gemv_rows_error_le alpha beta A amap x xmap _
-    (Internal.gemvRowsByChunks_dotBound h0 A amap x xmap _) y ymap hy i
+    (Internal.gemvRowsHost_dotBound h0 A amap x xmap _) y ymap hy i
 
 end Gemv
 

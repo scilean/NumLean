@@ -114,7 +114,7 @@ that the host does not launch; `both` for one that both launch. The kernels of t
 | `Reduce`, `Reduce/Run` | `sumLanes lg`, `sumLanes8` | the sum of a flat tensor by lanes and a halving tree | `Kernel` | `sumPartials`, `sumPartialsNew`: the second launch of `Ops.sumByLanes`, `Ops.dotByLanes` | device |
 | `Reduce/Lanes` | `sumLanesN8`, `dotLanesN8`, `gemvLanesANc lg` | the sum, the dot product and `alpha * A x` by lanes through layouts | `Kernel` | `Ops.sumByLanes`, `Ops.dotByLanes`, `Ops.gemvNewByLanes` | device |
 | `Reduce/Chunk` | `sumChunkN4`, `dotChunkN4`, `gemvChunkN4`, `gemvMatChunk4`, `gemvMatSet4` | the same reductions by `16` lanes over consecutive memory | `Kernel` | `Ops.sumByChunks`, `Ops.dotByChunks`, `Ops.gemvNewByChunks` | host |
-| `Reduce/Col`, `Reduce/ColRun` | `gemvCol tr` | `alpha * A x` for a matrix stored by columns, `tr` rows per group | `Kernel` | `Gemv.colNew` | host |
+| `Reduce/Col`, `Reduce/ColRun` | `gemvCol tr`, `gemvColAdd tr` | `alpha * A x`, and `beta * y + alpha * A x` in place, for a matrix stored by columns: `tr` rows per group, column after column | `Kernel` | `Gemv.colNew` | host |
 | `Gemm/Entry` | `gemmBatch` | a batch of matrix products, an entry per work item: the reference | `ElemKernel` | `Ops.gemmNew` | both |
 | `Gemm/Entry` | `gemmEntryA` | `alpha` times one product, an entry per work item | `ElemKernel` | `Gemm.entries` | host |
 | `Gemm/TileC` | `gemmTileC tm tn` | a `tm x tn` tile of one product of a batch per work item, the operands through their strides | `Kernel` | `Gemm.tiledC` | host |

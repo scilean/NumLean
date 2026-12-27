@@ -23,6 +23,9 @@ in `Ops/Internal/Gemv.lean`:
 * `gemvRowsMat_eq`, `gemvNewMat_eq`, `gemvSetMat_eq`, `gemvRowsByChunksMat_eq`: for a matrix the launches are the
   rows of `gemvRowsByChunks` (scaled, stored through the layout of `y`): the same tensors in every model, bit for
   bit on floats.
+
+For a matrix stored by columns `gemvNewByChunks` and `gemvByChunks` sum a row column after column, in one lane
+(`Internal.getElem_gemvNewCols`, `Internal.gemvRowsHost`).
 -/
 
 @[expose] public section

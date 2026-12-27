@@ -45,7 +45,8 @@ walk the whole array with the stride `P`** (a device: every step reads one conti
 | `gemvChunkN lg r`, `gemvChunkN4` | `Reduce/Chunk.lean` | the rows of `A x` for a layout of any rank and a row-major `x` | `Ops.gemvRowsByChunks` | the host |
 | `gemvMatChunk lg`, `gemvMatChunk4` | `Reduce/Chunk.lean` | the rows of `A x` for a matrix, from the offsets and strides of `A` and `x`: no division, no gather | `Ops.gemvRowsMat` | the host |
 | `gemvMatSet lg`, `gemvMatSet4` | `Reduce/Chunk.lean` | `gemvMatChunk` storing `alpha` times the row through a layout of `y` | `Ops.gemvNewMat`, `Ops.gemvSetMat` | the host |
-| `gemvCol tr` | `Reduce/Col.lean`, `Reduce/ColRun.lean` | the sums of `gemvMatChunk` for a matrix stored by columns, a block of `tr` rows per group; the launch `Gemv.colNew` | `Ops.gemvNewMat`, for a matrix stored by columns | the host |
+| `gemvCol tr` | `Reduce/Col.lean`, `Reduce/ColRun.lean` | `alpha * A x` for a matrix stored by columns: a block of `tr` rows per group, summed column after column; the launch `Gemv.colNew` | `Ops.gemvNewCols` | the host |
+| `gemvColAdd tr` | `Reduce/Col.lean` | `beta * y + alpha * A x` in place, the same sums, for consecutive entries of `y` | `Ops.gemvAddCols` | the host |
 
 The kernels of the rows of a matrix-vector product with the same number of lanes store the same bits, in either
 order of the loops (a lane of a row is the same sum): a launch of `gemvChunkN lg r` stores what a launch of

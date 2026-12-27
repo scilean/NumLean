@@ -89,6 +89,49 @@ def fill2Loop {n m : Nat} (lo hi lo' hi' : Nat) (g : R^[2, 2, 3]) (u : R^[n, m, 
     fillCell2 (fun a s => if a.val = 0 then if s.val = 0 then lo else hi else if s.val = 0 then lo' else hi')
       (fun a s => ⊞ (k : Fin 3) => g[(a, s, k)]) u c
 
+/-- The state of the cell of `u` that the cell `c` of the block reads, on a grid of three axes, for the codes of the sides of each
+axis. -/
+@[inline] def fillCell3 {n m l : Nat} (lo hi lo' hi' lo'' hi'' : Nat) (u : R^[n, m, l, 3])
+    (c : Fin (n + 2 + 2) × Fin (m + 2 + 2) × Fin (l + 2 + 2)) : R^⟦3⟧ :=
+  ⊞ (k : Fin 3) => if h : 0 < n ∧ 0 < m ∧ 0 < l then
+    u[((⟨fillCoord lo hi n c.1.val, by simp only [fillCoord]; omega⟩ : Fin n),
+      (⟨fillCoord lo' hi' m c.2.1.val, by simp only [fillCoord]; omega⟩ : Fin m),
+      (⟨fillCoord lo'' hi'' l c.2.2.val, by simp only [fillCoord]; omega⟩ : Fin l), k)] else 0
+
+/-- The block of `u` on a grid of three axes: the cells of `fill` on each axis, without the data of the sides. -/
+def fill3 {n m l : Nat} (lo hi lo' hi' lo'' hi'' : Nat) (u : R^[n, m, l, 3]) :
+    Tensor (R^⟦3⟧) (Fin (n + 2 + 2) × Fin (m + 2 + 2) × Fin (l + 2 + 2)) :=
+  Tensor.ofFnK fun c : Fin (n + 2 + 2) × Fin (m + 2 + 2) × Fin (l + 2 + 2) => fillCell3 lo hi lo' hi' lo'' hi'' u c
+
+/-- `fill3` by Lean's loop. -/
+def fill3Loop {n m l : Nat} (lo hi lo' hi' lo'' hi'' : Nat) (u : R^[n, m, l, 3]) :
+    Tensor (R^⟦3⟧) (Fin (n + 2 + 2) × Fin (m + 2 + 2) × Fin (l + 2 + 2)) :=
+  Tensor.ofFn fun c : Fin (n + 2 + 2) × Fin (m + 2 + 2) × Fin (l + 2 + 2) => fillCell3 lo hi lo' hi' lo'' hi'' u c
+
+/-! ### The plain clamp
+
+`min(i - 2, n - 1)` on every axis: the outflow of a block, without a test on the sides. The index of each axis has exactly two upper
+bounds in the numbers of the launch. -/
+
+/-- The entry of `u` that a cell of the block reads, on two axes. -/
+@[inline] def clampCell2 {n m : Nat} (u : R^[n, m]) (c : Fin (n + 2 + 2) × Fin (m + 2 + 2)) : R :=
+  if h : 0 < n ∧ 0 < m then
+    u[((⟨min (c.1.val - 2) (n - 1), by omega⟩ : Fin n), (⟨min (c.2.val - 2) (m - 1), by omega⟩ : Fin m))] else 0
+
+/-- The block of `u` on two axes, every cell the nearest one inside. -/
+def clamp2 {n m : Nat} (u : R^[n, m]) : R^[n + 2 + 2, m + 2 + 2] :=
+  Tensor.ofFnK fun c : Fin (n + 2 + 2) × Fin (m + 2 + 2) => clampCell2 u c
+
+/-- The entry of `u` that a cell of the block reads, on three axes. -/
+@[inline] def clampCell3 {n m l : Nat} (u : R^[n, m, l]) (c : Fin (n + 2 + 2) × Fin (m + 2 + 2) × Fin (l + 2 + 2)) : R :=
+  if h : 0 < n ∧ 0 < m ∧ 0 < l then
+    u[((⟨min (c.1.val - 2) (n - 1), by omega⟩ : Fin n), (⟨min (c.2.1.val - 2) (m - 1), by omega⟩ : Fin m),
+      (⟨min (c.2.2.val - 2) (l - 1), by omega⟩ : Fin l))] else 0
+
+/-- The block of `u` on three axes, every cell the nearest one inside. -/
+def clamp3 {n m l : Nat} (u : R^[n, m, l]) : R^[n + 2 + 2, m + 2 + 2, l + 2 + 2] :=
+  Tensor.ofFnK fun c : Fin (n + 2 + 2) × Fin (m + 2 + 2) × Fin (l + 2 + 2) => clampCell3 u c
+
 /-! ### At the floats
 
 In this module, for the test and for the benchmark `hostKernelLaunchBench halo`. -/
@@ -107,5 +150,16 @@ In this module, for the test and for the benchmark `hostKernelLaunchBench halo`.
 @[noinline] def fill2At64 {n m : Nat} (lo hi lo' hi' : Nat) (g : Float^[2, 2, 3]) (u : Float^[n, m, 3]) :
     Tensor (Float^⟦3⟧) (Fin (n + 2 + 2) × Fin (m + 2 + 2)) :=
   fill2 lo hi lo' hi' g u
+
+/-- `fill3` at `Float64`. -/
+@[noinline] def fill3At64 {n m l : Nat} (lo hi lo' hi' lo'' hi'' : Nat) (u : Float^[n, m, l, 3]) :
+    Tensor (Float^⟦3⟧) (Fin (n + 2 + 2) × Fin (m + 2 + 2) × Fin (l + 2 + 2)) :=
+  fill3 lo hi lo' hi' lo'' hi'' u
+
+/-- `clamp2` at `Float64`. -/
+@[noinline] def clamp2At64 {n m : Nat} (u : Float^[n, m]) : Float^[n + 2 + 2, m + 2 + 2] := clamp2 u
+
+/-- `clamp3` at `Float64`. -/
+@[noinline] def clamp3At64 {n m l : Nat} (u : Float^[n, m, l]) : Float^[n + 2 + 2, m + 2 + 2, l + 2 + 2] := clamp3 u
 
 end NumLean.Tests.KernelLang.Host.HaloFill

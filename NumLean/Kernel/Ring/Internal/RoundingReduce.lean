@@ -364,6 +364,24 @@ theorem gemvRowsByChunks_dotBound (h0 : AddZeroExact R) {an xn : Nat} (A : R^[an
       (∑ j : FinHTuple cols, |toReal (A.atLayout amap (ti.prod j)) * toReal (x.atLayout xmap j)|) :=
   rows_dotBound h0 4 A amap x xmap ti (getElem_gemvRowsByChunks A amap x xmap zero _) hfin
 
+/-- **A row of `gemvRowsHost` has the invariant of a fused sum of its `cols.numel` products**: one lane for a matrix stored by columns,
+else the tree over `2 ^ 4` lanes. -/
+theorem gemvRowsHost_dotBound (h0 : AddZeroExact R) {an xn : Nat} (A : R^[an])
+    (amap : Layout (.prod rows cols) h(an)) (x : R^[xn]) (xmap : Layout cols h(xn)) (zero : R^[rows.numel])
+    (ti : FinHTuple rows) (hfin : ROps.IsFinite (gemvRowsHost A amap x xmap zero)[IndexType.toFin ti]) :
+    DotBound (unitRoundoff R) (underflowBound R) cols.numel
+      (toReal (gemvRowsHost A amap x xmap zero)[IndexType.toFin ti])
+      (∑ j : FinHTuple cols, toReal (A.atLayout amap (ti.prod j)) * toReal (x.atLayout xmap j))
+      (∑ j : FinHTuple cols, |toReal (A.atLayout amap (ti.prod j)) * toReal (x.atLayout xmap j)|) := by
+  unfold gemvRowsHost at hfin ⊢
+  split at hfin
+  · rename_i hc
+    simp only [hc, ↓reduceIte]
+    exact gemvRowsRef_dotBound h0 0 A amap x xmap zero ti hfin
+  · rename_i hc
+    simp only [hc]
+    exact gemvRowsByChunks_dotBound h0 A amap x xmap zero ti hfin
+
 /-- The value `scatterOpt` gives a destination from the row `i` of `scalAll alpha P`, for a tensor of rows `P` whose
 rows have the invariant of a fused sum of their products: the bound of
 `LawfulRoundingTensorRingOps.tensorGemv_error_le`, with `N = cols.numel`. -/

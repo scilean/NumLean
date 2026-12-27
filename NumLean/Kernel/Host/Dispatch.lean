@@ -7,6 +7,7 @@ module
 public import NumLean.Interface.Host.TensorAlgebra
 public import NumLean.Kernel.Run.Layout
 public import NumLean.Kernel.Ops.ReduceDense
+public import NumLean.Kernel.Ops.Gemv
 public import NumLean.Kernel.Host.Tuning
 public import NumLean.Kernel.Host.Team
 
@@ -111,11 +112,17 @@ operation's compiled kernels run on several threads (`parWorth`). -/
 
 /-- The decision of a matrix-vector product: the work is `rows * cols`; a matrix (`rows` and `cols` of one axis)
 is of the class `fast` when the matrix and the vector are consecutive memory (`rm ()`), `strided` otherwise; other
-shapes are `many` when the matrix is consecutive memory (`rmA ()`), `other` otherwise. -/
+shapes are `many` when the matrix is consecutive memory (`rmA ()`), `other` otherwise. Two kinds of matrices do not wait for the floor
+of `op`, which is that of a square matrix: one stored by columns (`byCols ()`, `Ops.byCols`) is decided by the floor of `gemvByCols` alone,
+and one of the class `fast` runs the compiled kernel when its rows are as long as the compiled dot product asks for (the floor of `dot`). -/
 @[inline] def matSmall {rr rc : Rank} (t : Tuning.Table) (op : Tuning.Op) (rows : Shape rr) (cols : Shape rc)
-    (rm rmA : Unit → Bool) : Bool :=
+    (byCols rm rmA : Unit → Bool) : Bool :=
   match rows, cols with
-  | .leaf I, .leaf J => decideBy t op (I * J) fun _ => if rm () then .fast else .strided
+  | .leaf I, .leaf J =>
+    if t.below op (I * J) && t.below .gemvByCols (I * J) && t.below .dot J then true
+    else if byCols () then t.below .gemvByCols (I * J)
+    else if !t.below .dot J && I != 0 && rm () then false
+    else decideBy t op (I * J) fun _ => if rm () then .fast else .strided
   | rows, cols => decideBy t op (rows.numel * cols.numel) fun _ => if rmA () then .many else .other
 
 /-- The decision of a matrix product: the work is `i * j * k`, the work of one matrix of the batch, of the class
@@ -146,7 +153,8 @@ value: `Host.Tuning.current` is fixed when NumLean is built (`Kernel/Host/Tuning
   mul {_ _ _ shape} xmap ymap :=
     vecSmall t .mul shape (fun _ => Layout.isRowMajor xmap && Layout.isRowMajor ymap) (par := true)
   gemv {_ _ _ _ _ rows cols} amap xmap _ :=
-    matSmall t .gemv rows cols (fun _ => Layout.isRowMajor amap && Layout.isRowMajor xmap) fun _ => Layout.isRowMajor amap
+    matSmall t .gemv rows cols (fun _ => Ops.byCols amap) (fun _ => Layout.isRowMajor amap && Layout.isRowMajor xmap)
+      fun _ => Layout.isRowMajor amap
   ger {_ _ _ _ _ rows cols} _ _ _ :=
     match rows, cols with
     | .leaf I, .leaf J => if parWorth t (I * J) then false else decideBy t .ger (I * J) fun _ => .fast
@@ -155,7 +163,8 @@ value: `Host.Tuning.current` is fixed when NumLean is built (`Kernel/Host/Tuning
   gemm {_ _ _ _ _ _ _ bs is js ks} amap bmap cmap :=
     mulSmall t tile .gemm bs is js ks fun _ => Layout.plain amap && Layout.plain bmap && Layout.plain cmap
   gemvNew {_ _ _ _ rows cols} amap xmap :=
-    matSmall t .gemvNew rows cols (fun _ => Layout.isRowMajor amap && Layout.isRowMajor xmap) fun _ => Layout.isRowMajor amap
+    matSmall t .gemvNew rows cols (fun _ => Ops.byCols amap) (fun _ => Layout.isRowMajor amap && Layout.isRowMajor xmap)
+      fun _ => Layout.isRowMajor amap
   gemmNew {_ _ _ _ _ _ bs is js ks} amap bmap :=
     mulSmall t tile .gemmNew bs is js ks fun _ => Layout.plain amap && Layout.plain bmap
 

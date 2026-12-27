@@ -212,7 +212,7 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
       - `Kernel/Lib/Internal/Update/`: The updates in place: what they store, independence, and that they may store into what they read
     - `Kernel/Lib/Reduce/`: Reductions: the sum as a fixed tree, and lane programs
       - `Kernel/Lib/Reduce/Chunk.lean`: Reductions on the host: the lanes over consecutive memory
-      - `Kernel/Lib/Reduce/Col.lean`: The matrix-vector product of a matrix stored by columns, in the order of the host
+      - `Kernel/Lib/Reduce/Col.lean`: The rows of a matrix stored by columns
       - `Kernel/Lib/Reduce/ColRun.lean`: The rows of a matrix stored by columns: the launch
       - `Kernel/Lib/Reduce/Lanes.lean`: Reductions on a device: lanes through layouts of any rank
       - `Kernel/Lib/Reduce/Run.lean`: The sum on tensors: the partial sums of the lanes

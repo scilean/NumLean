@@ -21,10 +21,11 @@ The four runs of the bounds analysis find different conditions for the halo fill
 * **The number of conditions** is at most the sum over the runs, for one axis and for two. Joined into one conjunction,
   the conditions of `fill` would be tens of thousands, and its registration (`HaloFill/Registered.lean`) would take minutes.
 * `run` (the group `KernelLang.Host.HaloFill.run`):
-  * the launches of both fills for every pair of codes of the sides of an axis, on grids of one to a few cells, at `Float64`
+  * the launches of the fills on one, two and three axes with codes of every kind of the sides of an axis, and of the plain clamp
+    `u[min(i - 2, n - 1), min(j - 2, m - 1)]` on two and on three axes, on grids of one to a few cells, at `Float64`
     and `Float32`: the bits are those of Lean's loop, and every launch runs without bounds tests, by the bound `n - 1` of the clamp
     `min(a, n - 1)`: a list of conditions holds, and the entry in C says so (`fill`), or `Host.Jit.testedLaunches` counts
-    none of them (`fill2`). Other clamped indices on two axes and fills on three are not covered (`docs/design/kernels.md`);
+    none of them (the others);
   * **the entry in C tries every list**: on launches of the periodic neighbour `prev` (`Tests/Kernel/Machine/Neighbours.lean`,
     four lists of conditions), its verdict is that of `Host.verdict`; the first list that holds is the first, the second or
     the third for some launch (the fourth holds only where one of these does). On numbers beyond `2^31`, `2^63` and `2^64`
@@ -47,6 +48,9 @@ def sizes (k : Kernel) : Option (List Nat) := (k.boundsWhen true).map (·.map Li
 
 #guard sizes fill.ofFnK_1.toKernel == some [21, 19, 18, 16]
 #guard sizes fill2.ofFnK_1.toKernel == some [36, 32, 30, 29]
+#guard sizes fill3.ofFnK_1.toKernel == some [39, 39, 36, 27]
+#guard sizes clamp2.ofFnK_1.toKernel == some [8, 6, 6]
+#guard sizes clamp3.ofFnK_1.toKernel == some [12, 9, 9]
 
 /-! ### Launches -/
 
@@ -84,6 +88,10 @@ def bits64 {J : Type} {nJ : Nat} [IndexType J nJ] (x : Tensor (Float^⟦3⟧) J)
 def bits32 {J : Type} {nJ : Nat} [IndexType J nJ] (x : Tensor (Float32^⟦3⟧) J) : Array UInt64 :=
   (Array.finRange nJ).flatMap fun j => (Array.finRange 3).map fun k => x[IndexType.fromFin (I := J) j][k].toBits.toUInt64
 
+/-- The bits of a tensor at `Float64`. -/
+def entries64 {J : Type} {nJ : Nat} [IndexType J nJ] (x : Tensor Float J) : Array UInt64 :=
+  (Array.finRange nJ).map fun j => x[IndexType.fromFin (I := J) j].toBits
+
 /-- The codes of the two sides of an axis: periodic, or any two of an end cell, a mirror and a value. -/
 def codes : List (Nat × Nat) := (3, 3) :: (List.range 3).flatMap fun lo => (List.range 3).map fun hi => (lo, hi)
 
@@ -111,6 +119,24 @@ def checkFill2 (n m : Nat) : IO Unit := do
     for (lo', hi') in codes do
       same s!"fill2 {lo} {hi} {lo'} {hi'} over {n} x {m} cells" (bits64 (fill2At64 lo hi lo' hi' g u))
         (bits64 (fill2Loop lo hi lo' hi' g u))
+
+/-- **The launches of `fill3`** over `n × m × l` cells, with codes of every kind on each axis: the bits. -/
+def checkFill3 (n m l : Nat) : IO Unit := do
+  let u : Float^[n, m, l, 3] := (vecF 9 : Float^[n * (m * (l * 3))]).reindex rfl
+  for (lo, hi) in codes do
+    for (lo', hi') in [(3, 3), (0, 1), (2, 0)] do
+      for (lo'', hi'') in [(3, 3), (1, 0), (0, 2)] do
+        same s!"fill3 {lo} {hi} {lo'} {hi'} {lo''} {hi''} over {n} x {m} x {l} cells"
+          (bits64 (fill3At64 lo hi lo' hi' lo'' hi'' u)) (bits64 (fill3Loop lo hi lo' hi' lo'' hi'' u))
+
+/-- **The launches of the plain clamps** on two and on three axes: the values of Lean's loop. -/
+def checkClamps (n m l : Nat) : IO Unit := do
+  let u : Float^[n, m] := (vecF 9 : Float^[n * m]).reindex rfl
+  same s!"clamp2 over {n} x {m}" (entries64 (clamp2At64 u))
+    (entries64 (Tensor.ofFn (clampCell2 u) : Float^[n + 2 + 2, m + 2 + 2]))
+  let u : Float^[n, m, l] := (vecF 9 : Float^[n * (m * l)]).reindex rfl
+  same s!"clamp3 over {n} x {m} x {l}" (entries64 (clamp3At64 u))
+    (entries64 (Tensor.ofFn (clampCell3 u) : Float^[n + 2 + 2, m + 2 + 2, l + 2 + 2]))
 
 /-- **The entry of `prev`** against `Host.verdict` on launches over `g < 8` cells with `-1 ≤ n < 9` and `x` of fewer than 18
 scalars. Returns how often each set of lists of conditions held. -/
@@ -183,9 +209,12 @@ def run : IO Unit := do
   let tested ← Host.Jit.testedLaunches
   checkFill2 1 2
   checkFill2 4 3
+  checkFill3 1 2 1
+  checkFill3 2 3 4
+  for (n, m, l) in [(1, 1, 1), (1, 4, 2), (3, 2, 5)] do checkClamps n m l
   let tested' ← Host.Jit.testedLaunches
   unless tested' == tested do
-    throw <| IO.userError s!"fill2: launches run with bounds tests: {tested'}, before {tested}"
+    throw <| IO.userError s!"fill2, fill3 or the plain clamps: launches run with bounds tests: {tested'}, before {tested}"
   let t3 ← IO.monoMsNow
   IO.println s!"periodic neighbour: the lists of conditions that hold, and how often: {← checkPrev}"
   let (seen, _) ← checkBig "prev" prev.toKernel rfl (bigInts.map fun n => ([n], (n, ())))
@@ -194,6 +223,6 @@ def run : IO Unit := do
     (bigInts.flatMap fun a => bigInts.map fun b => ([a, b], (a, b, ())))
   IO.println s!"second neighbour on great numbers: (entry, Host.verdict) and how often: {seen.toList}; accepted by a later list: {later}"
   if later == 0 then throw <| IO.userError "next2: no launch with a great number is accepted by a later list"
-  IO.println s!"halo fill: the conditions {t1 - t0} ms, the launches {t2 - t1} ms, those of the plane fill {t3 - t2} ms"
+  IO.println s!"halo fill: the conditions {t1 - t0} ms, the launches {t2 - t1} ms, those on two and three axes {t3 - t2} ms"
 
 end NumLean.Tests.KernelLang.Host.HaloFill

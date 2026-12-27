@@ -39,7 +39,7 @@ attribute [jit_precompile Float32, Float64 (r := 0, 1, 2, 3, 4, 5, 6)] gatherN.b
 
 attribute [jit_precompile Float32, Float64 (target "avx512f", "avx2,fma", "default")] gemvMatChunk4 gemvMatSet4
 attribute [jit_precompile Float32, Float64 (r := 0, 1, 2, 3, 4, 5, 6) (target "avx512f", "avx2,fma", "default")] gemvChunkN4
-attribute [jit_precompile Float32, Float64] gemvCol32
+attribute [jit_precompile Float32, Float64 (target "avx512f", "avx2,fma", "default")] gemvCol32 gemvColAdd32
 
 attribute [jit_precompile Float32, Float64 (target "avx512f", "avx2,fma", "default")] gerRowsK gerColsK
 attribute [jit_precompile Float32, Float64 (r := 0, 1, 2, 3, 4, 5, 6)] gerN.built

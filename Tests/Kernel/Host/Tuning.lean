@@ -54,11 +54,13 @@ namespace old
     if s.numel < one then true
     else if rm () then decide (s.numel < many) else true
 
-@[inline] def matSmall {rr rc : Rank} (rows : Shape rr) (cols : Shape rc) (one many : Nat) (rm rmA : Unit → Bool) :
-    Bool :=
+@[inline] def matSmall {rr rc : Rank} (rows : Shape rr) (cols : Shape rc) (one many byColsFrom longFrom : Nat)
+    (byCols rm rmA : Unit → Bool) : Bool :=
   match rows, cols with
   | .leaf I, .leaf J =>
-    if I * J < one then true
+    if byCols () then decide (I * J < byColsFrom)
+    else if I != 0 && decide (longFrom ≤ J) && rm () then false
+    else if I * J < one then true
     else if rm () then false else decide (I * J < many)
   | rows, cols =>
     if rows.numel * cols.numel < one then true
@@ -91,7 +93,8 @@ def choice (tile : Nat → Nat → Bool) (one strided many : Tuning.Op → Nat) 
   mul {_ _ _ shape} xmap ymap :=
     vecSmall shape (one .mul) (strided .mul) (many .mul) false fun _ => Layout.isRowMajor xmap && Layout.isRowMajor ymap
   gemv {_ _ _ _ _ rows cols} amap xmap _ :=
-    matSmall rows cols (one .gemv) (many .gemv) (fun _ => Layout.isRowMajor amap && Layout.isRowMajor xmap) fun _ => Layout.isRowMajor amap
+    matSmall rows cols (one .gemv) (many .gemv) (one .gemvByCols) (one .dot) (fun _ => Ops.byCols amap)
+      (fun _ => Layout.isRowMajor amap && Layout.isRowMajor xmap) fun _ => Layout.isRowMajor amap
   ger {_ _ _ _ _ rows cols} _ _ _ :=
     match rows, cols with
     | .leaf I, .leaf J => decide (I * J < (one .ger))
@@ -99,7 +102,8 @@ def choice (tile : Nat → Nat → Bool) (one strided many : Tuning.Op → Nat) 
   gemm {_ _ _ _ _ _ _ bs is js ks} amap bmap cmap :=
     mulSmall tile bs is js ks (one .gemm) (many .gemm) fun _ => Layout.plain amap && Layout.plain bmap && Layout.plain cmap
   gemvNew {_ _ _ _ rows cols} amap xmap :=
-    matSmall rows cols (one .gemvNew) (many .gemvNew) (fun _ => Layout.isRowMajor amap && Layout.isRowMajor xmap) fun _ => Layout.isRowMajor amap
+    matSmall rows cols (one .gemvNew) (many .gemvNew) (one .gemvByCols) (one .dot) (fun _ => Ops.byCols amap)
+      (fun _ => Layout.isRowMajor amap && Layout.isRowMajor xmap) fun _ => Layout.isRowMajor amap
   gemmNew {_ _ _ _ _ _ bs is js ks} amap bmap :=
     mulSmall tile bs is js ks (one .gemmNew) (many .gemmNew) fun _ => Layout.plain amap && Layout.plain bmap
 
@@ -184,10 +188,11 @@ def matAll (a b : Choice) : Bool :=
     mulSame a b (Layout.rowMajor (h(2).prod (h(4).prod h(n)))) (Layout.rowMajor (h(2).prod (h(n).prod h(n))))
       (Layout.rowMajor (h(2).prod (h(4).prod h(n))))
 
-/-- The thresholds measured before the tables, for the class `fast` (both precisions). -/
+/-- The thresholds measured before the tables, for the class `fast` (both precisions), and the one of a matrix stored by columns. -/
 def oldOne : Tuning.Op → Nat
   | .sum => 320 | .axpy => 128 | .axpySelf => 128 | .scal => 160 | .dot => 384 | .mul => 256 | .gemv => 10000
-  | .ger => 256 | .gemm => 6000 | .gemvNew => 5000 | .gemmNew => 1000 | _ => 0
+  | .ger => 256 | .gemm => 6000 | .gemvNew => 5000 | .gemmNew => 1000
+  | .gemvByCols => 256 | _ => 0
 
 /-- The thresholds measured before the tables, for the updates through a strided layout of one axis. -/
 def oldStrided : Tuning.Op → Nat
@@ -216,6 +221,23 @@ def narrowBatchOK : Bool :=
     c.gemm (r3 8 64 64) (r3 8 64 4) (r3 8 64 4) == true &&
     c.gemmNew (r2 64 64) (r2 64 4) == false && c.gemmNew (r2 4 64) (r2 64 64) == false &&
     c.gemmNew (r3 8 64 64) (r3 8 64 64) == false && c.gemm (r3 8 64 64) (r3 8 64 64) (r3 8 64 64) == false
+
+/-- **A matrix stored by columns with at least `32` rows runs the compiled kernel from the floor of `gemvByCols` on**, in both products and
+for every number of columns; one with fewer rows does not. -/
+def byColsOK : Bool :=
+  [choice32, choice64].all fun c =>
+    let new (i k : Nat) := c.gemvNew (Layout.colMajor h(i, k)) (Layout.rowMajor h(k))
+    let upd (i k : Nat) := c.gemv (Layout.colMajor h(i, k)) (Layout.rowMajor h(k)) (Layout.rowMajor h(i))
+    [new, upd].all fun f =>
+      f 1000 1 == false && f 64 4 == false && f 64 3 == true && f 32 8 == false && f 31 9 == true && f 32 1 == true
+
+/-- **A matrix of consecutive memory whose rows are as long as the compiled dot product asks for runs the compiled kernel**, from one row
+on; one with shorter rows waits for the floor of the method. -/
+def longRowsOK : Bool :=
+  [choice32, choice64].all fun c =>
+    let new (i k : Nat) := c.gemvNew (Layout.rowMajor h(i, k)) (Layout.rowMajor h(k))
+    let upd (i k : Nat) := c.gemv (Layout.rowMajor h(i, k)) (Layout.rowMajor h(k)) (Layout.rowMajor h(i))
+    [new, upd].all fun f => f 1 384 == false && f 4 1000 == false && f 1 383 == true && f 5 383 == true && f 0 1000 == true
 
 /-- The default table of `Float32` makes the decisions of the thresholds measured before the tables, on one
 thread: the schedule of the element-wise kernels serial (with it, a call that may be worth several threads takes the
@@ -425,6 +447,8 @@ def run : IO Unit := do
   check "default32_same" default32_same
   check "default64_same" default64_same
   check "narrowBatch" narrowBatchOK
+  check "byCols" byColsOK
+  check "longRows" longRowsOK
   check "roundTrip" roundTrip
   check "oneLine" oneLineOK
   check "floor" floorOK
