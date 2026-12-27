@@ -62,7 +62,7 @@ scoped macro "tensor_loops_eq" : tactic => `(tactic| (
       rcases r with _ | _ | ⟨_ | _ | _, _ | _ | _⟩ <;> first
         | rfl
         | exact match shape, xmap, ymap, hinj with
-            | .leaf _, ⟨⟨.leaf _, .leaf (.leaf _)⟩, _⟩, ⟨⟨.leaf _, .leaf (.leaf _)⟩, _⟩, hinj => rfl
+            | .leaf _, ⟨⟨.leaf _, .leaf (.leaf _)⟩, _⟩, ⟨⟨.leaf _, .leaf (.leaf _)⟩, _⟩, hinj => by share_eq
         | exact match shape, xmap, ymap, hinj with
             | .prod (.leaf _) (.leaf _), ⟨⟨.leaf _, .prod (.leaf (.leaf _)) (.leaf (.leaf _))⟩, _⟩,
                 ⟨⟨.leaf _, .prod (.leaf (.leaf _)) (.leaf (.leaf _))⟩, _⟩, hinj => rfl
@@ -85,7 +85,7 @@ scoped macro "tensor_loops_eq" : tactic => `(tactic| (
       rcases r with _ | _ | ⟨_ | _ | _, _ | _ | _⟩ <;> first
         | rfl
         | exact match shape, xmap, ymap with
-            | .leaf _, ⟨⟨.leaf _, .leaf (.leaf _)⟩, _⟩, ⟨⟨.leaf _, .leaf (.leaf _)⟩, _⟩ => rfl
+            | .leaf _, ⟨⟨.leaf _, .leaf (.leaf _)⟩, _⟩, ⟨⟨.leaf _, .leaf (.leaf _)⟩, _⟩ => by share_eq
         | exact match shape, xmap, ymap with
             | .prod (.leaf _) (.leaf _), ⟨⟨.leaf _, .prod (.leaf (.leaf _)) (.leaf (.leaf _))⟩, _⟩,
                 ⟨⟨.leaf _, .prod (.leaf (.leaf _)) (.leaf (.leaf _))⟩, _⟩ => rfl
@@ -93,7 +93,7 @@ scoped macro "tensor_loops_eq" : tactic => `(tactic| (
       rcases r with _ | _ | ⟨_ | _ | _, _ | _ | _⟩ <;> first
         | rfl
         | exact match shape, xmap, ymap, hinj with
-            | .leaf _, ⟨⟨.leaf _, .leaf (.leaf _)⟩, _⟩, ⟨⟨.leaf _, .leaf (.leaf _)⟩, _⟩, hinj => rfl
+            | .leaf _, ⟨⟨.leaf _, .leaf (.leaf _)⟩, _⟩, ⟨⟨.leaf _, .leaf (.leaf _)⟩, _⟩, hinj => by share_eq
         | exact match shape, xmap, ymap, hinj with
             | .prod (.leaf _) (.leaf _), ⟨⟨.leaf _, .prod (.leaf (.leaf _)) (.leaf (.leaf _))⟩, _⟩,
                 ⟨⟨.leaf _, .prod (.leaf (.leaf _)) (.leaf (.leaf _))⟩, _⟩, hinj => rfl
@@ -141,13 +141,13 @@ scoped macro "tensor_loops_eq" : tactic => `(tactic| (
 /-- **`Loops32.ops` are the generic loops** (`realLoops`, which is `instTensorRingOpsOfArrayType` by `realLoops_eq`). -/
 theorem loops32_eq : Loops32.ops = realLoops := by
   unfold Loops32.ops Loops32.sum Loops32.axpy Loops32.axpySelf Loops32.scal Loops32.dot Loops32.mul Loops32.gemv
-    Loops32.ger Loops32.gemm Loops32.gemvNew Loops32.gemmNew
+    Loops32.ger Loops32.gemm Loops32.gemvNew Loops32.gemmNew Loops32.axpy₁ Loops32.dot₁ Loops32.mul₁
   tensor_loops_eq
 
 /-- **`Loops64.ops` are the generic loops** (`realLoops`, which is `instTensorRingOpsOfArrayType` by `realLoops_eq`). -/
 theorem loops64_eq : Loops64.ops = realLoops := by
   unfold Loops64.ops Loops64.sum Loops64.axpy Loops64.axpySelf Loops64.scal Loops64.dot Loops64.mul Loops64.gemv
-    Loops64.ger Loops64.gemm Loops64.gemvNew Loops64.gemmNew
+    Loops64.ger Loops64.gemm Loops64.gemvNew Loops64.gemmNew Loops64.axpy₁ Loops64.dot₁ Loops64.mul₁
   tensor_loops_eq
 
 end NumLean.Lemmas

@@ -45,6 +45,30 @@ def Layout.InBounds {r : Rank} (shape : Shape r) (off : Nat) (strides : HTuple (
     (h : Layout.InBounds shape off strides n) : Layout shape h(n) :=
   ⟨⟨.leaf off, strides⟩, h⟩
 
+/-- A layout of one axis with the offset and the stride of another one stays in bounds. (Proof obligation of the loops that run one
+index through two operands: `axpy₁`, `mul₁`, `dot₁`, `scatterAdd₁`.) -/
+theorem Lemmas.inBounds_share {k m xo xs yo ys : Nat} (h : yo = xo ∧ ys = xs)
+    (hy : Layout.InBounds (.leaf k) yo (.leaf (.leaf ys)) m) : Layout.InBounds (.leaf k) xo (.leaf (.leaf xs)) m := by
+  obtain ⟨rfl, rfl⟩ := h
+  exact hy
+
+/-- The layout of `inBounds_share` is the layout itself. -/
+theorem Lemmas.ofStrides_share {k m xo xs yo ys : Nat} (h : yo = xo ∧ ys = xs)
+    (hy : Layout.InBounds (.leaf k) yo (.leaf (.leaf ys)) m) :
+    Layout.ofStrides hy = Layout.ofStrides (Lemmas.inBounds_share h hy) := by
+  obtain ⟨rfl, rfl⟩ := h
+  rfl
+
+/-- Closes `(if h : yo = xo ∧ ys = xs then f xo xs else f yo ys) = f yo ys`, and the same with the strides alone. -/
+macro "share_eq" : tactic => `(tactic| (
+  try dsimp only
+  split
+  · rename_i h
+    first
+      | (obtain ⟨h₁, h₂⟩ := h; subst h₁ h₂; rfl)
+      | (subst h; rfl)
+  · rfl))
+
 /-- **The generic loops for a scalar whose `star` does nothing**: the flags of the matrix operations are not looked at, so
 that a loop is compiled once, not for every value of the flags. It is `instTensorRingOpsOfArrayType`
 (`Lemmas.realLoops_eq`). Not an instance. -/
@@ -95,7 +119,11 @@ macro "tensor_loops " K:term:max Ks:term:max base:term:max : command => `(
   def axpy₁ {m n : Nat} (a : $K) (x : Tensor $K (Fin n)) (y : Tensor $K (Fin m)) (k xo xs yo ys : Nat)
       (hx : Layout.InBounds (.leaf k) xo (.leaf (.leaf xs)) n) (hy : Layout.InBounds (.leaf k) yo (.leaf (.leaf ys)) m)
       (hinj : (Layout.ofStrides hy).Injective) : Tensor $K (Fin m) :=
-    ($base : TensorRingOps $Ks $K).tensorAxpy a x (Layout.ofStrides hx) y (Layout.ofStrides hy) hinj
+    -- one index for both operands, where they have the same numbers: `docs/design/instance-methods.md`
+    if h : yo = xo ∧ ys = xs then
+      ($base : TensorRingOps $Ks $K).tensorAxpy a x (Layout.ofStrides hx) y (Layout.ofStrides (Lemmas.inBounds_share h hy))
+        (Lemmas.ofStrides_share h hy ▸ hinj)
+    else ($base : TensorRingOps $Ks $K).tensorAxpy a x (Layout.ofStrides hx) y (Layout.ofStrides hy) hinj
 
   /-- `tensorAxpy` over two axes. -/
   def axpy₂ {m n : Nat} (a : $K) (x : Tensor $K (Fin n)) (y : Tensor $K (Fin m)) (k l xo xs xt yo ys yt : Nat)
@@ -159,7 +187,9 @@ macro "tensor_loops " K:term:max Ks:term:max base:term:max : command => `(
   def dot₁ {m n : Nat} (x : Tensor $K (Fin n)) (y : Tensor $K (Fin m)) (k xo xs yo ys : Nat)
       (hx : Layout.InBounds (.leaf k) xo (.leaf (.leaf xs)) n) (hy : Layout.InBounds (.leaf k) yo (.leaf (.leaf ys)) m) :
       $K :=
-    ($base : TensorRingOps $Ks $K).tensorDot x (Layout.ofStrides hx) y (Layout.ofStrides hy)
+    -- one index for both operands, where they have the same stride: `docs/design/instance-methods.md`
+    if h : ys = xs then ($base : TensorRingOps $Ks $K).tensorDot x (Layout.ofStrides hx) y (Layout.ofStrides (strides := .leaf (.leaf xs)) (h ▸ hy))
+    else ($base : TensorRingOps $Ks $K).tensorDot x (Layout.ofStrides hx) y (Layout.ofStrides hy)
 
   /-- `tensorDot` over two axes. -/
   def dot₂ {m n : Nat} (x : Tensor $K (Fin n)) (y : Tensor $K (Fin m)) (k l xo xs xt yo ys yt : Nat)
@@ -191,7 +221,11 @@ macro "tensor_loops " K:term:max Ks:term:max base:term:max : command => `(
   def mul₁ {m n : Nat} (x : Tensor $K (Fin n)) (y : Tensor $K (Fin m)) (k xo xs yo ys : Nat)
       (hx : Layout.InBounds (.leaf k) xo (.leaf (.leaf xs)) n) (hy : Layout.InBounds (.leaf k) yo (.leaf (.leaf ys)) m)
       (hinj : (Layout.ofStrides hy).Injective) : Tensor $K (Fin m) :=
-    ($base : TensorRingOps $Ks $K).tensorMul x (Layout.ofStrides hx) y (Layout.ofStrides hy) hinj
+    -- one index for both operands, where they have the same numbers: `docs/design/instance-methods.md`
+    if h : yo = xo ∧ ys = xs then
+      ($base : TensorRingOps $Ks $K).tensorMul x (Layout.ofStrides hx) y (Layout.ofStrides (Lemmas.inBounds_share h hy))
+        (Lemmas.ofStrides_share h hy ▸ hinj)
+    else ($base : TensorRingOps $Ks $K).tensorMul x (Layout.ofStrides hx) y (Layout.ofStrides hy) hinj
 
   /-- `tensorMul` over two axes. -/
   def mul₂ {m n : Nat} (x : Tensor $K (Fin n)) (y : Tensor $K (Fin m)) (k l xo xs xt yo ys yt : Nat)

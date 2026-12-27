@@ -44,7 +44,9 @@ set_option hygiene false in
 /-- The callers of the methods of the models. -/
 local macro "method_callers " ctx:bracketedBinder* : command => `(
   caller [$ctx*] sum {r : Rank} (s : Shape r) (x : Tensor R (Fin s.numel)) => R := TensorRingOps.tensorSum x (Layout.rowMajor s)
-  caller [$ctx*] dot {r : Rank} (s : Shape r) (x : Tensor R (Fin s.numel)) => R :=
+  caller [$ctx*] dot {r : Rank} (s : Shape r) (x y : Tensor R (Fin s.numel)) => R :=
+    TensorRingOps.tensorDot x (Layout.rowMajor s) y (Layout.rowMajor s)
+  caller [$ctx*] dotSelf {r : Rank} (s : Shape r) (x : Tensor R (Fin s.numel)) => R :=
     TensorRingOps.tensorDot x (Layout.rowMajor s) x (Layout.rowMajor s)
   caller [$ctx*] axpy {r : Rank} (s : Shape r) (a : R) (x y : Tensor R (Fin s.numel)) => Tensor R (Fin s.numel) :=
     TensorRingOps.tensorAxpy a x (Layout.rowMajor s) y (Layout.rowMajor s) (FinHTupleMap.Lemmas.injective_rowMajorMap s)
@@ -189,7 +191,8 @@ local macro "rows " K:ident f:term:max near:term:max : command => `(
     let c : $K := $near (-1)
     let z : Tensor $K (Fin s.numel) := mk $near s.numel 4
     row reps s!"sum {label}" a (fun _ => sumG $K s x) (fun _ => sum $K s x)
-    row reps s!"dot {label}" a (fun _ => dotG $K s x) (fun _ => dot $K s x)
+    row reps s!"dot {label}" a (fun _ => dotG $K s x y) (fun _ => dot $K s x y)
+    row reps s!"dotSelf {label}" a (fun _ => dotSelfG $K s x) (fun _ => dotSelf $K s x)
     row reps s!"axpy {label}" y (fun y => axpyG $K s a x y) (fun y => axpy $K s a x y)
     row reps s!"mul {label}" y (fun y => mulG $K s z y) (fun y => mul $K s z y)
     row reps s!"scal {label}" y (fun y => scalG $K s c y) (fun y => scal $K s c y)

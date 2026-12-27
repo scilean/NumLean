@@ -32,7 +32,10 @@ macro "scatter_loops " K:term:max Ks:term:max : command => `(
   def scatterAdd₁ {m n : Nat} (x : Tensor $K (Fin n)) (y : Tensor $K (Fin m)) (k xo xs yo ys : Nat)
       (hx : Layout.InBounds (.leaf k) xo (.leaf (.leaf xs)) n)
       (hy : Layout.InBounds (.leaf k) yo (.leaf (.leaf ys)) m) : Tensor $K (Fin m) :=
-    ArrayType.tensorScatterAdd x (Layout.ofStrides hx) y (Layout.ofStrides hy)
+    -- one index for both operands, where they have the same numbers: `docs/design/instance-methods.md`
+    if h : yo = xo ∧ ys = xs then
+      ArrayType.tensorScatterAdd x (Layout.ofStrides hx) y (Layout.ofStrides (Lemmas.inBounds_share h hy))
+    else ArrayType.tensorScatterAdd x (Layout.ofStrides hx) y (Layout.ofStrides hy)
 
   /-- `tensorScatterAdd` over two axes. -/
   def scatterAdd₂ {m n : Nat} (x : Tensor $K (Fin n)) (y : Tensor $K (Fin m)) (k l xo xs xt yo ys yt : Nat)
@@ -68,7 +71,7 @@ macro "scatter_loops " K:term:max Ks:term:max : command => `(
     rcases r with _ | _ | ⟨_ | _ | _, _ | _ | _⟩ <;> first
       | rfl
       | exact match shape, xmap, ymap with
-          | .leaf _, ⟨⟨.leaf _, .leaf (.leaf _)⟩, _⟩, ⟨⟨.leaf _, .leaf (.leaf _)⟩, _⟩ => rfl
+          | .leaf _, ⟨⟨.leaf _, .leaf (.leaf _)⟩, _⟩, ⟨⟨.leaf _, .leaf (.leaf _)⟩, _⟩ => by unfold scatterAdd₁; share_eq
       | exact match shape, xmap, ymap with
           | .prod (.leaf _) (.leaf _), ⟨⟨.leaf _, .prod (.leaf (.leaf _)) (.leaf (.leaf _))⟩, _⟩,
               ⟨⟨.leaf _, .prod (.leaf (.leaf _)) (.leaf (.leaf _))⟩, _⟩ => rfl

@@ -20,6 +20,7 @@ public import NumLean.Interface.Host.Internal.TensorScatter
 public import NumLean.Interface.Host.Internal.TensorType
 public import NumLean.Interface.Host.Internal.MovementLoops
 public import NumLean.Interface.Host.Internal.ScalarLoops
+public import NumLean.Interface.Host.LayoutWalkLemmas
 public import NumLean.Interface.Host.MovementLoops
 public import NumLean.Interface.Host.ScalarLoops
 public import NumLean.Interface.Host.ScalarLoopsLemmas

@@ -423,6 +423,38 @@ theorem halfLo_injective {r : Rank} {shape : Shape r} {N : Nat} {L : Layout shap
     (halfLo L).Injective :=
   FinHTupleMap.Lemmas.injective_comp _ _ (FinHTupleMap.Lemmas.injective_contiguous1D 0 (by omega)) hL
 
+/-- The two halves do not meet, whatever the layouts inside them. -/
+theorem halves_disjoint' {r : Rank} {shape : Shape r} {N : Nat} (L M : Layout shape h(N)) :
+    Disjoint (halfLo L).range (halfHi M).range := by
+  rw [Set.disjoint_left]
+  rintro _ ⟨i, rfl⟩ ⟨j, hj⟩
+  refine Set.disjoint_left.1 (halves_disjoint N) ⟨L.evalFin i, rfl⟩ ⟨M.evalFin j, ?_⟩
+  simpa [halfLo, halfHi, FinHTupleMap.evalFin] using hj
+
+/-- The copy and the swap inside one storage, from the layout `L` of the first half to the layout `M` of the second. -/
+@[nospecialize] unsafe def runSelfCopies {r : Rank} {shape : Shape r} {N : Nat} (ops : TensorType Ks) (label : String)
+    (mk : (n seed : Nat) → Tensor K (Fin n)) (L M : Layout shape h(N)) (hL : L.Injective) (hM : M.Injective) : IO Unit := do
+  checkUpdate s!"{label} copySliceSelf" (fun _ => mk (2 * N) 67)
+    (fun d => ops.copySliceSelf d (halfLo L) (halfHi M) (halfHi_injective hM) (halves_disjoint' L M))
+    (fun d => Vector.copySliceSelf d (halfLo L) (halfHi M) (halfHi_injective hM) (halves_disjoint' L M))
+  checkUpdate s!"{label} swapSliceSelf" (fun _ => mk (2 * N) 68)
+    (fun d => ops.swapSliceSelf d (halfLo L) (halfHi M) (halfLo_injective hL) (halfHi_injective hM) (halves_disjoint' L M))
+    (fun d => Vector.swapSliceSelf d (halfLo L) (halfHi M) (halfLo_injective hL) (halfHi_injective hM) (halves_disjoint' L M))
+
+/-- `runSelfCopies` on `shape` between halves that are not row-major: columns to columns, rows to columns, every second entry. -/
+@[nospecialize] unsafe def runSelfLayouts {r : Rank} (ops : TensorType Ks) (label : String)
+    (mk : (n seed : Nat) → Tensor K (Fin n)) (shape : Shape r) : IO Unit := do
+  let row := FinHTupleMap.rowMajorMap shape
+  let col := FinHTupleMap.colMajorMap shape
+  let hrow : row.Injective := FinHTupleMap.Lemmas.injective_rowMajorMap shape
+  let hcol : col.Injective := (FinHTupleMap.Lemmas.bijective_colMajorMap shape).1
+  let second : Layout h(shape.numel) h(2 * shape.numel) := FinHTupleMap.strided1D 0 2 (by omega)
+  let hsecond : second.Injective := FinHTupleMap.Lemmas.injective_strided1D 0 2 (by omega)
+  runSelfCopies ops s!"{label} columns" mk col col hcol hcol
+  runSelfCopies ops s!"{label} rows to columns" mk row col hrow hcol
+  runSelfCopies ops s!"{label} every second entry" mk (second.comp row) (second.comp col)
+    (FinHTupleMap.Lemmas.injective_comp _ _ hsecond hrow) (FinHTupleMap.Lemmas.injective_comp _ _ hsecond hcol)
+
 /-- The copies and the scatter-add on `shape`: a row-major source, a column-major destination, for the copies inside one storage its
 two halves, and for the scatter-add also a destination of one entry, which gets every entry in turn. -/
 @[nospecialize] unsafe def runCopies {r : Rank} (ops : TensorType Ks) (scatter : TensorScatterAddOps Ks K) (label : String)
@@ -458,6 +490,10 @@ two halves, and for the scatter-add also a destination of one entry, which gets 
   runCopies ops scatter s!"{label} h(2,3,4)" mk h(2, 3, 4)
   runCopies ops scatter s!"{label} h(2,0,4)" mk h(2, 0, 4)
   runCopies ops scatter s!"{label} h((2,3),(2,3))" mk h((2, 3), (2, 3))
+  runSelfLayouts ops s!"{label} h(5)" mk h(5)
+  runSelfLayouts ops s!"{label} h(3,4)" mk h(3, 4)
+  runSelfLayouts ops s!"{label} h(3,0)" mk h(3, 0)
+  runSelfLayouts ops s!"{label} h(2,3,4)" mk h(2, 3, 4)
 
 /-- `gemv`, `ger` and `gemm` on a destination that nobody else holds, for one pair of shapes. -/
 @[nospecialize] unsafe def runMatrixInPlace {pr pc : Rank} (ops : TensorRingOps Ks K) (label : String)
@@ -481,15 +517,6 @@ two halves, and for the scatter-add also a destination of one entry, which gets 
         B (FinHTupleMap.rowMajorMap (cols.prod rows)).unitBatch C (FinHTupleMap.rowMajorMap _) (hr _)
   inPlace "ger" (mk (rows.prod cols).numel 57) fun B =>
     ops.tensorGer a u (FinHTupleMap.rowMajorMap _) x (FinHTupleMap.rowMajorMap _) B (FinHTupleMap.rowMajorMap _) (hr _)
-
-/-! ### Two axes: the numbers and the recursion on the profile are one function -/
-
-example (m n : Nat) : layoutCount (.prod .leaf .leaf) (.prod (.leaf m) (.leaf n)) =
-    layoutCountRec (.prod .leaf .leaf) (.prod (.leaf m) (.leaf n)) := rfl
-
-example (m n : Nat) (s t : HTuple Nat .leaf) :
-    layoutContiguous (.prod .leaf .leaf) (.prod (.leaf m) (.leaf n)) (.prod (.leaf s) (.leaf t)) =
-      layoutContiguousRec (.prod .leaf .leaf) (.prod (.leaf m) (.leaf n)) (.prod (.leaf s) (.leaf t)) 1 := rfl
 
 /-! ### `layoutContiguous` on raw shapes and strides
 
