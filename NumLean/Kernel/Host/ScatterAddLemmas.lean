@@ -44,6 +44,7 @@ theorem Lemmas.scatterAddAuto_eq (thr : Nat) {m n : Nat} (src : R^[n]) (srcMap :
 theorem Lemmas.tensorScatterAddOpsAuto32_eq :
     tensorScatterAddOpsAuto32 = instTensorScatterAddOpsBufferFloat32 := by
   unfold tensorScatterAddOpsAuto32
+  rw [Loops32.scatterAdd_eq]
   congr
   funext r m n shape src srcMap dst dstMap
   exact Lemmas.scatterAddAuto_eq _ src srcMap dst dstMap
@@ -52,6 +53,7 @@ theorem Lemmas.tensorScatterAddOpsAuto32_eq :
 theorem Lemmas.tensorScatterAddOpsAuto64_eq :
     tensorScatterAddOpsAuto64 = instTensorScatterAddOpsBufferFloat64 := by
   unfold tensorScatterAddOpsAuto64
+  rw [Loops64.scatterAdd_eq]
   congr
   funext r m n shape src srcMap dst dstMap
   exact Lemmas.scatterAddAuto_eq _ src srcMap dst dstMap

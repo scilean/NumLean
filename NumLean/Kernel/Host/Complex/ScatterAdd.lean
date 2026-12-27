@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import NumLean.Interface.Host.MovementLoops
 public import NumLean.Kernel.Complex.Repr
 public import NumLean.Kernel.Host.ScatterAdd
 
@@ -88,21 +89,41 @@ parts otherwise (`Cx.scatterAddVia` of `Host.scatterAddAuto`). -/
       KernelLang.Cx.scatterAddVia (Rs := Rs) (fun s sm d dm => Host.scatterAddAuto 0 s sm d dm) src srcMap dst dstMap
     else ArrayType.tensorScatterAdd src srcMap dst dstMap
 
+/-! ### The structures of the complex float scalars: a dispatch between two definitions of the scalar -/
+
+-- the kernels that it launches are compiled in `Host/Precompiled.lean`
+set_option linter.numlean.jitSites false in
+/-- `scatterAddAuto` at `Complex32` above the threshold. A definition of its own: the compiler does not specialize inside the
+instance (`docs/design/instance-methods.md`). -/
+@[jit_unfold] def scatterAddLarge32 {m n : Nat} (src : Complex32^[n]) (srcMap : Layout shape h(n)) (dst : Complex32^[m])
+    (dstMap : Layout shape h(m)) : Complex32^[m] :=
+  scatterAddAuto (R := Float32) (Rs := Buffer Float32) 0 src srcMap dst dstMap
+
+-- the kernels that it launches are compiled in `Host/Precompiled.lean`
+set_option linter.numlean.jitSites false in
+/-- `scatterAddAuto` at `Complex64` above the threshold. A definition of its own: the compiler does not specialize inside the
+instance (`docs/design/instance-methods.md`). -/
+@[jit_unfold] def scatterAddLarge64 {m n : Nat} (src : Complex64^[n]) (srcMap : Layout shape h(n)) (dst : Complex64^[m])
+    (dstMap : Layout shape h(m)) : Complex64^[m] :=
+  scatterAddAuto (R := Float64) (Rs := Buffer Float64) 0 src srcMap dst dstMap
+
 -- the kernels that the methods launch are compiled in `Host/Precompiled.lean`
 set_option linter.numlean.jitSites false in
 /-- **The ordered scatter-add of `Complex32` on `Buffer Complex32`**: the real dispatch of `Float32` on the parts.
 The code of the instance `instTensorScatterAddOpsBufferComplex32` (`Kernel/Host/CsimpSwaps.lean`). -/
 @[instance_reducible] def tensorScatterAddOpsAuto32 : TensorScatterAddOps (Buffer Complex32) Complex32 where
-  tensorScatterAdd src srcMap dst dstMap :=
-    scatterAddAuto (R := Float32) (Rs := Buffer Float32) (Tuning.current.f32.floor .scatterAdd) src srcMap dst dstMap
+  tensorScatterAdd {_ _ _ shape} src srcMap dst dstMap :=
+    if shape.numel < Tuning.current.f32.floor .scatterAdd then LoopsC32.scatterAdd src srcMap dst dstMap
+    else scatterAddLarge32 src srcMap dst dstMap
 
 -- the kernels that the methods launch are compiled in `Host/Precompiled.lean`
 set_option linter.numlean.jitSites false in
 /-- **The ordered scatter-add of `Complex64` on `Buffer Complex64`**: the real dispatch of `Float64` on the parts.
 The code of the instance `instTensorScatterAddOpsBufferComplex64` (`Kernel/Host/CsimpSwaps.lean`). -/
 @[instance_reducible] def tensorScatterAddOpsAuto64 : TensorScatterAddOps (Buffer Complex64) Complex64 where
-  tensorScatterAdd src srcMap dst dstMap :=
-    scatterAddAuto (R := Float64) (Rs := Buffer Float64) (Tuning.current.f64.floor .scatterAdd) src srcMap dst dstMap
+  tensorScatterAdd {_ _ _ shape} src srcMap dst dstMap :=
+    if shape.numel < Tuning.current.f64.floor .scatterAdd then LoopsC64.scatterAdd src srcMap dst dstMap
+    else scatterAddLarge64 src srcMap dst dstMap
 
 end Host.Cx
 

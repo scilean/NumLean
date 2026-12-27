@@ -24,7 +24,7 @@ Instances of the `Interface/` classes at the float scalars that **are** the gene
 
 * `TensorRingOps (Buffer K) K` of the complex scalars: `instTensorRingOpsBufferComplex64`,
   `instTensorRingOpsBufferComplex32` (`instTensorRingOpsOfArrayType`);
-* `TensorType (Buffer K)` of the real scalars: `instTensorTypeBufferFloat32`, `instTensorTypeBufferFloat64`
+* `TensorType (Buffer K)`: `instTensorTypeBufferFloat32`, `…Float64`, `…Complex32`, `…Complex64`
   (`Internal.instTensorTypeKs`);
 * `TensorScatterAddOps (Buffer K) K` of `K = Float32, Float64, Complex32, Complex64`:
   `instTensorScatterAddOpsBufferFloat32`, …, and their exact laws `instLawfulTensorScatterAddOpsBufferFloat32`, …
@@ -55,13 +55,19 @@ instance of `TensorRingOps (Buffer Complex32) Complex32`. -/
 instance instTensorRingOpsBufferComplex32 : TensorRingOps (Buffer Complex32) Complex32 :=
   instTensorRingOpsOfArrayType
 
-/-! ### The data movement of the real scalars -/
+/-! ### The data movement -/
 
 /-- The data movement of `Float32` tensors: the generic instance, named. -/
 instance instTensorTypeBufferFloat32 : TensorType (Buffer Float32) := Internal.instTensorTypeKs
 
 /-- The data movement of `Float64` tensors: the generic instance, named. -/
 instance instTensorTypeBufferFloat64 : TensorType (Buffer Float64) := Internal.instTensorTypeKs
+
+/-- The data movement of `Complex32` tensors: the generic instance, named. -/
+instance instTensorTypeBufferComplex32 : TensorType (Buffer Complex32) := Internal.instTensorTypeKs
+
+/-- The data movement of `Complex64` tensors: the generic instance, named. -/
+instance instTensorTypeBufferComplex64 : TensorType (Buffer Complex64) := Internal.instTensorTypeKs
 
 /-! ### The ordered scatter-add -/
 

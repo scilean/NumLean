@@ -42,7 +42,10 @@ def totalUInt64 (xs : Array UInt64) : UInt64 := sumFrom xs 0 0
 
 The loops of the tensor algebra at a float or complex scalar are definitions of the library, `Loops32.…`, `Loops64.…`
 (`Interface/Host/ScalarLoops.lean`), `LoopsC32.…` and `LoopsC64.…` (`Interface/Host/ComplexLoops.lean`), and the instances
-`Host.tensorRingOpsAuto32`, `…64`, `Host.Cx.tensorRingOpsAuto32`, `…64` call them below their thresholds. The command `tensor_loops` (`Interface/Host/Internal/ScalarLoops.lean`) writes the definitions of one scalar.
+`Host.tensorRingOpsAuto32`, `…64`, `Host.Cx.tensorRingOpsAuto32`, `…64` call them below their thresholds. The copies, the gather of
+blocks and the scatter-add are in the same namespaces (`Loops64.copySlice`, `Loops64.scatterAdd`, …,
+`Interface/Host/MovementLoops.lean`), called by `Host.tensorTypeAuto64`, `Host.tensorScatterAddOpsAuto64` and their neighbours. The
+commands `tensor_loops`, `copy_loops` and `scatter_loops` (`Interface/Host/Internal/`) write the definitions of one scalar.
 
 **One definition per number of axes.** A method takes shapes of any rank, and a definition for all of them reads the rank at run
 time. A plain definition of the whole method is specialized to the scalar but not to the rank, and takes a layout, which
@@ -60,15 +63,17 @@ layout.
 A caller at a known scalar calls the same definitions. Its own code no longer has a copy of the loops.
 
 What that costs a caller at a known scalar, against a copy of the loop in its own code, in executed instructions of one call: 20 to 70
-on one axis (a function call; a call of 3 to 16 entries has 450 to 650), nothing on two axes, and 40 to 400 on three axes and for a
-matrix over two pairs of axes: the list of the axes, made once per call (a sum over `3x3x3` has 2400 without it). The cost does not
-grow with the shape: over `8x8x3` and `8x8x8` a call has fewer instructions than with the loop in the caller.
+on one axis (a function call; a call of 3 to 16 entries has 450 to 650), nothing on two axes, and 40 to 430 on three axes and for a
+matrix over two pairs of axes: the list of the axes, made once per call (a sum over `3x3x3` has 2400 without it, a copy 4700). The cost
+does not grow with the shape: over `8x8x3` and `8x8x8` a call has fewer instructions than with the loop in the caller.
 
 A caller compiles about as fast as with the loops in its code: five callers of `dot`, `axpy`, `gemv` and `gemm` took 5900 heartbeats
 instead of 6500 and have 3 % less C. The loops were a small part of it; the layouts stay in the caller.
 
-The loops cost generic code nothing more. A generic `gemm` whose layouts are ready has 1800 instructions for `3x3x3`; one that makes its
-layouts in the call has 5450 more, for every size, because a layout of run-time extents is made of objects.
+**Generic code against known code.** Most calls of generic code take 1.2 times as long as the same call at a known scalar. The goal was at
+most 2, and a `gemm` over `3x3x3` that makes its layouts in the call misses it: 2.3 to 3.0 times. The loops are not the cause: with
+ready layouts the generic call has 1846 instructions and the one at a known scalar 2437. Making the three layouts is 5450 instructions
+more, the same at both sizes that were measured (`3x3x3`, `8x8x8`), because a layout of run-time extents is made of objects.
 
 **Nothing changes in the values**: `Loops64.ops` is the generic structure (`Lemmas.loops64_eq`, `realLoops_eq`), so the instance is
 `Host.tensorRingOpsAuto` at the decisions of the scalar (`Host.Lemmas.tensorRingOpsAuto64_eq_auto`), and the order of the additions,
@@ -95,6 +100,8 @@ matrix operations (`StridedTensorAlgebra.lean`). Three rules, each worth a facto
   with boxed offsets, wherever no other named argument is a literal.
 * **Numbers, not `HTuple`s, go into a loop.** An extent handed to a loop as `HTuple.leaf n` is an object that the caller allocates, and
   the loop reads it again in every row. `WalkGroup` holds the numbers of a group of axes as `USize`, read once per call.
+* **A test on a layout reads numbers too.** `layoutCount` and `layoutContiguous` have one and two axes written out. With the recursion over
+  the `HTuple` alone, `copySlice₂`, which has the strides as numbers, made both layouts anew for the test: 1000 instructions per call.
 * **Few cases in nested walks.** Where no rank is known every case of a walk is compiled, and in the product of batches four walks
   are nested. So `walkGroup2` and `walkGroup3` have two cases: one axis, and a list of axes that is made once per call.
 * **No step of a walk per row.** The walk over a list of axes runs the last two axes as one loop; a call per row that reads the next axis

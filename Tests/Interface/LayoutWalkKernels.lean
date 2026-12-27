@@ -387,6 +387,17 @@ def runGatherAll (label : String) (mk : (n seed : Nat) → Tensor K (Fin n)) : I
 @[noinline, nospecialize] unsafe def address {n : Nat} (x : Tensor K (Fin n)) : BaseIO USize :=
   return ptrAddrUnsafe x.data
 
+/-- `f` on a destination that nobody else holds: the entries of `reference`, in the memory of the destination. -/
+@[nospecialize] unsafe def checkUpdate {m : Nat} (label : String) (dst : Unit → Tensor K (Fin m))
+    (f : Tensor K (Fin m) → Tensor K (Fin m)) (reference : _root_.Vector K m → _root_.Vector K m) : IO Unit := do
+  let d ← fresh dst
+  let before ← address d
+  let out := f d
+  let after ← address out
+  -- an empty storage may be a shared constant
+  check s!"{label} stays in place" <| m == 0 || before == after
+  check label <| vecEq out (reference (dst ()).toVector)
+
 /-- The six vector methods on `shape`: a row-major source, a column-major destination, and for `tensorAxpySelf` the two halves of
 one storage. Every update of a destination that nobody else holds stays in its memory. -/
 @[nospecialize] unsafe def runShape {r : Rank} (ops : TensorRingOps Ks K) (label : String) (mk : (n seed : Nat) → Tensor K (Fin n))
@@ -401,21 +412,52 @@ one storage. Every update of a destination that nobody else holds stays in its m
   let y := fun (_ : Unit) => (mk n 43 : Tensor K (Fin n))
   check s!"{label} sum" <| ops.tensorSum (y ()) ymap == Vector.tensorSum (y ()).toVector ymap
   check s!"{label} dot" <| ops.tensorDot x xmap (y ()) ymap == Vector.tensorDot x.toVector xmap (y ()).toVector ymap
-  let update {m : Nat} (name : String) (dst : Unit → Tensor K (Fin m)) (f : Tensor K (Fin m) → Tensor K (Fin m))
-      (reference : _root_.Vector K m → _root_.Vector K m) : IO Unit := do
-    let d ← fresh dst
-    let before ← address d
-    let out := f d
-    let after ← address out
-    -- an empty storage may be a shared constant
-    check s!"{label} {name} stays in place" <| m == 0 || before == after
-    check s!"{label} {name}" <| vecEq out (reference (← fresh dst).toVector)
-  update "axpy" y (fun y => ops.tensorAxpy a x xmap y ymap hy) (fun y => Vector.tensorAxpy a x.toVector xmap y ymap hy)
-  update "scal" y (fun y => ops.tensorScal a y ymap hy) (fun y => Vector.tensorScal a y ymap hy)
-  update "mul" y (fun y => ops.tensorMul x xmap y ymap hy) (fun y => Vector.tensorMul x.toVector xmap y ymap hy)
-  update "axpySelf" (fun _ => mk (2 * n) 44)
+  checkUpdate s!"{label} axpy" y (fun y => ops.tensorAxpy a x xmap y ymap hy) (fun y => Vector.tensorAxpy a x.toVector xmap y ymap hy)
+  checkUpdate s!"{label} scal" y (fun y => ops.tensorScal a y ymap hy) (fun y => Vector.tensorScal a y ymap hy)
+  checkUpdate s!"{label} mul" y (fun y => ops.tensorMul x xmap y ymap hy) (fun y => Vector.tensorMul x.toVector xmap y ymap hy)
+  checkUpdate s!"{label} axpySelf" (fun _ => mk (2 * n) 44)
     (fun d => ops.tensorAxpySelf a d (halfLo xmap) (halfHi xmap) (halfHi_injective hx) (half_disjoint xmap))
     (fun d => Vector.tensorAxpySelf a d (halfLo xmap) (halfHi xmap) (halfHi_injective hx) (half_disjoint xmap))
+
+theorem halfLo_injective {r : Rank} {shape : Shape r} {N : Nat} {L : Layout shape h(N)} (hL : L.Injective) :
+    (halfLo L).Injective :=
+  FinHTupleMap.Lemmas.injective_comp _ _ (FinHTupleMap.Lemmas.injective_contiguous1D 0 (by omega)) hL
+
+/-- The copies and the scatter-add on `shape`: a row-major source, a column-major destination, for the copies inside one storage its
+two halves, and for the scatter-add also a destination of one entry, which gets every entry in turn. -/
+@[nospecialize] unsafe def runCopies {r : Rank} (ops : TensorType Ks) (scatter : TensorScatterAddOps Ks K) (label : String)
+    (mk : (n seed : Nat) → Tensor K (Fin n)) (shape : Shape r) : IO Unit := do
+  let xmap := FinHTupleMap.rowMajorMap shape
+  let ymap := FinHTupleMap.colMajorMap shape
+  let hx : xmap.Injective := FinHTupleMap.Lemmas.injective_rowMajorMap shape
+  let hy : ymap.Injective := (FinHTupleMap.Lemmas.bijective_colMajorMap shape).1
+  let n := shape.numel
+  let x : Tensor K (Fin n) := mk _ 61
+  checkUpdate s!"{label} copySlice" (fun _ => mk n 62)
+    (fun y => ops.copySlice x xmap y ymap hy) (fun y => Vector.copySlice x.toVector xmap y ymap hy)
+  checkUpdate s!"{label} copySliceSelf" (fun _ => mk (2 * n) 63)
+    (fun d => ops.copySliceSelf d (halfLo xmap) (halfHi xmap) (halfHi_injective hx) (half_disjoint xmap))
+    (fun d => Vector.copySliceSelf d (halfLo xmap) (halfHi xmap) (halfHi_injective hx) (half_disjoint xmap))
+  checkUpdate s!"{label} swapSliceSelf" (fun _ => mk (2 * n) 64)
+    (fun d => ops.swapSliceSelf d (halfLo xmap) (halfHi xmap) (halfLo_injective hx) (halfHi_injective hx) (half_disjoint xmap))
+    (fun d => Vector.swapSliceSelf d (halfLo xmap) (halfHi xmap) (halfLo_injective hx) (halfHi_injective hx) (half_disjoint xmap))
+  checkUpdate s!"{label} scatterAdd" (fun _ => mk n 65)
+    (fun y => scatter.tensorScatterAdd x xmap y ymap) (fun y => Vector.tensorScatterAdd x.toVector xmap y ymap)
+  let one : Layout shape h(1) := FinHTupleMap.const shape h(1) h(0)
+  checkUpdate s!"{label} scatterAdd into one entry" (fun _ => mk 1 66)
+    (fun y => scatter.tensorScatterAdd x xmap y one) (fun y => Vector.tensorScatterAdd x.toVector xmap y one)
+
+/-- `runCopies` on one to four axes, with empty ones. -/
+@[nospecialize] unsafe def runCopiesAll (ops : TensorType Ks) (scatter : TensorScatterAddOps Ks K) (label : String)
+    (mk : (n seed : Nat) → Tensor K (Fin n)) : IO Unit := do
+  runCopies ops scatter s!"{label} h()" mk h()
+  runCopies ops scatter s!"{label} h(5)" mk h(5)
+  runCopies ops scatter s!"{label} h(0)" mk h(0)
+  runCopies ops scatter s!"{label} h(3,4)" mk h(3, 4)
+  runCopies ops scatter s!"{label} h(3,0)" mk h(3, 0)
+  runCopies ops scatter s!"{label} h(2,3,4)" mk h(2, 3, 4)
+  runCopies ops scatter s!"{label} h(2,0,4)" mk h(2, 0, 4)
+  runCopies ops scatter s!"{label} h((2,3),(2,3))" mk h((2, 3), (2, 3))
 
 /-- `gemv`, `ger` and `gemm` on a destination that nobody else holds, for one pair of shapes. -/
 @[nospecialize] unsafe def runMatrixInPlace {pr pc : Rank} (ops : TensorRingOps Ks K) (label : String)
@@ -439,6 +481,15 @@ one storage. Every update of a destination that nobody else holds stays in its m
         B (FinHTupleMap.rowMajorMap (cols.prod rows)).unitBatch C (FinHTupleMap.rowMajorMap _) (hr _)
   inPlace "ger" (mk (rows.prod cols).numel 57) fun B =>
     ops.tensorGer a u (FinHTupleMap.rowMajorMap _) x (FinHTupleMap.rowMajorMap _) B (FinHTupleMap.rowMajorMap _) (hr _)
+
+/-! ### Two axes: the numbers and the recursion on the profile are one function -/
+
+example (m n : Nat) : layoutCount (.prod .leaf .leaf) (.prod (.leaf m) (.leaf n)) =
+    layoutCountRec (.prod .leaf .leaf) (.prod (.leaf m) (.leaf n)) := rfl
+
+example (m n : Nat) (s t : HTuple Nat .leaf) :
+    layoutContiguous (.prod .leaf .leaf) (.prod (.leaf m) (.leaf n)) (.prod (.leaf s) (.leaf t)) =
+      layoutContiguousRec (.prod .leaf .leaf) (.prod (.leaf m) (.leaf n)) (.prod (.leaf s) (.leaf t)) 1 := rfl
 
 /-! ### `layoutContiguous` on raw shapes and strides
 
@@ -601,6 +652,8 @@ abbrev g1' : Layout h(4) h(10) := s1 4 10 2 2
 abbrev g2 : Layout h(2, 3) h(5, 4) := (s1 2 5 1 2).pair (s1 3 4 0 1)
 /-- Rank 2: `h(2, 2)` at `(1, 1)`, strides `(1, 2)` in `h(4, 6)`. -/
 abbrev g2' : Layout h(2, 2) h(4, 6) := (s1 2 4 1 1).pair (s1 2 6 1 2)
+/-- Rank 3: `h(2, 2, 2)` at `(1, 1, 0)`, strides `(1, 2, 2)` in `h(4, 6, 5)`. -/
+abbrev g3 : Layout h(2, 2, 2) h(4, 6, 5) := (s1 2 4 1 1).pair ((s1 2 6 1 2).pair (s1 2 5 0 2))
 
 theorem injective_g0 : g0.Injective := FinHTupleMap.Lemmas.injective_id _
 theorem injective_g1 : g1.Injective := injective_s1 _
@@ -609,8 +662,11 @@ theorem injective_g2 : g2.Injective :=
   FinHTupleMap.Lemmas.injective_of_pair (injective_s1 _) (injective_s1 _)
 theorem injective_g2' : g2'.Injective :=
   FinHTupleMap.Lemmas.injective_of_pair (injective_s1 _) (injective_s1 _)
+theorem injective_g3 : g3.Injective :=
+  FinHTupleMap.Lemmas.injective_of_pair (injective_s1 _)
+    (FinHTupleMap.Lemmas.injective_of_pair (injective_s1 _) (injective_s1 _))
 
-/-- `gemv`, `ger` and `gemm` with groups of rank 0, 1 and 2 in every position. -/
+/-- `gemv`, `ger` and `gemm` with groups of rank 0, 1 and 2 in every position, and batches of up to three axes. -/
 @[nospecialize] def runMatrix (ops : TensorRingOps Ks K) (label : String) (mk : (n seed : Nat) → Tensor K (Fin n)) : IO Unit := do
   runMatVec ops s!"{label} rows h(2,3) cols h(4)" mk g2 injective_g2 g1' injective_g1'
   runMatVec ops s!"{label} rows h(3) cols h(2,2)" mk g1 injective_g1 g2' injective_g2'
@@ -641,6 +697,8 @@ theorem injective_g2' : g2'.Injective :=
     g2 injective_g2 g1' injective_g1' g2'
   runBatchMatMul ops s!"{label} batch h(2,2) i h(3) j h() k h(4)" mk g2' injective_g2'
     g1 injective_g1 g0 injective_g0 g1'
+  runBatchMatMul ops s!"{label} batch h(2,2,2) i h(3) j h(3) k h(4)" mk g3 injective_g3 g1 injective_g1 g1 injective_g1 g1'
+  runBatchMatMul ops s!"{label} batch h(2,2,2) i h(2,3) j h(3) k h(4)" mk g3 injective_g3 g2 injective_g2 g1 injective_g1 g1'
   runBatchMatMul ops s!"{label} batch h(4) i h() j h(3) k h()" mk g1' injective_g1'
     g0 injective_g0 g1 injective_g1 g0
 
@@ -683,6 +741,11 @@ unsafe def run : IO Unit := do
   runOps Loops32.ops "Loops32" mkFloat32
   runOps LoopsC64.ops "LoopsC64" mkComplex
   runOps LoopsC32.ops "LoopsC32" mkComplex32
+  -- the copies and the scatter-add of the instances
+  runCopiesAll (inferInstanceAs (TensorType (Buffer Float))) inferInstance "copies Float64" mkFloat
+  runCopiesAll (inferInstanceAs (TensorType (Buffer Float32))) inferInstance "copies Float32" mkFloat32
+  runCopiesAll (inferInstanceAs (TensorType (Buffer Complex64))) inferInstance "copies Complex64" mkComplex
+  runCopiesAll (inferInstanceAs (TensorType (Buffer Complex32))) inferInstance "copies Complex32" mkComplex32
   runRaw
   runContiguousAll (Ks := Buffer Float) "Float64" mkFloat
   runContiguousAll (Ks := Buffer Complex64) "Complex64" mkComplex

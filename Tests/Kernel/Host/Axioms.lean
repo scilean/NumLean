@@ -85,6 +85,8 @@ meta def theorems : List Name := [
   ``NumLean.Lemmas.instTensorScatterAddOpsBufferComplex64_eq_code,
   ``NumLean.Lemmas.instTensorTypeBufferFloat32_eq_code,
   ``NumLean.Lemmas.instTensorTypeBufferFloat64_eq_code,
+  ``NumLean.Lemmas.instTensorTypeBufferComplex32_eq_code,
+  ``NumLean.Lemmas.instTensorTypeBufferComplex64_eq_code,
   ``NumLean.Complex64.Lemmas.realScal_eq_code,
   ``NumLean.Complex64.Lemmas.realAxpy_eq_code,
   ``NumLean.Tensor.Lemmas.instSMulRealComplex64_eq_code,

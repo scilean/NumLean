@@ -56,11 +56,12 @@ This file is generated: `scripts/lint-layout.sh --structure > docs/STRUCTURE.md`
     - `Interface/Host/Buffer.lean`: `Buffer` as an `ArrayType`
     - `Interface/Host/ComplexLoops.lean`: The loops of the complex float scalars, compiled once
     - `Interface/Host/Float.lean`: The named instances of the float scalars, whose code is replaced
+    - `Interface/Host/MovementLoops.lean`: The copies and the scatter-add of the float scalars, compiled once
     - `Interface/Host/ScalarLoops.lean`: The loops of the float scalars, compiled once
     - `Interface/Host/TensorAlgebra.lean`: The generic `TensorRingOps`
     - `Interface/Host/TensorScatter.lean`: The generic `TensorScatterAddOps`
     - `Interface/Host/TensorType.lean`: The generic `TensorType`
-    - `Interface/Host/Internal/`: tier 3, 10 files
+    - `Interface/Host/Internal/`: tier 3, 11 files
       - `Interface/Host/Internal/Complex64/`: tier 3, 1 file
   - `Interface/Spec/`: tiers 1 and 2, 9 files
     - `Interface/Spec/LayoutMap.lean`: `Tensor.Layout.map`: the `Vector` specification of a layout update

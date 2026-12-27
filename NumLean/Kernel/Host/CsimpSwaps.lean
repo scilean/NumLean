@@ -28,6 +28,7 @@ a result depends on the replacement.
 | `instTensorScatterAddOpsBufferFloat32`, `…64` | `Host.tensorScatterAddOpsAuto32`, `…64` (`Host/ScatterAdd.lean`) | `Host.Lemmas.tensorScatterAddOpsAuto32_eq` |
 | `instTensorScatterAddOpsBufferComplex32`, `…64` | `Host.Cx.tensorScatterAddOpsAuto32`, `…64` (`Host/Complex/ScatterAdd.lean`) | `Host.Cx.Lemmas.tensorScatterAddOpsAuto32_eq` |
 | `instTensorTypeBufferFloat32`, `…64` | `Host.tensorTypeAuto32`, `…64` (`Host/CopyAuto.lean`) | `Host.Lemmas.tensorTypeAuto32_eq` |
+| `instTensorTypeBufferComplex32`, `…64` | `Host.Cx.tensorTypeAuto32`, `…64` (`Host/CopyAuto.lean`) | `Host.Lemmas.Cx.tensorTypeAuto32_eq` |
 | `Complex64.realScal`, `realAxpy` | `Complex64.realScalCode`, `realAxpyCode` (`Host/Complex/RealAction.lean`) | `Complex64.Lemmas.realScalCode_eq` |
 | `Tensor.instSMulRealComplex64`, `instAxpyRealComplex64` | `Complex64.smulRealCode`, `axpyRealCode` | `Complex64.Lemmas.realScalCode_eq` |
 
@@ -92,6 +93,16 @@ namespace NumLean
 @[csimp] theorem Lemmas.instTensorTypeBufferFloat64_eq_code :
     @instTensorTypeBufferFloat64 = @KernelLang.Host.tensorTypeAuto64 :=
   KernelLang.Host.Lemmas.tensorTypeAuto64_eq.symm
+
+/-- **The code of the data movement of `Complex32` is** `KernelLang.Host.Cx.tensorTypeAuto32`. -/
+@[csimp] theorem Lemmas.instTensorTypeBufferComplex32_eq_code :
+    @instTensorTypeBufferComplex32 = @KernelLang.Host.Cx.tensorTypeAuto32 :=
+  KernelLang.Host.Lemmas.Cx.tensorTypeAuto32_eq.symm
+
+/-- **The code of the data movement of `Complex64` is** `KernelLang.Host.Cx.tensorTypeAuto64`. -/
+@[csimp] theorem Lemmas.instTensorTypeBufferComplex64_eq_code :
+    @instTensorTypeBufferComplex64 = @KernelLang.Host.Cx.tensorTypeAuto64 :=
+  KernelLang.Host.Lemmas.Cx.tensorTypeAuto64_eq.symm
 
 /-! ### The real action on `Complex64` tensors -/
 

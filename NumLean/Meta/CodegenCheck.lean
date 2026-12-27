@@ -188,9 +188,10 @@ public meta def assertHotPath (decl : Name) (allow : List String := []) (family 
 
 /-! ### The loops of instances -/
 
-/-- `true` for the code of a `fun …` inside a definition, a declaration of the IR of its own (`_lam_i`). -/
-meta def isLiftedFun (n : Name) : Bool :=
-  n.components.any fun c => c.toString.startsWith "_lam_"
+/-- `true` for the code of a part of a definition that is a declaration of the IR of its own: a `fun …` (`_lam_i`) or a closed term
+(`_closed_i`, computed once). -/
+meta def isLiftedPart (n : Name) : Bool :=
+  n.components.any fun c => c.toString.startsWith "_lam_" || c.toString.startsWith "_closed_"
 
 /-- The declaration of the source that a declaration of the IR was compiled for: its name without the suffixes `_redArg`,
 `_boxed`, `_lam_…`, `_closed_…`, `_elam…` of the compiler. -/
@@ -226,12 +227,22 @@ meta def calleesOf (d : IR.Decl) : Array Name := Id.run do
     | _ => pure ()
   return out
 
+/-- The code of `f`, or a function of the compiler for the same declaration that it calls (`_redArg`), calls itself. -/
+meta def callsItself (env : Environment) (f : Name) : Bool :=
+  let own (g : Name) : Array Name := match IR.findEnvDecl env g with
+    | some d => (calleesOf d).filter (sourceOf · == sourceOf f)
+    | none => #[]
+  (own f).any fun g => g == f || (own g).contains g
+
 /-- **The loops of the instances that are not specialized**: the pairs `(caller, f)` where the compiled code of `caller` calls
 `f` as it is, with boxed scalars and closures, and `f` is
 
 * a `@[specialize]` function, or
 * a function of the package with instance arguments that has a loop: it calls itself, or it calls a `@[specialize]` function
   or a function with a loop. (The compiler makes a copy of such a function for a known instance too, without any attribute.)
+* a function of the package with a type argument, and no instance argument, that calls itself: the compiler never makes a copy.
+
+Not seen: functions of other packages without `@[specialize]`, and a loop of two functions that call each other.
 
 `caller` is an instance-reducible definition at concrete types in a module whose name starts with `pkg`, or a definition at
 concrete types of these modules that the methods of such an instance call, directly or not. (The compiler does not specialize
@@ -259,19 +270,19 @@ public meta def unspecializedInstances (pkg : Name) : MetaM (Array (Name × Name
     let (caller, d) := todo.back!
     todo := todo.pop
     for f in calleesOf d do
-      let c := sourceOf f
-      if Compiler.hasSpecializeAttribute env c then
-        if !out.contains (caller, c) then out := out.push (caller, c)
-        continue
-      unless inPkg f do continue
-      -- equal functions `fun …` of two definitions are compiled once, under the name of the first: the code tells what it is
-      if isLiftedFun f then
+      -- equal parts of two definitions are compiled once, under the name of the first: the code tells what it is
+      if isLiftedPart f then
         if !seen.contains (caller ++ f) then
           seen := seen.insert (caller ++ f)
           -- a closure is made of the version with boxed arguments, which calls the function itself
           let g := if f.getString! == "_boxed" then f.getPrefix else f
           if let some d := IR.findEnvDecl env g then todo := todo.push (caller, d)
         continue
+      let c := sourceOf f
+      if Compiler.hasSpecializeAttribute env c then
+        if !out.contains (caller, c) then out := out.push (caller, c)
+        continue
+      unless inPkg f do continue
       if ← hasInstanceArg c then
         let hasLoop ← match loops.find? f with
           | some b => pure b
@@ -291,10 +302,12 @@ public meta def unspecializedInstances (pkg : Name) : MetaM (Array (Name × Name
             pure b
         loops := loops.insert f hasLoop
         if hasLoop && !out.contains (caller, c) then out := out.push (caller, c)
-      else if !seen.contains f then
-        seen := seen.insert f
-        if ← isConcrete c then
+      else if ← isConcrete c then
+        if !seen.contains f then
+          seen := seen.insert f
           if let some d := IR.findEnvDecl env f then todo := todo.push (c, d)
+      else if callsItself env f then
+        if !out.contains (caller, c) then out := out.push (caller, c)
   return out
 
 end NumLean.CodegenCheck

@@ -18,7 +18,9 @@ public import NumLean.Interface.Host.Internal.StridedTensorType
 public import NumLean.Interface.Host.Internal.TensorAlgebra
 public import NumLean.Interface.Host.Internal.TensorScatter
 public import NumLean.Interface.Host.Internal.TensorType
+public import NumLean.Interface.Host.Internal.MovementLoops
 public import NumLean.Interface.Host.Internal.ScalarLoops
+public import NumLean.Interface.Host.MovementLoops
 public import NumLean.Interface.Host.ScalarLoops
 public import NumLean.Interface.Host.ScalarLoopsLemmas
 public import NumLean.Interface.Host.TensorAlgebra

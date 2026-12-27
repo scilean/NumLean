@@ -233,16 +233,22 @@ theorem Internal.scatterAddAuto_eq {R K Rs Ks : Type} [ROps R] [RCOps R K] {Rt :
 theorem Internal.tensorScatterAddOpsAuto32_eq :
     tensorScatterAddOpsAuto32 = instTensorScatterAddOpsBufferComplex32 := by
   unfold tensorScatterAddOpsAuto32
+  rw [LoopsC32.scatterAdd_eq]
   congr
   funext r m n shape src srcMap dst dstMap
-  exact Internal.scatterAddAuto_eq _ src srcMap dst dstMap
+  split
+  · rfl
+  · exact Internal.scatterAddAuto_eq 0 src srcMap dst dstMap
 
 /-- The ordered scatter-add of `Complex64` of the host is the instance of `Complex64` (the generic instance). -/
 theorem Internal.tensorScatterAddOpsAuto64_eq :
     tensorScatterAddOpsAuto64 = instTensorScatterAddOpsBufferComplex64 := by
   unfold tensorScatterAddOpsAuto64
+  rw [LoopsC64.scatterAdd_eq]
   congr
   funext r m n shape src srcMap dst dstMap
-  exact Internal.scatterAddAuto_eq _ src srcMap dst dstMap
+  split
+  · rfl
+  · exact Internal.scatterAddAuto_eq 0 src srcMap dst dstMap
 
 end NumLean.KernelLang.Host.Cx

@@ -223,12 +223,13 @@ list of axes. -/
   | .prod l r, .prod shapeL shapeR => layoutCountRec l shapeL * layoutCountRec r shapeR
 
 /-- The number of indices of `shape`: the product of its extents, as `USize` (a `.unit` group is
-one index). Recursion on the profile, no allocation; the first `match` is inlined into the caller,
-so at rank 1 the `.leaf n` node of a run-time shape is never built. -/
+one index). One and two axes are written out, and the `match` is inlined into the caller, so the nodes of a run-time shape
+are not built for them; more axes are the recursion on the profile. -/
 @[inline] def layoutCount (p : Rank) (shape : Shape p) : USize :=
   match p, shape with
   | .unit, _ => 1
   | .leaf, .leaf n => n.toUSize
+  | .prod .leaf .leaf, .prod (.leaf m) (.leaf n) => m.toUSize * n.toUSize
   | .prod l r, shape => layoutCountRec (.prod l r) shape
 
 /-- `layoutContiguousRec p shape strides expected`: the layout with these strides visits consecutive
@@ -248,13 +249,15 @@ axis. -/
 /-- `true` iff, walking the axes from the last one, every axis whose extent is not `1` has a stride
 equal to the product of the extents after it. Then the layout with these strides visits
 `off, off + 1, …, off + count - 1` in the order of the walk (`count = layoutCount p shape`), so a
-copy between two such layouts is one `ArrayType.copyRange`. A rank-0 shape is contiguous. Recursion
-on the profile, no allocation; the first `match` is inlined into the caller. -/
+copy between two such layouts is one `ArrayType.copyRange`. A rank-0 shape is contiguous. One and two axes are written
+out, as in `layoutCount`: with the recursion a caller that has the strides as numbers makes both layouts anew as objects. -/
 @[inline] def layoutContiguous (p : Rank) (shape : Shape p)
     (strides : HTuple (HTuple Nat .leaf) p) : Bool :=
   match p, shape, strides with
   | .unit, _, _ => true
   | .leaf, .leaf n, .leaf s => n.toUSize == 1 || s.toScalar.toUSize == 1
+  | .prod .leaf .leaf, .prod (.leaf m) (.leaf n), .prod (.leaf s) (.leaf t) =>
+    (n.toUSize == 1 || t.toScalar.toUSize == 1) && (m.toUSize == 1 || s.toScalar.toUSize == 1 * n.toUSize)
   | .prod l r, shape, strides => layoutContiguousRec (.prod l r) shape strides 1
 
 end Tensor
