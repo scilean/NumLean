@@ -992,4 +992,20 @@ def remParamL (g : Nat) (p : Int) (sx : Nat) : Bool × Bool :=
 #guard let l := (List.range 3).flatMap fun g => (ints (-2) 14).flatMap fun p => (List.range 10).map fun sx => remParamL g p sx
   sound l && accepted l > 0
 
+/-! ### A subterm that occurs often asks its conditions once
+
+`copies n` is a sum of `2 ^ n` copies of `(p₀ - p₁) / 2`. The analysis visits each copy, and the state has the 5 different conditions
+(`InBounds.St.need`), not one per copy: `St.ask` walks over the list at every occurrence of a parameter. -/
+
+abbrev copiesSig : Sig := { params := [Ty.int, Ty.int], bufs := [Ty.real] }
+
+def copies : Nat → Expr copiesSig [] .int
+  | 0 => .ibin .div (.ibin .sub (.param .here) (.param (.there .here))) (.litInt 2)
+  | n + 1 => .ibin .add (copies n) (copies n)
+
+def copiesK (n : Nat) : ElemKernel .real := { sig := copiesSig, body := .ret (.load .here (copies n)) }
+
+#guard ((copiesK 6).toKernel.boundsState true true false).conds.length = 5
+#guard ((copiesK 6).toKernel.boundsState true true false).conds.eraseDups.length = 5
+
 end NumLean.Tests.KernelLang.MachineInBounds

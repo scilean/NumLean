@@ -54,7 +54,7 @@ theorem Lemmas.scatterAddAuto_eq {R K Rs Ks : Type} [ROps R] [RCOps R K] {Rt : {
     (thr : Nat) {m n : Nat}
     (src : Tensor K (Fin n)) (srcMap : Layout shape h(n)) (dst : Tensor K (Fin m)) (dstMap : Layout shape h(m)) :
     scatterAddAuto (Rs := Rs) thr src srcMap dst dstMap = ArrayType.tensorScatterAdd src srcMap dst dstMap :=
-  Internal.scatterAddAuto_eq thr src srcMap dst dstMap
+  Internal.scatterAddAuto_eq thr src srcMap dst dstMap rfl
 
 /-- The ordered scatter-add of `Complex32` of the host is the instance of `Complex32`. -/
 theorem Lemmas.tensorScatterAddOpsAuto32_eq : tensorScatterAddOpsAuto32 = instTensorScatterAddOpsBufferComplex32 :=

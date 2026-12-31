@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import NumLean.Interface.Host.ScalarLoopsLemmas
 public import NumLean.Kernel.Host.Auto
 public import NumLean.Kernel.Host.DispatchLemmas
 public import NumLean.Kernel.Host.RingLemmas
@@ -12,12 +13,14 @@ public import NumLean.Rounding.Internal.Host
 /-!
 # The size-aware tensor algebra of the host: the laws
 
-The laws of any dispatch (`tensorRingOpsDispatch_self`, `leafSplit_eq`, `lawfulRoundingTensorRingOpsDispatch`)
+The laws of any dispatch (`tensorRingOpsDispatch_self`, `lawfulRoundingTensorRingOpsDispatch`)
 are in `Host/DispatchLemmas.lean`.
 
 * `Host.Lemmas.tensorRingOpsAuto_eq`: the dispatch over the compiled kernels is the dispatch over the
   specification `Host.tensorRingOpsSpec` (`Host.tensorRingOpsAutoSpec`),
   through any instance of `KernelOps R`; `tensorRingOpsAuto32_eq`, `tensorRingOpsAuto64_eq`;
+* `Host.Lemmas.tensorRingOpsAuto32_eq_auto`, `tensorRingOpsAuto64_eq_auto`: the instances of the two scalars, whose loops are
+  definitions of their own (`Loops32.ops`, `Loops64.ops`), are `Host.tensorRingOpsAuto` at the decisions and tiles of the scalar;
 * `Host.Lemmas.tensorRingOpsAutoSpec_real_eq`: **over `ℝ` the dispatch is every lawful `TensorRingOps`** whose
   storage has the generic instance lawful (the two branches are then the same function);
   `tensorRingOpsDispatch_real_eq` is the form for any two branches that are lawful;
@@ -45,7 +48,7 @@ tiles and through any instance of `KernelOps R`. -/
 theorem tensorRingOpsAuto_eq [KernelOps R] (ch : Choice) (t : Ops.GemmTune) :
     (tensorRingOpsAuto ch t : TensorRingOps Rs R) = tensorRingOpsAutoSpec ch := by
   unfold tensorRingOpsAuto tensorRingOpsAutoSpec
-  rw [leafSplit_eq, tensorRingOps_eq]
+  rw [tensorRingOps_eq]
 
 variable [ToReal R] [LawfulRoundingROps R]
 
@@ -61,21 +64,32 @@ theorem lawfulRoundingTensorRingOpsAutoSpec [KernelOps R] (h0 : AddZeroExact R) 
 theorem lawfulRoundingTensorRingOpsAuto [KernelOps R] (h0 : AddZeroExact R) (ch : Choice) (t : Ops.GemmTune) :
     @LawfulRoundingTensorRingOps Rs R _ _ _ _ (tensorRingOpsAuto ch t) := by
   unfold tensorRingOpsAuto
-  rw [leafSplit_eq]
   exact lawfulRoundingTensorRingOpsDispatch ch ArrayType.lawfulRoundingTensorRingOps
     (lawfulRoundingTensorRingOps h0 t)
 
 end
 
+/-- `Host.tensorRingOpsAuto32` is `Host.tensorRingOpsAuto` at the decisions and the tiles of `Float32`: `Loops32.ops` are the
+generic loops. -/
+theorem tensorRingOpsAuto32_eq_auto : tensorRingOpsAuto32 = tensorRingOpsAuto choice32 gemmTune32 := by
+  unfold tensorRingOpsAuto32 tensorRingOpsAuto
+  rw [NumLean.Lemmas.loops32_eq, NumLean.Lemmas.realLoops_eq fun _ => rfl]
+
+/-- `Host.tensorRingOpsAuto64` is `Host.tensorRingOpsAuto` at the decisions and the tiles of `Float64`: `Loops64.ops` are the
+generic loops. -/
+theorem tensorRingOpsAuto64_eq_auto : tensorRingOpsAuto64 = tensorRingOpsAuto choice64 gemmTune64 := by
+  unfold tensorRingOpsAuto64 tensorRingOpsAuto
+  rw [NumLean.Lemmas.loops64_eq, NumLean.Lemmas.realLoops_eq fun _ => rfl]
+
 /-- **`Host.tensorRingOpsAuto32` is the dispatch over the specification on `Float32`**. -/
 theorem tensorRingOpsAuto32_eq :
     tensorRingOpsAuto32 = (tensorRingOpsAutoSpec choice32 : TensorRingOps (Buffer Float32) Float32) :=
-  tensorRingOpsAuto_eq choice32 gemmTune32
+  tensorRingOpsAuto32_eq_auto.trans (tensorRingOpsAuto_eq choice32 gemmTune32)
 
 /-- **`Host.tensorRingOpsAuto64` is the dispatch over the specification on `Float64`**. -/
 theorem tensorRingOpsAuto64_eq :
     tensorRingOpsAuto64 = (tensorRingOpsAutoSpec choice64 : TensorRingOps (Buffer Float64) Float64) :=
-  tensorRingOpsAuto_eq choice64 gemmTune64
+  tensorRingOpsAuto64_eq_auto.trans (tensorRingOpsAuto_eq choice64 gemmTune64)
 
 section Real
 
@@ -104,12 +118,14 @@ end Real
 
 /-- **The rounding laws of the size-aware tensor algebra of `Float32`.** -/
 theorem lawfulRoundingTensorRingOpsAuto32 :
-    @LawfulRoundingTensorRingOps (Buffer Float32) Float32 _ _ _ _ tensorRingOpsAuto32 :=
-  lawfulRoundingTensorRingOpsAuto AddZeroExact.of_ieeeBinary choice32 gemmTune32
+    @LawfulRoundingTensorRingOps (Buffer Float32) Float32 _ _ _ _ tensorRingOpsAuto32 := by
+  rw [tensorRingOpsAuto32_eq_auto]
+  exact lawfulRoundingTensorRingOpsAuto AddZeroExact.of_ieeeBinary choice32 gemmTune32
 
 /-- **The rounding laws of the size-aware tensor algebra of `Float64`.** -/
 theorem lawfulRoundingTensorRingOpsAuto64 :
-    @LawfulRoundingTensorRingOps (Buffer Float64) Float64 _ _ _ _ tensorRingOpsAuto64 :=
-  lawfulRoundingTensorRingOpsAuto AddZeroExact.of_ieeeBinary choice64 gemmTune64
+    @LawfulRoundingTensorRingOps (Buffer Float64) Float64 _ _ _ _ tensorRingOpsAuto64 := by
+  rw [tensorRingOpsAuto64_eq_auto]
+  exact lawfulRoundingTensorRingOpsAuto AddZeroExact.of_ieeeBinary choice64 gemmTune64
 
 end NumLean.KernelLang.Host.Lemmas

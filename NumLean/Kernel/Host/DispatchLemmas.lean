@@ -12,7 +12,6 @@ public import NumLean.Kernel.Ring.TensorRingOpsLemmas
 
 * `Host.Lemmas.tensorRingOpsDispatch_self`: a dispatch between a structure and itself is that structure, for any
   scalar and any decisions; `tensorRingOpsDispatch_eq_of_eq`: between two equal structures;
-* `Host.Lemmas.leafSplit_eq`: `Host.leafSplit ops` is `ops`;
 * `Host.Lemmas.lawfulRoundingTensorRingOpsDispatch`: **a dispatch between two structures that satisfy the
   rounding laws satisfies them**, for any decisions (every call runs one of the two, on the arguments of the
   call; the proof is in `Host/Internal/Dispatch.lean`).
@@ -34,14 +33,6 @@ theorem tensorRingOpsDispatch_self (ch : Choice) (a : TensorRingOps Rs R) :
   refine TensorRingOps.Lemmas.ext _ _ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
     · funext
       exact ite_self _
-
-/-- **`Host.leafSplit ops` is `ops`**: each method is the method of `ops` in both cases of the shape. -/
-theorem leafSplit_eq (ops : TensorRingOps Rs R) : leafSplit ops = ops := by
-  refine TensorRingOps.Lemmas.ext _ _ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
-    first
-      | rfl
-      | (funext r n shape; cases shape <;> rfl)
-      | (funext r m n shape; cases shape <;> rfl)
 
 /-- A dispatch between two equal structures is that structure. -/
 theorem tensorRingOpsDispatch_eq_of_eq (ch : Choice) {small big a : TensorRingOps Rs R} (hs : small = a)

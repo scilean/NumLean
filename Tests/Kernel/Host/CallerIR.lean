@@ -21,10 +21,9 @@ is boxed, and no tuple or list is built**.
 * `opsScal`, `opsAxpy`, `opsDot`: the operations `Ops.scal`, `Ops.axpy`, `Ops.dotByChunks` over a layout of one axis;
 * `instScal`, `instAxpy`, `instDot`, `instGemv`: the methods of the instance `TensorRingOps (Buffer Float64)
   Float64` over layouts of one axis (a matrix for `instGemv`): NumLean's loops below the thresholds, the launches from them on
-  (`Host.tensorRingOpsAuto64`);
-* `instScalAny`, `instAxpyAny`: the same methods for a shape that the caller does not know: the case of one axis
-  (`Host.leafSplit`) builds nothing; the closure of the walk over several axes is built in the other case only,
-  after the test of the shape.
+  (`Host.tensorRingOpsAuto64`); the loops are functions of the library (`Loops64.scal₁`, …), not copies in the caller;
+* `instScalAny`, `instAxpyAny`: the same methods for a shape that the caller does not know: no closure at all is built, the
+  walk over several axes is in the functions for two axes and for any rank (`Loops64.scal₂`, `scalAny`).
 
 What the preset `assertHotPath` forbids and these functions do, allowed by name: the arithmetic on natural
 numbers and integers (exact), and the shape of one axis (`HTuple.leaf n`). The check is of each function itself
@@ -110,14 +109,12 @@ run_meta do
   for d in [``callerScal, ``callerAxpy, ``opsScal, ``opsAxpy, ``opsDot, ``instScal, ``instAxpy, ``instDot,
       ``instGemv] do
     assertHot d ["Nat.", "Int.", "ctor_1[NumLean.HTuple.leaf]", "ctor_2[NumLean.HTuple.prod]"]
-  -- for a shape the caller does not know, the closure of the walk over several axes (and the float boxed into
-  -- it) is built once, in the case of several axes: after the test of the shape, not before it
-  for d in [``instScalAny, ``instAxpyAny] do
+  -- for a shape the caller does not know, no closure is built, whatever the axes; the loops are the library's
+  for (d, loop) in [(``instScalAny, "Loops64.scal"), (``instAxpyAny, "Loops64.axpy")] do
     let ir ← irOf (d ++ `_redArg)
-    let some c := (ir.splitOn "case ").head?.map (·.length) | throwError "{d}: no case"
-    let some p := (ir.splitOn "pap ").head?.map (·.length) | throwError "{d}: no pap"
-    unless c < p && (ir.splitOn "pap ").length == 2 do
-      throwError "{d}: the closure is built before the test of the shape, or more than once:\n{ir}"
+    for s in ["₁", "₂", "Any"] do
+      unless containsStr ir (loop ++ s) do throwError "{d} does not call {loop ++ s}:\n{ir}"
+    if containsStr ir "pap " then throwError "{d}: a closure is built:\n{ir}"
   -- the launch is on operands
   for d in [``callerScal, ``callerAxpy, ``opsScal, ``opsAxpy, ``opsDot] do
     assertIRHas d ["Host.Jit.launchOn"] (family := true)

@@ -31,6 +31,19 @@ example : (inferInstance : TensorType (Buffer Float64)) = Internal.instTensorTyp
 example : (inferInstance : TensorType (Buffer Float32)) = Internal.instTensorTypeKs := by
   with_reducible_and_instances rfl
 
+example : (inferInstance : TensorType (Buffer Complex64)) = instTensorTypeBufferComplex64 := by
+  with_reducible rfl
+example : (inferInstance : TensorType (Buffer Complex32)) = instTensorTypeBufferComplex32 := by
+  with_reducible rfl
+example : (inferInstance : TensorType (Buffer Complex64)) = Internal.instTensorTypeKs := by
+  with_reducible_and_instances rfl
+example : (inferInstance : TensorType (Buffer Complex32)) = Internal.instTensorTypeKs := by
+  with_reducible_and_instances rfl
+example : (ComplexModelOps.toTensorType (K := Complex64) : TensorType (Buffer Complex64)) = instTensorTypeBufferComplex64 := by
+  with_reducible_and_instances rfl
+example : (ComplexModelOps.toTensorType (K := Complex32) : TensorType (Buffer Complex32)) = instTensorTypeBufferComplex32 := by
+  with_reducible_and_instances rfl
+
 /-- The parent of the model is the instance. -/
 example : (RealModelOps.toTensorType (R := Float64) : TensorType (Buffer Float64)) = instTensorTypeBufferFloat64 := by
   with_reducible_and_instances rfl

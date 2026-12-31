@@ -32,7 +32,6 @@ the tuning table of the run (`Host.Tuning.current`, `Host/Tuning.lean`):
   complex scalars;
 * `Host.tensorRingOpsDispatch ch small big : TensorRingOps Rs R`: every method is
   `if decision then small.method … else big.method …`, for any scalar and storage;
-* `Host.leafSplit ops`: `ops` with every operation on vectors split on the shape of the call (it is `ops`).
 
 Any decisions give a lawful dispatch of two lawful structures (`Host.Lemmas.lawfulRoundingTensorRingOpsDispatch`,
 `Host/DispatchLemmas.lean`), so the tables may be any value. The dispatches of the scalars are in
@@ -225,42 +224,5 @@ any scalar (real or complex) and any storage. Not an instance. -/
   tensorGemmNew conjA conjB alpha A amap B bmap :=
     if ch.gemmNew amap bmap then small.tensorGemmNew conjA conjB alpha A amap B bmap
     else big.tensorGemmNew conjA conjB alpha A amap B bmap
-
-/-- **`ops` with every operation on vectors split on the shape of the call**: a shape of one axis and the others,
-each case the method of `ops` (`Host.Lemmas.leafSplit_eq`: it is `ops`). Compiled code: inlined at a call whose
-shape is not known when it is compiled, the case of one axis is compiled with the shape known, and so builds
-nothing that only a shape of several axes needs (NumLean's loops otherwise build the closure of the walk over
-the axes, the scalar boxed in it, before they look at the shape). -/
-@[instance_reducible, inline] def leafSplit {Rs R : Type} [RingOps R] [Star R] [ArrayType Rs R]
-    [HasDefaultFlatRepr R Rs] (ops : TensorRingOps Rs R) : TensorRingOps Rs R where
-  tensorSum {r _ shape} xs xmap :=
-    match r, shape, xmap with
-    | _, .leaf _, xmap => ops.tensorSum xs xmap
-    | _, _, xmap => ops.tensorSum xs xmap
-  tensorAxpy {r _ _ shape} a xs xmap ys ymap hymap :=
-    match r, shape, xmap, ymap, hymap with
-    | _, .leaf _, xmap, ymap, hymap => ops.tensorAxpy a xs xmap ys ymap hymap
-    | _, _, xmap, ymap, hymap => ops.tensorAxpy a xs xmap ys ymap hymap
-  tensorAxpySelf {r _ shape} a data srcMap dstMap hdst h :=
-    match r, shape, srcMap, dstMap, hdst, h with
-    | _, .leaf _, srcMap, dstMap, hdst, h => ops.tensorAxpySelf a data srcMap dstMap hdst h
-    | _, _, srcMap, dstMap, hdst, h => ops.tensorAxpySelf a data srcMap dstMap hdst h
-  tensorScal {r _ shape} a xs xmap hxmap :=
-    match r, shape, xmap, hxmap with
-    | _, .leaf _, xmap, hxmap => ops.tensorScal a xs xmap hxmap
-    | _, _, xmap, hxmap => ops.tensorScal a xs xmap hxmap
-  tensorDot {r _ _ shape} xs xmap ys ymap :=
-    match r, shape, xmap, ymap with
-    | _, .leaf _, xmap, ymap => ops.tensorDot xs xmap ys ymap
-    | _, _, xmap, ymap => ops.tensorDot xs xmap ys ymap
-  tensorMul {r _ _ shape} xs xmap ys ymap hymap :=
-    match r, shape, xmap, ymap, hymap with
-    | _, .leaf _, xmap, ymap, hymap => ops.tensorMul xs xmap ys ymap hymap
-    | _, _, xmap, ymap, hymap => ops.tensorMul xs xmap ys ymap hymap
-  tensorGemv := ops.tensorGemv
-  tensorGer := ops.tensorGer
-  tensorGemm := ops.tensorGemm
-  tensorGemvNew := ops.tensorGemvNew
-  tensorGemmNew := ops.tensorGemmNew
 
 end NumLean.KernelLang.Host

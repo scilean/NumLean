@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import NumLean.Interface.Host.Float
+public import NumLean.Interface.Host.MovementLoops
 public import NumLean.Kernel.Host.Jit.KernelOps
 public import NumLean.Kernel.Host.Precompiled
 public import NumLean.Kernel.Host.Team
@@ -96,22 +97,43 @@ many indices may be worth a team, `Host.teamWorth`); the launch of `Ops.scatterA
   if shape.numel < thr then ArrayType.tensorScatterAdd src srcMap dst dstMap
   else scatterAddLarge src srcMap dst dstMap worth
 
--- the kernels that the methods launch are compiled in `Host/Precompiled.lean`
+/-! ### The structures of the float scalars
+
+A method is a dispatch between two definitions of the scalar: the loop (`Loops64.scatterAdd`, `Interface/Host/MovementLoops.lean`)
+and the part above the threshold. The compiler specializes neither inside the instance (`docs/design/instance-methods.md`). -/
+
+-- the kernels that it launches are compiled in `Host/Precompiled.lean`
 set_option linter.numlean.jitSites false in
-/-- **The ordered scatter-add of `Float32` on `Buffer Float32`**: `scatterAddAuto`, its kernels compiled with the library
-(`Host/Precompiled.lean`). The code of the instance `instTensorScatterAddOpsBufferFloat32` (`Kernel/Host/CsimpSwaps.lean`). -/
-@[instance_reducible] def tensorScatterAddOpsAuto32 : TensorScatterAddOps (Buffer Float32) Float32 where
-  tensorScatterAdd src srcMap dst dstMap :=
-    scatterAddAuto (Tuning.current.f32.floor .scatterAdd) src srcMap dst dstMap
-      (teamWorth (Tuning.current.f32.schedOf .axpy .fast).memory)
+/-- `scatterAddLarge` at `Float32`, with its schedule of threads. -/
+@[jit_unfold] def scatterAddLarge32 {m n : Nat} (src : Float32^[n]) (srcMap : Layout shape h(n)) (dst : Float32^[m])
+    (dstMap : Layout shape h(m)) : Float32^[m] :=
+  scatterAddLarge src srcMap dst dstMap (teamWorth (Tuning.current.f32.schedOf .axpy .fast).memory)
+
+-- the kernels that it launches are compiled in `Host/Precompiled.lean`
+set_option linter.numlean.jitSites false in
+/-- `scatterAddLarge` at `Float64`, with its schedule of threads. -/
+@[jit_unfold] def scatterAddLarge64 {m n : Nat} (src : Float64^[n]) (srcMap : Layout shape h(n)) (dst : Float64^[m])
+    (dstMap : Layout shape h(m)) : Float64^[m] :=
+  scatterAddLarge src srcMap dst dstMap (teamWorth (Tuning.current.f64.schedOf .axpy .fast).memory)
 
 -- the kernels that the methods launch are compiled in `Host/Precompiled.lean`
 set_option linter.numlean.jitSites false in
-/-- **The ordered scatter-add of `Float64` on `Buffer Float64`**: `scatterAddAuto`, its kernels compiled with the library
-(`Host/Precompiled.lean`). The code of the instance `instTensorScatterAddOpsBufferFloat64` (`Kernel/Host/CsimpSwaps.lean`). -/
+/-- **The ordered scatter-add of `Float32` on `Buffer Float32`**: `scatterAddAuto` at the threshold of the scalar,
+its kernels compiled with the library (`Host/Precompiled.lean`). The code of the instance `instTensorScatterAddOpsBufferFloat32`
+(`Kernel/Host/CsimpSwaps.lean`). -/
+@[instance_reducible] def tensorScatterAddOpsAuto32 : TensorScatterAddOps (Buffer Float32) Float32 where
+  tensorScatterAdd {_ _ _ shape} src srcMap dst dstMap :=
+    if shape.numel < Tuning.current.f32.floor .scatterAdd then Loops32.scatterAdd src srcMap dst dstMap
+    else scatterAddLarge32 src srcMap dst dstMap
+
+-- the kernels that the methods launch are compiled in `Host/Precompiled.lean`
+set_option linter.numlean.jitSites false in
+/-- **The ordered scatter-add of `Float64` on `Buffer Float64`**: `scatterAddAuto` at the threshold of the scalar,
+its kernels compiled with the library (`Host/Precompiled.lean`). The code of the instance `instTensorScatterAddOpsBufferFloat64`
+(`Kernel/Host/CsimpSwaps.lean`). -/
 @[instance_reducible] def tensorScatterAddOpsAuto64 : TensorScatterAddOps (Buffer Float64) Float64 where
-  tensorScatterAdd src srcMap dst dstMap :=
-    scatterAddAuto (Tuning.current.f64.floor .scatterAdd) src srcMap dst dstMap
-      (teamWorth (Tuning.current.f64.schedOf .axpy .fast).memory)
+  tensorScatterAdd {_ _ _ shape} src srcMap dst dstMap :=
+    if shape.numel < Tuning.current.f64.floor .scatterAdd then Loops64.scatterAdd src srcMap dst dstMap
+    else scatterAddLarge64 src srcMap dst dstMap
 
 end NumLean.KernelLang.Host

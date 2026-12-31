@@ -216,33 +216,41 @@ theorem Internal.scatterAddAuto_eq {R K Rs Ks : Type} [ROps R] [RCOps R K] {Rt :
     [SmallTensorOps R Rt] [ArrayType Rs R] [ArrayType Ks K] [HasDefaultFlatRepr R Rs] [HasDefaultFlatRepr K Ks]
     [PairStorage R K Rs Ks] [ComplexPairArith R K] [KernelOps R] {q : Rank} {shape : Shape q}
     (thr : Nat) {m n : Nat}
-    (src : Tensor K (Fin n)) (srcMap : Layout shape h(n)) (dst : Tensor K (Fin m)) (dstMap : Layout shape h(m)) :
-    scatterAddAuto (Rs := Rs) thr src srcMap dst dstMap = ArrayType.tensorScatterAdd src srcMap dst dstMap := by
+    (src : Tensor K (Fin n)) (srcMap : Layout shape h(n)) (dst : Tensor K (Fin m)) (dstMap : Layout shape h(m))
+    {loop : Tensor K (Fin n) → Layout shape h(n) → Tensor K (Fin m) → Layout shape h(m) → Tensor K (Fin m)}
+    (hloop : loop src srcMap dst dstMap = ArrayType.tensorScatterAdd src srcMap dst dstMap) :
+    scatterAddAuto (Rs := Rs) thr src srcMap dst dstMap loop = ArrayType.tensorScatterAdd src srcMap dst dstMap := by
   unfold scatterAddAuto
   split
-  · rfl
+  · exact hloop
   · simp only []
     split
     · apply Tensor.Lemmas.toVector_injective
       rw [KernelLang.Cx.Internal.toVector_scatterAddVia _ (fun s sm d dm => by
           rw [Lemmas.scatterAddAuto_eq, ArrayType.toVector_tensorScatterAdd]),
         ArrayType.toVector_tensorScatterAdd]
-    · rfl
+    · exact hloop
 
 /-- The ordered scatter-add of `Complex32` of the host is the instance of `Complex32` (the generic instance). -/
 theorem Internal.tensorScatterAddOpsAuto32_eq :
     tensorScatterAddOpsAuto32 = instTensorScatterAddOpsBufferComplex32 := by
   unfold tensorScatterAddOpsAuto32
+  rw [LoopsC32.scatterAdd_eq]
   congr
   funext r m n shape src srcMap dst dstMap
-  exact Internal.scatterAddAuto_eq _ src srcMap dst dstMap
+  split
+  · rfl
+  · exact Internal.scatterAddAuto_eq 0 src srcMap dst dstMap (by rw [LoopsC32.scatterAdd_eq])
 
 /-- The ordered scatter-add of `Complex64` of the host is the instance of `Complex64` (the generic instance). -/
 theorem Internal.tensorScatterAddOpsAuto64_eq :
     tensorScatterAddOpsAuto64 = instTensorScatterAddOpsBufferComplex64 := by
   unfold tensorScatterAddOpsAuto64
+  rw [LoopsC64.scatterAdd_eq]
   congr
   funext r m n shape src srcMap dst dstMap
-  exact Internal.scatterAddAuto_eq _ src srcMap dst dstMap
+  split
+  · rfl
+  · exact Internal.scatterAddAuto_eq 0 src srcMap dst dstMap (by rw [LoopsC64.scatterAdd_eq])
 
 end NumLean.KernelLang.Host.Cx

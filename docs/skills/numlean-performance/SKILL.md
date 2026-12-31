@@ -28,6 +28,10 @@ skill is the practical side: what to write, and how to check it.
   generic in the scalar. The text is computed once per kernel *object*: a kernel built at every call (a family at a run-time argument)
   comes from `Kernel.memo` or a table (`Kernel.built`).
 - **Make the scalar concrete for loops.** A Lean loop that is generic in `R` is fast only where the compiler specialises it.
+- **A method of an instance is a constant.** `@[specialize]` does nothing inside an instance-reducible definition (Lean 4.37.0-rc2), and
+  every `instance` is one: a loop written in a field of an instance runs with boxed scalars and closures when code generic in the scalar calls
+  it, 5 to 250 times slower. Write the loop in a plain definition at the concrete scalar, one per number of axes, and make the field that
+  constant (`docs/design/instance-methods.md`). `CodegenCheck.unspecializedInstances` finds the instances of a package that do not.
 - **Use the tensor operations, not entry-wise `ofFn`.** Prefer the class operations (`axpy`, the matrix product,
   …) and `Tensor.map`, `Tensor.zipWith`, `Tensor.mapSum`, `Tensor.mapMax` (`NumLean/Kernel/Map.lean`) over
   `Tensor.ofFn fun i => f x[i]`. `compile_map` translates `f` to a kernel, launched from `KernelOps.loopBelow` entries on (400 for

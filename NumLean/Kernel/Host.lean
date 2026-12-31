@@ -95,8 +95,8 @@ Three ways, by what the compiled code may promise:
 
 1. `Tensor/Algebra/Ops.lean`: the update is one call of `TensorRingOps.tensorAxpy` on the flat storages, through
    `Layout.id`.
-2. `Auto`, `Dispatch`: the instance `Host.tensorRingOpsAuto64` runs NumLean's loop for a small call, the method of
-   `Host.tensorRingOps` otherwise.
+2. `Auto`, `Dispatch`: the instance `Host.tensorRingOpsAuto64` runs NumLean's loop for a small call (`Loops64.axpy₁`,
+   `Interface/Host/ScalarLoops.lean`), the method of `Host.tensorRingOps` otherwise.
 3. `Ring`: `Host.tensorRingOps` has `tensorAxpy := Ops.axpy`.
 4. `Kernel/Ops/Update.lean`: `Ops.axpy` is `Ops.update .axpy`. Its run-time body (`@[csimp]`,
    `Ops/Internal/UpdateImpl.lean`) normalises the axes once and launches the kernel `updN .axpy r` for their number `r`, as a constant of

@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import NumLean.Interface.Host.ComplexLoops
 public import NumLean.Kernel.Host.Complex.Ring
 public import NumLean.Kernel.Host.Dispatch
 public import NumLean.Kernel.Host.Tuning.Built
@@ -22,7 +23,8 @@ ks.numel` for `tensorGemm` and `tensorGemmNew`. A matrix product also needs `gem
 kernel, and a matrix-vector product `gemvRows` rows.
 
 * `Host.Cx.tensorRingOpsAuto32 : TensorRingOps (Buffer Complex32) Complex32` and
-  `Host.Cx.tensorRingOpsAuto64 : TensorRingOps (Buffer Complex64) Complex64`: NumLean's generic loops below the
+  `Host.Cx.tensorRingOpsAuto64 : TensorRingOps (Buffer Complex64) Complex64`: NumLean's generic loops, compiled once for the
+  scalar (`LoopsC32.ops`, `LoopsC64.ops`, `Interface/Host/ComplexLoops.lean`), below the
   floors of the tables `c32` and `c64` of the tuning of this build (`Host.Tuning.current`: by default the cutoffs
   measured on the host, `Host.Tuning.complexCutoffs32`, or those of a tuning file; `numleanTune host` measures
   them), `Host.Cx.tensorRingOps32` and `Host.Cx.tensorRingOps64` from them on, in a compiled program and under
@@ -57,13 +59,13 @@ the floors of the table `c32` of the tuning of this build, the compiled kernels 
 them on. The same bits as either (`Host.Cx.Lemmas.tensorRingOpsAuto32_eq_generic`). Not an instance: the code
 that runs for the instance `instTensorRingOpsBufferComplex32` (`Kernel/Host/CsimpSwaps.lean`). -/
 @[instance_reducible, inline] def tensorRingOpsAuto32 : TensorRingOps (Buffer Complex32) Complex32 :=
-  tensorRingOpsDispatch (Choice.ofFloors floors32) instTensorRingOpsOfArrayType tensorRingOps32
+  tensorRingOpsDispatch (Choice.ofFloors floors32) LoopsC32.ops tensorRingOps32
 
 /-- **The tensor algebra interface of `Complex64` on `Buffer Complex64`, by size**: NumLean's generic loops below
 the floors of the table `c64` of the tuning of this build, the compiled kernels `Host.Cx.tensorRingOps64` from
 them on. The same bits as either (`Host.Cx.Lemmas.tensorRingOpsAuto64_eq_generic`). Not an instance: the code
 that runs for the instance `instTensorRingOpsBufferComplex64` (`Kernel/Host/CsimpSwaps.lean`). -/
 @[instance_reducible, inline] def tensorRingOpsAuto64 : TensorRingOps (Buffer Complex64) Complex64 :=
-  tensorRingOpsDispatch (Choice.ofFloors floors64) instTensorRingOpsOfArrayType tensorRingOps64
+  tensorRingOpsDispatch (Choice.ofFloors floors64) LoopsC64.ops tensorRingOps64
 
 end NumLean.KernelLang.Host.Cx

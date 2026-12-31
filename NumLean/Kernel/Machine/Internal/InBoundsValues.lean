@@ -227,8 +227,13 @@ theorem Lemmas.need_good {s : St} {alts : List SPoly} (h : (s.need alts).Good ν
   · dsimp only at h
     split at h
     · exact absurd h.1 (by simp)
-    · refine ⟨⟨h.1, fun c hc => h.2 c (List.mem_cons_of_mem _ hc)⟩, ?_⟩
-      have := h.2 (.any _) (List.mem_cons_self ..)
+    · have key : s.Good ν pos epos ∧ (Cond.any (maxima (alts.filter (·.launch)))).holds ν pos epos = true := by
+        split at h
+        · rename_i hc
+          exact ⟨h, h.2 _ (List.contains_iff_mem.mp hc)⟩
+        · exact ⟨⟨h.1, fun c hc => h.2 c (List.mem_cons_of_mem _ hc)⟩, h.2 (.any _) (List.mem_cons_self ..)⟩
+      refine ⟨key.1, ?_⟩
+      have := key.2
       simp only [Cond.holds, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at this
       obtain ⟨p, hp, _, hp0⟩ := this
       exact ⟨p, (List.mem_filter.mp (Lemmas.mem_of_mem_maxima hp)).1, hp0⟩

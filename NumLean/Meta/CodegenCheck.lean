@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public meta import Lean.Compiler.IR.CompilerM
+public meta import Lean.Compiler.Specialize
+public meta import Lean.Meta.InferType
 
 /-!
 # Code-generation checks on the Lean IR
@@ -27,6 +29,9 @@ run_meta do
 * `assertHotPath decl (allow := [...])` is the preset for numeric kernels: no `ctor_`, no
   `lean_alloc*`, no `box`/`unbox` of a float, no `app`/`pap`, no `Nat` arithmetic, walking the
   structured IR; `hotPathViolations` returns the offending instructions instead of throwing.
+* `unspecializedInstances pkg` goes over **every** instance of the modules of a package, not over names: the instances at
+  concrete types whose compiled methods call a `@[specialize]` function that was not specialized, themselves or in a
+  definition that they call (`docs/design/instance-methods.md`).
 
 Wrap the code under test in a `@[noinline]` definition so that its IR is not inlined away.
 -/
@@ -180,5 +185,129 @@ public meta def assertHotPath (decl : Name) (allow : List String := []) (family 
   let vs ← hotPathViolations decl allow family boxed
   unless vs.isEmpty do
     throwError "hot path of {decl} violated:\n{"\n".intercalate vs.toList}"
+
+/-! ### The loops of instances -/
+
+/-- `true` for the code of a part of a definition that is a declaration of the IR of its own: a `fun …` (`_lam_i`) or a closed term
+(`_closed_i`, computed once). -/
+meta def isLiftedPart (n : Name) : Bool :=
+  n.components.any fun c => c.toString.startsWith "_lam_" || c.toString.startsWith "_closed_"
+
+/-- The declaration of the source that a declaration of the IR was compiled for: its name without the suffixes `_redArg`,
+`_boxed`, `_lam_…`, `_closed_…`, `_elam…` of the compiler. -/
+public meta partial def sourceOf : Name → Name
+  | .str p s =>
+    if s == "_redArg" || s == "_boxed" || ["_lam_", "_closed_", "_lambda", "_elam"].any (s.startsWith ·) then sourceOf p
+    else .str p s
+  | .num p n => let q := sourceOf p; if q != p then q else .num p n
+  | .anonymous => .anonymous
+
+/-- `decl` is at concrete types: no argument of it is a type or an instance. -/
+meta def isConcrete (decl : Name) : MetaM Bool := do
+  let some ci := (← getEnv).find? decl | return true
+  Meta.forallTelescope ci.type fun xs _ => xs.allM fun x => do
+    let ty ← Meta.inferType x
+    return !(← x.fvarId!.getBinderInfo).isInstImplicit && !(← Meta.forallTelescope ty fun _ b => return b.isSort)
+
+/-- `decl` has an instance argument that is data: the compiler makes a copy of such a function for a known instance, with
+or without `@[specialize]`. -/
+meta def hasInstanceArg (decl : Name) : MetaM Bool := do
+  let some ci := (← getEnv).find? decl | return false
+  Meta.forallTelescope ci.type fun xs _ => xs.anyM fun x => do
+    return (← x.fvarId!.getBinderInfo).isInstImplicit && !(← Meta.isProp (← Meta.inferType x))
+
+/-- The functions that the body of `d` calls or puts into a closure. -/
+meta def calleesOf (d : IR.Decl) : Array Name := Id.run do
+  let .fdecl _ _ _ body _ := d | return #[]
+  let mut out := #[]
+  for v in vdeclsOf body do
+    let .vdecl _ _ e _ := v | continue
+    match e with
+    | .fap c _ | .pap c _ => out := out.push c
+    | _ => pure ()
+  return out
+
+/-- The code of `f`, or a function of the compiler for the same declaration that it calls (`_redArg`), calls itself. -/
+meta def callsItself (env : Environment) (f : Name) : Bool :=
+  let own (g : Name) : Array Name := match IR.findEnvDecl env g with
+    | some d => (calleesOf d).filter (sourceOf · == sourceOf f)
+    | none => #[]
+  (own f).any fun g => g == f || (own g).contains g
+
+/-- **The loops of the instances that are not specialized**: the pairs `(caller, f)` where the compiled code of `caller` calls
+`f` as it is, with boxed scalars and closures, and `f` is
+
+* a `@[specialize]` function, or
+* a function of the package with instance arguments that has a loop: it calls itself, or it calls a `@[specialize]` function
+  or a function with a loop. (The compiler makes a copy of such a function for a known instance too, without any attribute.)
+* a function of the package with a type argument, and no instance argument, that calls itself: the compiler never makes a copy.
+
+Not seen: functions of other packages without `@[specialize]`, and a loop of two functions that call each other.
+
+`caller` is an instance-reducible definition at concrete types in a module whose name starts with `pkg`, or a definition at
+concrete types of these modules that the methods of such an instance call, directly or not. (The compiler does not specialize
+inside an instance-reducible definition, so there is such a call whenever the body of a method has a loop; and in a plain
+definition when an argument that the loop names, `@[specialize f]`, captures a variable.) The modules are those the
+current one imports (`meta import` them); the current one is not looked at. -/
+public meta def unspecializedInstances (pkg : Name) : MetaM (Array (Name × Name)) := do
+  let env ← getEnv
+  let inPkg (c : Name) : Bool := match env.getModuleIdxFor? c with
+    | some i => pkg.isPrefixOf env.header.moduleNames[i.toNat]!
+    | none => false
+  -- a function to look at, and the definition whose code it is
+  let mut todo : Array (Name × IR.Decl) := #[]
+  for h : i in [0:env.header.moduleNames.size] do
+    unless pkg.isPrefixOf env.header.moduleNames[i] do continue
+    for d in IR.declMapExt.getModuleIREntries env i do
+      let inst := sourceOf d.name
+      if isInstanceReducibleCore env inst then
+        if ← isConcrete inst then todo := todo.push (inst, d)
+  let mut seen : NameSet := todo.foldl (fun s (_, d) => s.insert d.name) {}
+  let mut out := #[]
+  -- the functions with instance arguments, and whether a loop is reached from them
+  let mut loops : NameMap Bool := {}
+  while !todo.isEmpty do
+    let (caller, d) := todo.back!
+    todo := todo.pop
+    for f in calleesOf d do
+      -- equal parts of two definitions are compiled once, under the name of the first: the code tells what it is
+      if isLiftedPart f then
+        if !seen.contains (caller ++ f) then
+          seen := seen.insert (caller ++ f)
+          -- a closure is made of the version with boxed arguments, which calls the function itself
+          let g := if f.getString! == "_boxed" then f.getPrefix else f
+          if let some d := IR.findEnvDecl env g then todo := todo.push (caller, d)
+        continue
+      let c := sourceOf f
+      if Compiler.hasSpecializeAttribute env c then
+        if !out.contains (caller, c) then out := out.push (caller, c)
+        continue
+      unless inPkg f do continue
+      if ← hasInstanceArg c then
+        let hasLoop ← match loops.find? f with
+          | some b => pure b
+          | none => do
+            let mut b := false
+            let mut below := #[f]
+            let mut met : NameSet := NameSet.empty.insert f
+            while !b && !below.isEmpty do
+              let g := below.back!
+              below := below.pop
+              let some e := IR.findEnvDecl env g | continue
+              for k in calleesOf e do
+                if k == g || Compiler.hasSpecializeAttribute env (sourceOf k) then b := true
+                else if inPkg k && !met.contains k then
+                  met := met.insert k
+                  below := below.push k
+            pure b
+        loops := loops.insert f hasLoop
+        if hasLoop && !out.contains (caller, c) then out := out.push (caller, c)
+      else if ← isConcrete c then
+        if !seen.contains f then
+          seen := seen.insert f
+          if let some d := IR.findEnvDecl env f then todo := todo.push (c, d)
+      else if callsItself env f then
+        if !out.contains (caller, c) then out := out.push (caller, c)
+  return out
 
 end NumLean.CodegenCheck

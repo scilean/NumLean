@@ -103,6 +103,7 @@ public import Tests.Tensor.NestedTensorElaboration
 public import Tests.Scalar.InverseTrig
 public import Tests.Kernel.OfFn.Compile
 public import Tests.Kernel.OfFn.Pow
+public import Tests.Kernel.OfFn.LetInLet
 public import Tests.Kernel.OfFn.PairLet
 public import Tests.Kernel.OfFn.ScalarCapture
 public import Tests.Kernel.OfFn.FrontEnd
@@ -309,6 +310,7 @@ public import Tests.Util
 public import Tests.Storage.IndexArray
 public import Tests.IR.DispatchCheck
 public import Tests.IR.IndexArrayIR
+public import Tests.IR.InstanceMethods
 public import Tests.Sparse.SparseVector
 public import Tests.IR.SparseVectorIR
 public import Tests.IR.GatherIR
@@ -409,7 +411,7 @@ def groups : List (String × IO Unit) := [
   ("GemmBatchConj.run", NumLean.Tests.GemmBatchConj.run),
   ("BatchConjMatMul.run", NumLean.Tests.BatchConjMatMul.run),
   ("RankZeroKernels.run", NumLean.Tests.RankZeroKernels.run),
-  ("LayoutWalkKernels.run", NumLean.Tests.LayoutWalkKernels.run),
+  ("LayoutWalkKernels.run", unsafe NumLean.Tests.LayoutWalkKernels.run),
   ("SliceRangeOps.run", NumLean.Tests.SliceRangeOps.run),
   ("CopySliceContiguous.run", NumLean.Tests.CopySliceContiguous.run),
   ("Float64TensorAlgebraEval.run", NumLean.Tests.Float64TensorAlgebraEval.run),

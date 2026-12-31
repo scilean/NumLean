@@ -68,9 +68,9 @@ the function (a closed `emptyWithCapacity` would be a shared constant, copied by
 
 run_meta do
   -- 1. The GEMM loops are specialized into the family of `matMulF64` (the compiler emitted
-  -- `…gemmBatchStrided._at_…matMulF64.spec_…`), with the scalar operations inlined.
+  -- `…batchStrided._at_…matMulF64.spec_…`), with the scalar operations inlined.
   assertIRHas ``matMulF64
-    ["gemmBatchStrided", "gemmRowsStrided", "gemmColsStrided", "mulAddStrided", "Float.mul",
+    ["batchStrided", "rowsStrided", "entriesStrided", "mulAddStrided", "Float.mul",
      "Float.add"] (family := true) (boxed := false)
   -- 2. No fill: nothing of what the control's fill is made of (`Tensor.replicate`, the
   -- `Buffer.ofUFn.loop` that writes the zeros, the uninitialised allocation it fills).
@@ -87,7 +87,7 @@ run_meta do
   assertIRLacks ``matMulF64 ["pap ", "app "] (family := true) (boxed := false)
   for d in ← irDeclsOfFamily ``matMulF64 (boxed := false) (closed := false) do
     let n := d.name.toString
-    if ["gemmBatchStrided", "gemmRowsStrided", "gemmColsStrided", "mulAddStrided"].any
+    if ["batchStrided", "rowsStrided", "entriesStrided", "mulAddStrided"].any
         (containsStr n) then
       assertHotPath d.name (allow := ["Nat.shiftRight", "Nat.mul", "Bytes.shrink",
         "Bytes.pushZeros", "Bytes.writeFloat", "ByteArray.size"]) (family := false)
@@ -98,7 +98,7 @@ run_meta do
   -- specialised `Buffer.replicateMany`, one `memset`, `Bytes.zeros`) and writes the result in place.
   assertIRHas ``masterMatMulF64 ["Tensor.replicate", "Buffer.ofUFn.loop", "Bytes.allocUninit", "replicateMany"]
     (family := true) (boxed := false)
-  assertIRHas ``masterMatMulF64 ["gemmBatchStrided", "gemmColsStrided"] (family := true)
+  assertIRHas ``masterMatMulF64 ["batchStrided", "entriesStrided"] (family := true)
     (boxed := false)
 
 /-- `A *ᵥ B` at `Float64` through the instance, as a user writes it. Declared after the checks above: the
@@ -108,9 +108,11 @@ compiler shares the specialisations of equal terms, and the family of a declarat
   A *ᵥ B
 
 run_meta do
-  -- 5. The instance: `A *ᵥ B` as a user writes it contains both branches of the dispatch, each specialised
-  -- into its family: the generic loops, and the product by tiles of the compiled kernels.
-  assertIRHas ``matMulInstF64 ["gemmBatchStrided", "gemmNewByTiles"] (family := true) (boxed := false)
+  -- 5. The instance: `A *ᵥ B` as a user writes it contains both branches of the dispatch: a call of the loops of the
+  -- library for one pair of matrices (`Loops64.gemmNew₁`, whose code is that of 1. to 3.), and the product by tiles of the
+  -- compiled kernels, specialised into the family. No loop is copied into the caller.
+  assertIRHas ``matMulInstF64 ["Loops64.gemmNew₁", "gemmNewByTiles"] (family := true) (boxed := false)
+  assertIRLacks ``matMulInstF64 ["batchStrided"] (family := true) (boxed := false)
 
 end IR
 

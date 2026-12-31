@@ -204,6 +204,11 @@ run_meta do
     Tensor Float64 (Fin 50) :=
   xs.gather map
 
+/-- The loop that `gatherProbe` calls, `Loops64.copyGather`: the same body, compiled in this module. -/
+@[noinline] def gatherLoop {m n width : Nat} (xs : Tensor Float64 (Fin (n * width))) (map : Tensor.LookupMap m n) :
+    Tensor Float64 (Fin (m * width)) :=
+  ArrayType.copyGather xs map
+
 /-- The table of `LookupMap.comp`: the composition kernel on the two tables. `LookupMap.comp` has no instance
 argument, so it is compiled once and a probe that calls it holds only the call; the probe calls the kernel that
 is its table, as `LookupMap.comp` does. -/
@@ -268,7 +273,9 @@ meta def natReadsOutsideFormula (decl : Lean.Name) : Lean.CoreM (Array Lean.Name
       (containsStr t "UInt32.toNat" || containsStr t "UInt64.toNat")).map (·.name)
 
 run_meta do
-  let positionKernels := [``gatherProbe, ``rowVecProbe, ``colVecProbe, ``rowMatProbe, ``colMatProbe,
+  -- the gather is a loop of the library, compiled once for the scalar
+  assertIRHas ``gatherProbe ["Loops64.copyGather"]
+  let positionKernels := [``gatherLoop, ``rowVecProbe, ``colVecProbe, ``rowMatProbe, ``colMatProbe,
     ``blockRowProbe, ``blockColProbe, ``diagProbe, ``symProbe, ``cooDenseProbe, ``svDenseProbe, ``svAxpyProbe]
   for d in positionKernels ++ [``compProbe] do
     assertIRHas d ["NumLean.Bytes.ureadUInt64"] (family := true)

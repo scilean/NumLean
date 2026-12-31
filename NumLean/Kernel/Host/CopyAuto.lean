@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import NumLean.Interface.Host.Float
+public import NumLean.Interface.Host.MovementLoops
 public import NumLean.Interface.Host.TensorType
 public import NumLean.Kernel.Host.Jit.KernelOps
 public import NumLean.Kernel.Host.Precompiled
@@ -16,17 +17,17 @@ public import NumLean.Kernel.Ops.UpdateLemmas
 
 * `Host.copySliceAuto thr`: the dispatch of `copySlice`: NumLean's loop for a small call or one axis, the launch of
   `Ops.copySlice` (`Ops/Update.lean`) otherwise;
-* `Host.tensorTypeAuto thr : TensorType (Buffer R)`: NumLean's generic `TensorType` (`Internal.instTensorTypeKs`)
-  with that `copySlice`, and its laws;
-* `Host.tensorTypeAuto32`, `tensorTypeAuto64`: at `Float32`, `Float64`, with the floor of the key `copySlice` in the tuning
+* `Host.tensorTypeAuto32`, `tensorTypeAuto64`: NumLean's generic `TensorType` (`Internal.instTensorTypeKs`) at `Float32`,
+  `Float64` with that `copySlice`, and its laws; the threshold is the floor of the key `copySlice` in the tuning
   tables of this build (`Host.Tuning.current`; by
   default the measured threshold `Host.Tuning.thresholdsOne .copySlice`, `Host/Tuning.lean`; the dispatch is
   equal to NumLean's loop for every threshold, so a tuning file changes its speed only). They are **the code** of
   the instances `instTensorTypeBufferFloat32`, `instTensorTypeBufferFloat64` (`Interface/Host/Float.lean`),
-  attached by `@[csimp]` (`Kernel/Host/CsimpSwaps.lean`; the equality: `Host/CopyAutoLemmas.lean`).
+  attached by `@[csimp]` (`Kernel/Host/CsimpSwaps.lean`; the equality: `Host/CopyAutoLemmas.lean`);
+* `Host.Cx.tensorTypeAuto32`, `Cx.tensorTypeAuto64`: the same for `Complex32`, `Complex64`, NumLean's loops at every size.
 
 The other methods (`copyGather`, `copySliceSelf`, `swapSliceSelf`) are NumLean's loops. Proof obligations kept here, for the
-dispatch and the laws of `tensorTypeAuto`: `Host.Lemmas.copySliceWith_eq_loop`, `Host.Lemmas.copySliceAuto_eq`.
+dispatch and the laws of the structures: `Host.Lemmas.copySliceWith_eq_loop`, `Host.Lemmas.copySliceAuto_eq`.
 -/
 
 @[expose] public section
@@ -93,33 +94,105 @@ theorem Lemmas.copySliceAuto_eq (thr : Nat) {n m : Nat} (src : R^[n]) (srcMap : 
 
 end
 
-variable {R : Type} [ROps R] {Rt : {r : Rank} → Shape r → Type} [SmallTensorOps R Rt] {nb : Nat} [ByteRepr R nb]
-  [NeZero nb] [HasDefaultFlatRepr R (Buffer R)] [KernelOps R]
+/-! ### The structures of the float scalars
 
-/-- **The data movement of the host**: NumLean's generic `TensorType`, with `copySlice` by the launch where it serves. -/
-@[instance_reducible, inline, jit_unfold] def tensorTypeAuto (thr : Nat) (worth : Nat → Bool := fun _ => false) :
-    TensorType (Buffer R) where
-  copyGather := ArrayType.copyGather
+Every method is a definition of the scalar (`Loops64.copySlice`, …, `Interface/Host/MovementLoops.lean`) or a dispatch between
+two of them. The compiler does not specialize inside the instance (`docs/design/instance-methods.md`). -/
+
+-- the kernels that it launches are compiled in `Host/Precompiled.lean`
+set_option linter.numlean.jitSites false in
+/-- `copySliceLarge` at `Float32`, with its schedule of threads. -/
+@[jit_unfold] def copySliceLarge32 {n m : Nat} {q : Rank} {shape : Shape q} (src : Float32^[n]) (srcMap : Layout shape h(n))
+    (dst : Float32^[m]) (dstMap : Layout shape h(m)) (hdst : dstMap.Injective) : Float32^[m] :=
+  copySliceLarge src srcMap dst dstMap hdst (teamWorth (Tuning.current.f32.schedOf .axpy .fast).memory)
+
+-- the kernels that it launches are compiled in `Host/Precompiled.lean`
+set_option linter.numlean.jitSites false in
+/-- `copySliceLarge` at `Float64`, with its schedule of threads. -/
+@[jit_unfold] def copySliceLarge64 {n m : Nat} {q : Rank} {shape : Shape q} (src : Float64^[n]) (srcMap : Layout shape h(n))
+    (dst : Float64^[m]) (dstMap : Layout shape h(m)) (hdst : dstMap.Injective) : Float64^[m] :=
+  copySliceLarge src srcMap dst dstMap hdst (teamWorth (Tuning.current.f64.schedOf .axpy .fast).memory)
+
+-- the kernels that the methods launch are compiled in `Host/Precompiled.lean`
+set_option linter.numlean.jitSites false in
+/-- **The data movement of `Float32` on the host**: NumLean's loops, and for `copySlice` the dispatch `copySliceAuto` at the
+threshold of the scalar. The code of the instance `instTensorTypeBufferFloat32`. -/
+@[instance_reducible] def tensorTypeAuto32 : TensorType (Buffer Float32) where
+  copyGather := Loops32.copyGather
   toVector_copyGather := ArrayType.toVector_copyGather
-  copySlice src srcMap dst dstMap hdst := copySliceAuto thr src srcMap dst dstMap hdst worth
+  copySlice {_ _ _ shape} src srcMap dst dstMap hdst :=
+    if shape.numel < Tuning.current.f32.floor .copySlice then Loops32.copySlice src srcMap dst dstMap hdst
+    else copySliceLarge32 src srcMap dst dstMap hdst
   toVector_copySlice src srcMap dst dstMap hdst := by
-    rw [Lemmas.copySliceAuto_eq]
+    rw [Loops32.copySlice_eq]
+    exact (congrArg Tensor.toVector (Lemmas.copySliceAuto_eq _ src srcMap dst dstMap hdst)).trans
+      (Tensor.Lemmas.toVector_ofVector _)
+  copySliceSelf := Loops32.copySliceSelf
+  toVector_copySliceSelf _ _ _ _ _ := by
+    rw [Loops32.copySliceSelf_eq]
     exact Tensor.Lemmas.toVector_ofVector _
-  copySliceSelf := ArrayType.copySliceSelf
-  toVector_copySliceSelf _ _ _ _ _ := Tensor.Lemmas.toVector_ofVector _
-  swapSliceSelf := ArrayType.swapSliceSelf
-  toVector_swapSliceSelf _ _ _ _ _ _ := Tensor.Lemmas.toVector_ofVector _
+  swapSliceSelf := Loops32.swapSliceSelf
+  toVector_swapSliceSelf _ _ _ _ _ _ := by
+    rw [Loops32.swapSliceSelf_eq]
+    exact Tensor.Lemmas.toVector_ofVector _
 
 -- the kernels that the methods launch are compiled in `Host/Precompiled.lean`
 set_option linter.numlean.jitSites false in
-/-- **The data movement of `Float32` on the host.** The code of the instance `instTensorTypeBufferFloat32`. -/
-@[instance_reducible] def tensorTypeAuto32 : TensorType (Buffer Float32) :=
-  tensorTypeAuto (Tuning.current.f32.floor .copySlice) (teamWorth (Tuning.current.f32.schedOf .axpy .fast).memory)
+/-- **The data movement of `Float64` on the host**: NumLean's loops, and for `copySlice` the dispatch `copySliceAuto` at the
+threshold of the scalar. The code of the instance `instTensorTypeBufferFloat64`. -/
+@[instance_reducible] def tensorTypeAuto64 : TensorType (Buffer Float64) where
+  copyGather := Loops64.copyGather
+  toVector_copyGather := ArrayType.toVector_copyGather
+  copySlice {_ _ _ shape} src srcMap dst dstMap hdst :=
+    if shape.numel < Tuning.current.f64.floor .copySlice then Loops64.copySlice src srcMap dst dstMap hdst
+    else copySliceLarge64 src srcMap dst dstMap hdst
+  toVector_copySlice src srcMap dst dstMap hdst := by
+    rw [Loops64.copySlice_eq]
+    exact (congrArg Tensor.toVector (Lemmas.copySliceAuto_eq _ src srcMap dst dstMap hdst)).trans
+      (Tensor.Lemmas.toVector_ofVector _)
+  copySliceSelf := Loops64.copySliceSelf
+  toVector_copySliceSelf _ _ _ _ _ := by
+    rw [Loops64.copySliceSelf_eq]
+    exact Tensor.Lemmas.toVector_ofVector _
+  swapSliceSelf := Loops64.swapSliceSelf
+  toVector_swapSliceSelf _ _ _ _ _ _ := by
+    rw [Loops64.swapSliceSelf_eq]
+    exact Tensor.Lemmas.toVector_ofVector _
 
--- the kernels that the methods launch are compiled in `Host/Precompiled.lean`
-set_option linter.numlean.jitSites false in
-/-- **The data movement of `Float64` on the host.** The code of the instance `instTensorTypeBufferFloat64`. -/
-@[instance_reducible] def tensorTypeAuto64 : TensorType (Buffer Float64) :=
-  tensorTypeAuto (Tuning.current.f64.floor .copySlice) (teamWorth (Tuning.current.f64.schedOf .axpy .fast).memory)
+/-- **The data movement of `Complex32` on the host**: NumLean's loops at every size, compiled once for the scalar. The code of the
+instance `instTensorTypeBufferComplex32`. -/
+@[instance_reducible] def Cx.tensorTypeAuto32 : TensorType (Buffer Complex32) where
+  copyGather := LoopsC32.copyGather
+  toVector_copyGather := ArrayType.toVector_copyGather
+  copySlice := LoopsC32.copySlice
+  toVector_copySlice _ _ _ _ _ := by
+    rw [LoopsC32.copySlice_eq]
+    exact Tensor.Lemmas.toVector_ofVector _
+  copySliceSelf := LoopsC32.copySliceSelf
+  toVector_copySliceSelf _ _ _ _ _ := by
+    rw [LoopsC32.copySliceSelf_eq]
+    exact Tensor.Lemmas.toVector_ofVector _
+  swapSliceSelf := LoopsC32.swapSliceSelf
+  toVector_swapSliceSelf _ _ _ _ _ _ := by
+    rw [LoopsC32.swapSliceSelf_eq]
+    exact Tensor.Lemmas.toVector_ofVector _
+
+/-- **The data movement of `Complex64` on the host**: NumLean's loops at every size, compiled once for the scalar. The code of the
+instance `instTensorTypeBufferComplex64`. -/
+@[instance_reducible] def Cx.tensorTypeAuto64 : TensorType (Buffer Complex64) where
+  copyGather := LoopsC64.copyGather
+  toVector_copyGather := ArrayType.toVector_copyGather
+  copySlice := LoopsC64.copySlice
+  toVector_copySlice _ _ _ _ _ := by
+    rw [LoopsC64.copySlice_eq]
+    exact Tensor.Lemmas.toVector_ofVector _
+  copySliceSelf := LoopsC64.copySliceSelf
+  toVector_copySliceSelf _ _ _ _ _ := by
+    rw [LoopsC64.copySliceSelf_eq]
+    exact Tensor.Lemmas.toVector_ofVector _
+  swapSliceSelf := LoopsC64.swapSliceSelf
+  toVector_swapSliceSelf _ _ _ _ _ _ := by
+    rw [LoopsC64.swapSliceSelf_eq]
+    exact Tensor.Lemmas.toVector_ofVector _
 
 end NumLean.KernelLang.Host

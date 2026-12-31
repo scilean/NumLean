@@ -19,10 +19,10 @@ The instances of `RealModelOps` and `ComplexModelOps` (`Kernel/Model.lean`):
 * `ComplexModelOps Float64 Complex64 (Buffer Complex64)` and `ComplexModelOps Float32 Complex32 (Buffer Complex32)`;
 * `RealModelOps ℝ (Array ℝ)` and `ComplexModelOps ℝ ℂ (Array ℂ)`, with their laws.
 
-Every field is the standalone instance.
+Every parent is the standalone instance.
 
-**The backend** (`toKernelOps`) is the host's, `Jit.instKernelOpsHost`, at the three real scalars: what `KernelOps` finds at each of them
-(`Tests/Scalar/ModelKernelOps.lean`).
+**The backend** (`toKernelOps`) is the host's, `Jit.instKernelOpsHost`, at the three real scalars: what `KernelOps` finds at each
+of them (`Tests/Scalar/ModelKernelOps.lean`).
 
 **The tensor algebra of `Float64` and `Float32`** (the parent
 `TensorRingOps`) is `KernelLang.Host.tensorRingOpsAuto64` and `tensorRingOpsAuto32` (`Kernel/Host/Auto.lean`,
@@ -58,11 +58,64 @@ instance : RealModelOps Float32 (Buffer Float32) where
   toSmallTensorOps := SmallTensor.instSmallTensorOpsFloat32
   toKernelOps := KernelLang.Host.Jit.instKernelOpsHost
 
-/-- `Complex64` over `Float64`, stored in `Buffer Complex64`. All fields are the standalone instances. -/
-instance : ComplexModelOps Float64 Complex64 (Buffer Complex64) where
+/-! ### The storages of the parts of a complex storage
 
-/-- `Complex32` over `Float32`, stored in `Buffer Complex32`. All fields are the standalone instances. -/
+The conversions of the complex models, at each scalar a definition of its own: the field of an instance is a constant
+(`docs/design/instance-methods.md`). -/
+
+namespace KernelLang.Host.Cx
+
+/-- The storage of `Complex64` with the real parts `xs` and the imaginary parts `0`. -/
+def ofRealData64 (xs : Buffer Float64) : Buffer Complex64 :=
+  xs.map fun x => RCOps.make x 0
+
+/-- The real parts of a storage of `Complex64`. -/
+def reData64 (zs : Buffer Complex64) : Buffer Float64 :=
+  zs.map RCOps.re
+
+/-- The imaginary parts of a storage of `Complex64`. -/
+def imData64 (zs : Buffer Complex64) : Buffer Float64 :=
+  zs.map RCOps.im
+
+/-- The storage of `Complex32` with the real parts `xs` and the imaginary parts `0`. -/
+def ofRealData32 (xs : Buffer Float32) : Buffer Complex32 :=
+  xs.map fun x => RCOps.make x 0
+
+/-- The real parts of a storage of `Complex32`. -/
+def reData32 (zs : Buffer Complex32) : Buffer Float32 :=
+  zs.map RCOps.re
+
+/-- The imaginary parts of a storage of `Complex32`. -/
+def imData32 (zs : Buffer Complex32) : Buffer Float32 :=
+  zs.map RCOps.im
+
+end KernelLang.Host.Cx
+
+open KernelLang.Host in
+/-- `Complex64` over `Float64`, stored in `Buffer Complex64`. The parents are the standalone instances. -/
+instance : ComplexModelOps Float64 Complex64 (Buffer Complex64) where
+  ofRealData := Cx.ofRealData64
+  reData := Cx.reData64
+  imData := Cx.imData64
+  size_ofRealData _ := Buffer.Lemmas.size_map _ _
+  get_ofRealData _ _ _ := Buffer.Lemmas.get_map _ _ _ _
+  size_reData _ := Buffer.Lemmas.size_map _ _
+  get_reData _ _ _ := Buffer.Lemmas.get_map _ _ _ _
+  size_imData _ := Buffer.Lemmas.size_map _ _
+  get_imData _ _ _ := Buffer.Lemmas.get_map _ _ _ _
+
+open KernelLang.Host in
+/-- `Complex32` over `Float32`, stored in `Buffer Complex32`. The parents are the standalone instances. -/
 instance : ComplexModelOps Float32 Complex32 (Buffer Complex32) where
+  ofRealData := Cx.ofRealData32
+  reData := Cx.reData32
+  imData := Cx.imData32
+  size_ofRealData _ := Buffer.Lemmas.size_map _ _
+  get_ofRealData _ _ _ := Buffer.Lemmas.get_map _ _ _ _
+  size_reData _ := Buffer.Lemmas.size_map _ _
+  get_reData _ _ _ := Buffer.Lemmas.get_map _ _ _ _
+  size_imData _ := Buffer.Lemmas.size_map _ _
+  get_imData _ _ _ := Buffer.Lemmas.get_map _ _ _ _
 
 /-- `ℝ` as a NumLean real model, with `Array ℝ` as the storage. All fields inferred (the generic
 `TensorType` and `TensorRingOps` instances of `ArrayType`), `axpy` from `instAxpyReal`. -/

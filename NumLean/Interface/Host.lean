@@ -6,6 +6,8 @@ module
 
 public import NumLean.Interface.Host.Array
 public import NumLean.Interface.Host.Buffer
+public import NumLean.Interface.Host.ComplexLoops
+public import NumLean.Interface.Host.ComplexLoopsLemmas
 public import NumLean.Interface.Host.Float
 public import NumLean.Interface.Host.Internal.Array
 public import NumLean.Interface.Host.Internal.Buffer
@@ -16,6 +18,12 @@ public import NumLean.Interface.Host.Internal.StridedTensorType
 public import NumLean.Interface.Host.Internal.TensorAlgebra
 public import NumLean.Interface.Host.Internal.TensorScatter
 public import NumLean.Interface.Host.Internal.TensorType
+public import NumLean.Interface.Host.Internal.MovementLoops
+public import NumLean.Interface.Host.Internal.ScalarLoops
+public import NumLean.Interface.Host.LayoutWalkLemmas
+public import NumLean.Interface.Host.MovementLoops
+public import NumLean.Interface.Host.ScalarLoops
+public import NumLean.Interface.Host.ScalarLoopsLemmas
 public import NumLean.Interface.Host.TensorAlgebra
 public import NumLean.Interface.Host.TensorScatter
 public import NumLean.Interface.Host.TensorType
@@ -35,7 +43,7 @@ declared in a file of `Interface/Host/` (named below) as a one-line call to its 
 
 **Generic instances** for every `ArrayType Ks K` (`TensorType`, `TensorScatterAddOps`: `low` priority, the named float
 instances unfold to them; the generic `TensorRingOps` is a definition, not an instance). They run the strided walks of `Internal/LayoutWalk.lean`
-(`Tensor.walk1`/`walk2`/`walk3`, `layoutCount`, `layoutContiguous`) on the packed payload:
+(`Tensor.walk1`, `walk2`, `walkGroup2`, `walkGroup3`, `layoutCount`, `layoutContiguous`) on the packed payload:
 * `TensorType Ks`: `Host/TensorType.lean`, with the loops in `Internal/StridedTensorType.lean`.
   `copyGather` is not one of them: it is the gather dispatch `Tensor.Internal.gatherBlocks`
   (`Tensor/Internal/Gather/Dispatch.lean`), one match on the storage of the `IndexArray` table and a
