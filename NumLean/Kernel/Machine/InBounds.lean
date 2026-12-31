@@ -253,12 +253,15 @@ def maxima (l : List SPoly) : List SPoly :=
 
 /-- One of the polynomials `alts` must be non-negative: nothing to ask when one evidently is; otherwise a
 condition of the launch, on the ones in the numbers of the launch (without those that another one is evidently at
-least: it is non-negative when they are); with no such polynomial, nothing is known. -/
+least: it is non-negative when they are); with no such polynomial, nothing is known. A condition that is asked already is not
+stored again: a subterm that occurs often in an index asks the same ones each time, and `St.ask` walks over the list. -/
 def St.need (s : St) (alts : List SPoly) : St :=
   if alts.any (·.nonneg) then s
   else
     let l := maxima (alts.filter (·.launch))
-    if l.isEmpty then { s with ok := false } else { s with conds := .any l :: s.conds }
+    if l.isEmpty then { s with ok := false }
+    else if s.conds.contains (.any l) then s
+    else { s with conds := .any l :: s.conds }
 
 /-- The state with the mark that a bound under a condition of the launch was taken (`St.used`). -/
 def St.mark (s : St) : St := { s with used := true }
