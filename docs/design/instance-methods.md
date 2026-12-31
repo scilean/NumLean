@@ -62,17 +62,22 @@ layout.
 
 A caller at a known scalar calls the same definitions. Its own code no longer has a copy of the loops.
 
-**One index for two operands.** Where both operands have the same offset and the same stride, the definitions for one axis call the loop
-with the same numbers for both (`axpy₁`, `mul₁`, `scatterAdd₁`; `dot₁` where the strides agree), and the C compiler runs one index instead of two. A caller that passes one layout
-twice had that when the loop was in its own code; without it a call costs one instruction more per entry. The two branches are written
-out: through a function that takes the layout, the layout becomes an object and the call goes the way of any rank.
+**One index for two operands.** Where both operands have the same offset and the same stride, the definitions for one axis call
+the loop with the same numbers for both (`axpy₁`, `mul₁`, `scatterAdd₁`; `dot₁` where the strides agree), and the C compiler runs
+one index instead of two. A caller that passes one layout twice had that when the loop was in its own code; without it a call
+costs one instruction more per entry. The two branches are written out: through a function that takes the layout, the layout
+becomes an object and the call goes the way of any rank.
 
 What a caller at a known scalar pays, against a copy of the loop in its own code, in executed instructions of one call: 20 to 70
 on one axis (a function call; a call of 3 to 16 entries has 450 to 650), nothing on two axes, and 40 to 480 on three axes and for a
 matrix over two pairs of axes: the list of the axes, made once per call (a sum over `3x3x3` has 2400 without it, a copy 4700).
 **The gate: no cost may grow with the operand.** A copy, swap or scatter-add over `8x8x3` or more is not slower than with the loop in the
-caller. One case is left: `x · x` at a complex scalar (the squared norm). In its own code the C compiler reads the vector once, and the
-definition, which gets two vectors, reads it twice: 3 instructions more per entry, up to the size from which a compiled kernel runs.
+caller. One case is left: `x · x` (the squared norm). In its own code the C compiler reads the vector once, and the definition, which gets two
+vectors, reads it twice: 3 instructions more per entry at a complex scalar and 1 at a real one, up to the size from which a compiled
+kernel runs.
+
+A dispatch that falls back to the loop above its threshold (the scatter-add with an injective destination, which no kernel serves) must
+call the loop of the scalar too and not the generic one: `loop` in `Host.Cx.scatterAddAuto`.
 
 A caller compiles about as fast as with the loops in its code: five callers of `dot`, `axpy`, `gemv` and `gemm` took 5900 heartbeats
 instead of 6500 and have 3 % less C. The loops were a small part of it; the layouts stay in the caller.
