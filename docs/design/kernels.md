@@ -111,6 +111,9 @@ interpreter. The launch on operands stays inlined (`Tests/Kernel/Host/LaunchCode
 * **A `let` of a pair** of scalars or small tensors (or pairs of these) is two locals, one per component
   (`pairLet?`, the same term up to `zeta`, the eta law of `Prod` and its projections): each component is computed once,
   and a small tensor in a pair can be read (`Tests/Kernel/OfFn/PairLet.lean`). A `let` of another type is substituted.
+* **A `let` at the head of the value of such a `let`** is moved out first (`headLet?`): `let F := (let s := w; t); b` is
+  `let s := w; let F := t; b`, so `s` is computed once and not once per entry of `F` that is used. `SmallTensor.inv` begins with
+  `let r := 1 / A.det`: the tangent `-(A⁻¹ H A⁻¹)` of a 3×3 inverse has 90 products (`Tests/Kernel/OfFn/LetInLet.lean`).
 * **What the caller knows is decided where the kernel is translated**: a closed natural number that reduces to a literal is
   a literal (`n / 2` at a literal `n`), not a parameter; a branch whose condition is closed (in a number, a scalar or an
   index) is the branch it takes, which is how `Tensor.periodicIdx` has no remainder on an axis of offset `0`; a `Bool` of the

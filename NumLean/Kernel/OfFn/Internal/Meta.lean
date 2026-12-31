@@ -1279,12 +1279,22 @@ partial def isLocalTy (t : Lean.Expr) : CM Bool := do
   if t.isAppOfArity ``Prod 2 then return (← isLocalTy (t.getArg! 0)) && (← isLocalTy (t.getArg! 1))
   return false
 
+/-- **A `let` at the head of the value of a `let`**: `let y := (let r := w; t); b` is `let r := w; let y := t; b` when `y` is kept as
+locals (`isLocalTy`), the same term up to `zeta`. So `r` is computed once, as a local of the kernel; the value of a `let` is
+compiled entry by entry, with the `let`s in it substituted, and would compute it at each use. -/
+def headLet? (e : Lean.Expr) : CM (Option Lean.Expr) := do
+  let .letE n t v b _ := e | return none
+  let .letE n' t' v' w _ := (← instantiateMVars v).consumeMData | return none
+  unless ← isLocalTy t do return none
+  return some (← withLocalDeclD n' t' fun x =>
+    return mkLet n' t' v' ((mkLet n t (w.instantiate1 x) b).abstract #[x]))
+
 /-- **A `let` of a pair**: `let p : X × Y := v; b` is `let p₁ : X := v.1; let p₂ : Y := v.2; b[p := (p₁, p₂)]` when
 `X` and `Y` are kept as locals (`isLocalTy`), the same term up to `zeta`, the eta law of structures and the
 projections of a pair, which are reduced in `b`. So each component is computed once, as a local of the kernel, and not
 at each use (a pair is no kernel value: without this the `let` is substituted). A value that is a pair `(a, c)` gives
-its components; a value `let e := a; w` is first `let e := a; let p := w; b` (the same term up to `zeta`), so what the
-components share is computed once. Structures other than `Prod` are not split. -/
+its components; the `let`s at the head of the value are moved out before (`headLet?`), so what the components share is computed
+once. Structures other than `Prod` are not split. -/
 def pairLet? (e : Lean.Expr) : CM (Option Lean.Expr) := do
   let .letE n t v b _ := e | return none
   let t ← instantiateMVars t
@@ -1293,11 +1303,6 @@ def pairLet? (e : Lean.Expr) : CM (Option Lean.Expr) := do
   let Y := t.getArg! 1
   unless (← isLocalTy X) && (← isLocalTy Y) do return none
   let v := (← instantiateMVars v).consumeMData
-  -- a value with `let`s (a function that computes what its components share): the `let`s first, so that what they
-  -- bind is computed once and not once per component
-  if let .letE n' t' v' w _ := v then
-    return some (← withLocalDeclD n' t' fun x =>
-      return mkLet n' t' v' ((mkLet n t (w.instantiate1 x) b).abstract #[x]))
   let (v₁, v₂) ← if v.isAppOfArity ``Prod.mk 4 then pure (v.getArg! 2, v.getArg! 3)
     else pure (← mkAppM ``Prod.fst #[v], ← mkAppM ``Prod.snd #[v])
   let n₁ := n.appendAfter "₁"
@@ -1416,6 +1421,7 @@ of a fold of scalars is a loop, and the returned scalar. A fold inside an expres
 same term up to `zeta`). A `Body` node with the value `e`. -/
 partial def compileBody (e : Lean.Expr) : CM Emit := do
   let e := e.consumeMData
+  if let some e' ← headLet? e then return ← compileBody e'
   if let some e' ← pairLet? e then return ← compileBody e'
   if let some (e', h) ← complexStep? e then
     let eb ← compileBody e'
@@ -1532,6 +1538,7 @@ partial def compileFoldLet (sName : Name) (fold b : Lean.Expr) : CM Emit := do
 the value of `e` (with `let`s and folds as in `compileBody`): the proof is `s.eval c ρ = Env.set v e ρ`. -/
 partial def compileStmt (e : Lean.Expr) (k : Nat) (kind : Kind) : CM Emit := do
   let e := e.consumeMData
+  if let some e' ← headLet? e then return ← compileStmt e' k kind
   if let some e' ← pairLet? e then return ← compileStmt e' k kind
   if let some (e', h) ← complexStep? e then
     let es ← compileStmt e' k kind
